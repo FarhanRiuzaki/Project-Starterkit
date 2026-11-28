@@ -129,7 +129,7 @@ Add a NAV item in [apps/web/src/lib/shared/nav.ts](../apps/web/src/lib/shared/na
 { href: "/projects", label: "Projects", icon: "projects", shortcut: "", group: "main", perm: "project.view", actions: [{ href: "/projects/new", label: "Create project" }] },
 ```
 
-Place it in the intended group before Design system/Profile. Choose its shortcut by the [module recipe](../AGENTS.md#13-how-to-add-a-module).
+Place it in its group's block of `NAV` (groups in sidebar order: `main`, `space`, `access` for who may do what, `configuration` for what the app is set up to do, `audit`, `personal`), before Design system/Profile; `nav.test.ts` fails on an item outside its block or in an undeclared group. Choose its shortcut by the [module recipe](../AGENTS.md#13-how-to-add-a-module).
 Reuse a suitable `NavIcon`, or add a union member and map it in
 [apps/web/src/components/shell/nav-icon.tsx](../apps/web/src/components/shell/nav-icon.tsx) using the existing icon barrel.
 Add its label to [docs/standards/copy-guide.md](standards/copy-guide.md#5-glossary-use-exactly-these-terms).
