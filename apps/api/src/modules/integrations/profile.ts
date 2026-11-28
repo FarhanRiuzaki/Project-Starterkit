@@ -2,6 +2,8 @@
 // AES-256 key and IV; X-CREDENTIAL-KEY = Base64(RSA PKCS#1 v1.5(provider's public key, base64(key):base64(iv))); the
 // body Base64(AES-256-CBC(JSON)); X-SIGNATURE = Base64(HMAC-SHA512(client secret, method:path(+sorted query):access
 // token:hex(sha256(JSON)):timestamp)); the answer is AES-256-CBC with the same key and IV. Pure (no I/O), node:crypto only.
+// The provider mandates this crypto (CBC without authentication, PKCS#1 v1.5): never copy it as a new profile's default
+// (AGENTS.md §12, DEC-053).
 import { constants, createCipheriv, createDecipheriv, createHash, createHmac, createPublicKey, publicEncrypt, randomBytes } from "node:crypto";
 import { ApiError } from "../../kernel/errors";
 

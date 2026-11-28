@@ -476,6 +476,8 @@ Keputusan builder saat port: (1) global, bukan per space, karena konsumen rujuka
 
 Call log: setiap panggilan keluar (token dan operasi, termasuk yang tidak terkirim) satu baris yang ditulis transport, dengan origin generik dari pemanggil `{ module, kind, refId, label, href }`, actor dan `onBehalfOf`. Body dimask untuk `integration.view`; panggilan lengkap terenkripsi, dibuka dengan `integration.debug` (hanya Superadmin secara bawaan) dan tercatat di activity log. Janitor menghapus panggilan lengkap setelah `CALL_LOG_FULL_RETENTION_DAYS` (30) dan baris setelah `CALL_LOG_RETENTION_DAYS` (90). Modul lain memanggil operasi live lewat `callOperation`.
 
+Kripto `sealed_hmac_v1` adalah yang diwajibkan provider itu, bukan pilihan kita: body dan jawaban AES-256-CBC tanpa autentikasi (tanpa MAC atas ciphertext; integritas hanya dari HMAC tanda tangan request dan TLS), bungkus kunci RSA PKCS#1 v1.5 (rentan padding oracle bila provider membocorkan kesalahan dekripsi). Jangan disalin sebagai bawaan profil baru: profil baru memakai enkripsi terautentikasi (AES-GCM) dan RSA-OAEP, atau mTLS, kecuali provider-nya mewajibkan lain dan itu dicatat di sini.
+
 Tidak di-port: outbox aksi approval (panggilan connector yang dipicu event approval dengan mapping payload), posting group, dan batas body 512 KB untuk draft connector (Starterkit tetap 64 KB).
 
 ## DEC-065 — Sign-in dengan perangkat tepercaya: akun → one-time code
