@@ -21,6 +21,7 @@ export { RelativeTime } from "./relative-time";
 export { CopyValue } from "./copy-value";
 export { Truncate } from "./truncate";
 export { DataTable, type Column, type ColumnChoice, type DataTablePaging, type SortDir } from "./data-table";
+export { useTableSelection, type TableSelection, type TableSelectionScope } from "./use-table-selection";
 export { Pagination } from "./pagination";
 export { QueryInput } from "./query-input";
 export { TimeRangePicker, type RangeKey } from "./time-range";

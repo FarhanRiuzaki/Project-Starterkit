@@ -12,19 +12,21 @@ import {
 } from "../ui/dropdown-menu";
 import { canHide, type Column, type ColumnChoice, columnChoice, hiddenColumns, mobileRoles } from "./data-table";
 import { FilterSheet, InFilterSheet } from "./filter-sheet";
+import { BulkToolbar, type BulkToolbarState } from "./bulk-toolbar";
 
 /**
  * Toolbar row (spec §5.6): search (grows) · filter menus · status segmented with counts · view toggle · Export
  * (secondary) right-most. Put the right-aligned group in `end`. Wraps under 1280 px; never scrolls sideways.
  * Module lists put saved views and columns here; FilterLayout owns its separate launcher. ToolbarFilters is the compact immediate variant.
  */
-export function Toolbar({ children, end, className }: { children: ReactNode; end?: ReactNode; className?: string }) {
-  return (
+export function Toolbar({ children, end, className, bulk }: { children: ReactNode; end?: ReactNode; className?: string; bulk?: BulkToolbarState }) {
+  const normal = (
     <div data-slot="toolbar" className={cn("flex min-w-0 flex-wrap items-center gap-2", className)}>
       {children}
       {end && <div className="ml-auto flex flex-wrap items-center gap-2">{end}</div>}
     </div>
   );
+  return bulk ? <BulkToolbar bulk={bulk}>{normal}</BulkToolbar> : normal;
 }
 
 /**
