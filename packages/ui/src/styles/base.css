@@ -4,6 +4,8 @@
   /* next/font variables from app/fonts.ts, set on <html> by both root layouts (layout.tsx, global-error.tsx). */
   --font-sans: var(--font-inter), "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: var(--font-geist-mono), "Geist Mono Variable", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  /* the product name beside the logo (sign-in pages) */
+  --font-brand: var(--font-jakarta), "Plus Jakarta Sans Variable", var(--font-inter), ui-sans-serif, system-ui, sans-serif;
 
   /* v3 surfaces, lines, ink */
   --color-bg: var(--bg);
@@ -34,15 +36,23 @@
   --color-degraded-mark: var(--degraded-mark); --color-degraded-ink: var(--degraded-ink); --color-degraded-soft: var(--degraded-soft);
   --color-down-mark: var(--down-mark);         --color-down-ink: var(--down-ink);         --color-down-soft: var(--down-soft);
   --color-down-soft-hover: var(--down-soft-hover);
+  --color-create-ink: var(--create-ink); --color-create-soft: var(--create-soft); --color-create-soft-hover: var(--create-soft-hover);
+  --color-create-solid: var(--create-solid); --color-create-solid-hover: var(--create-solid-hover); --color-create-solid-fg: var(--create-solid-fg);
+  --color-edit-ink: var(--edit-ink);     --color-edit-soft: var(--edit-soft);     --color-edit-soft-hover: var(--edit-soft-hover);
+  --color-progress-mark: var(--progress-mark); --color-progress-ink: var(--progress-ink); --color-progress-soft: var(--progress-soft);
   --color-stopped-mark: var(--stopped-mark);   --color-stopped-ink: var(--stopped-ink);   --color-stopped-soft: var(--stopped-soft);
   --color-unknown-mark: var(--unknown-mark);   --color-unknown-ink: var(--unknown-ink);   --color-unknown-soft: var(--unknown-soft);
   --color-on-crit: var(--on-crit);
+  --color-code-keyword: var(--code-keyword); --color-code-string: var(--code-string); --color-code-number: var(--code-number);
+  --color-code-comment: var(--code-comment); --color-code-param: var(--code-param);
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);
   --color-chart-3: var(--chart-3);
   --color-chart-4: var(--chart-4);
   --color-chart-5: var(--chart-5);
   --color-chart-6: var(--chart-6);
+  --color-cat-indigo: var(--cat-indigo); --color-cat-violet: var(--cat-violet); --color-cat-pink: var(--cat-pink);
+  --color-cat-teal: var(--cat-teal); --color-cat-brown: var(--cat-brown); --color-cat-slate: var(--cat-slate);
   --color-tip: var(--tip);
   --color-tip-fg: var(--tip-fg);
   --color-tip-2: var(--tip-2);
@@ -80,10 +90,17 @@
 
   /* rhythm (spec §2.2): gap-section, p-tray, gap-gutter (--gap-grid), … */
   --spacing-section: 24px;
+  --spacing-zone: 40px; /* gap-zone: between PageZones */
   --spacing-gutter: 16px; /* not "grid": Tailwind 4.3 inline-<spacing> would turn `inline-grid` into inline-size: 16px */
   --spacing-tray: 4px;
   --spacing-panel: 16px;
   --spacing-dense: 8px;
+  /* audit 2: same values as --gap-card / -list / -expand-top / -expand / -dialog-end in tokens.css (tokens.test.ts) */
+  --spacing-card: 16px; /* p-card: a card body */
+  --spacing-list: 12px; /* gap-list: items of one list (level, pass, action cards); panels stack gap-section (24) */
+  --spacing-expand-top: 12px; /* pt-expand-top: a table row → the panel it opens */
+  --spacing-expand: 16px; /* px-expand pb-expand: that panel's sides and bottom */
+  --spacing-dialog-end: 16px; /* pb-dialog-end: DialogBody's end, above the footer line */
 
   /* type scale (spec §3.5) */
   --text-welcome: 56px; --text-welcome--line-height: 62px; --text-welcome--letter-spacing: -0.03em; --text-welcome--font-weight: 400;
@@ -147,7 +164,7 @@
   [data-motion-preview="reduced"] * { --tw-enter-scale: 1 !important; --tw-exit-scale: 1 !important; --tw-enter-translate-x: 0 !important; --tw-enter-translate-y: 0 !important; --tw-exit-translate-x: 0 !important; --tw-exit-translate-y: 0 !important; }
   [data-motion-preview="reduced"] .animate-spin, [data-motion-preview="reduced"] .animate-ping, [data-motion-preview="reduced"] .animate-pulse { animation: none !important; }
   /* The utilities carry their own reduced branches in @media; the preview mirrors them. */
-  [data-motion-preview="reduced"] :is(.animate-page-enter, .animate-enter, .animate-reveal-in, .animate-pop, .animate-swap, .animate-shell-sheet) { animation: fade-in var(--dur-instant) linear both !important; }
+  [data-motion-preview="reduced"] :is(.animate-page-enter, .animate-enter, .animate-reveal-in, .animate-pop, .animate-swap, .animate-shell-sheet, .animate-fade) { animation: fade-in var(--dur-instant) linear both !important; }
   [data-motion-preview="reduced"] .stagger-children > * { animation: fade-in var(--dur-instant) linear both !important; }
   [data-motion-preview="reduced"] :is(.animate-row-new, .motion-safe\:animate-row-new) { animation: none !important; }
   [data-motion-preview="reduced"] .reveal-text[data-shown] [data-piece] { animation: fade-in var(--dur-instant) linear both !important; }
@@ -155,6 +172,7 @@
   [data-motion-preview="reduced"] .animate-progress { animation: none !important; }
   [data-motion-preview="reduced"] .indicator-move { transition: opacity var(--dur-instant) linear !important; }
   [data-motion-preview="reduced"] .skeleton-shimmer::after { display: none !important; }
+  [data-motion-preview="reduced"] .text-shimmer { animation: none !important; background: none !important; color: inherit !important; }
   [data-motion-preview="reduced"] .card-lift:hover, [data-motion-preview="reduced"] .card-lift:active { transform: none !important; }
 }
 
@@ -244,6 +262,17 @@ details[open]::details-content { block-size: auto; opacity: 1; }
   @media (prefers-reduced-motion: reduce) { &::after { display: none; } }
 }
 
+/* Attention shimmer (design-system §7.9, owner 21 Nov; after affectUI's Thinking Loader sweep): a light band sweeps
+   across a label so a new or rarely seen action is noticed, until it is first used (useFirstUse). The text keeps --fg
+   at both ends and --fg-2 in the band, so it never drops under 4.5:1; reduced motion: plain text. */
+@keyframes text-sweep { from { background-position: 100% 0; } to { background-position: 0 0; } }
+@utility text-shimmer {
+  background: linear-gradient(90deg, var(--fg) 40%, var(--fg-2) 50%, var(--fg) 60%) 100% 0 / 300% 100% no-repeat;
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  animation: text-sweep var(--dur-flash) linear infinite;
+  @media (prefers-reduced-motion: reduce) { animation: none; background: none; color: inherit; }
+}
+
 /* Shared-layout indicators in CSS (spec §7.3 without domMax): the thumb/underline is one positioned element moved
    with transform; width follows. Reduced motion: it jumps and only fades. */
 @utility indicator-move {
@@ -265,6 +294,11 @@ details[open]::details-content { block-size: auto; opacity: 1; }
 }
 /* Icon swap (copy → check): fades and settles in --dur-fast. */
 @keyframes swap { from { opacity: 0; transform: scale(0.8); } }
+/* Cross-fade of content swapped in place (a level card's read / edit body): opacity only; reduced motion, the 100 ms fade. */
+@utility animate-fade {
+  animation: fade-in var(--dur-fast) linear both;
+  @media (prefers-reduced-motion: reduce) { animation: fade-in var(--dur-instant) linear both; }
+}
 @utility animate-swap {
   animation: swap var(--dur-fast) var(--ease-out) both;
   @media (prefers-reduced-motion: reduce) { animation: fade-in var(--dur-instant) linear both; }
@@ -397,6 +431,15 @@ details[open]::details-content { block-size: auto; opacity: 1; }
      Tailwind's composed shadow list would void the whole list, focus ring included. */
   :where([data-slot="input"], [data-slot="select"], [data-slot="textarea"], [data-slot="input-affix"], [data-slot="number-input"]) { box-shadow: var(--shadow-xs); }
   :where([data-slot="input-affix"], [data-slot="number-input"]) > :where([data-slot="input"]) { box-shadow: none; }
+  /* Native select: the browser's arrow sat on the right edge with no room (owner review 21 Nov). Drawn instead: a
+     10 x 5 chevron in --fg-3 from two token gradients, 12 px from the edge; ui/select.tsx keeps the text clear (pr-8). */
+  :where([data-slot="select"]) {
+    appearance: none;
+    background-image: linear-gradient(45deg, transparent 50%, var(--fg-3) 50%), linear-gradient(135deg, var(--fg-3) 50%, transparent 50%);
+    background-position: calc(100% - 17px) 55%, calc(100% - 12px) 55%;
+    background-size: 5px 5px;
+    background-repeat: no-repeat;
+  }
   /* Nesting (design-system §3.4): a button inside a radius-md field (number steppers, the password toggle, the date
      picker's calendar button; a trigger's data-slot replaces the Button's) sits one radius step down. */
   [data-slot="number-input"] > [data-slot="button"], [data-slot="input"] + [data-slot="button"][aria-pressed], [data-slot="date-picker"] > [data-slot="popover-trigger"] { border-radius: var(--radius-sm); }
@@ -426,6 +469,10 @@ details[open]::details-content { block-size: auto; opacity: 1; }
   /* Danger button, disabled: the soft fill at 0.4 is 1.05:1 on the card and the variant has no border, so the box
      would be lost; it keeps a Down edge while disabled (about 1.8:1 at that opacity, the weight of its label). */
   .bg-down-soft[data-variant="destructive"]:disabled { border-color: var(--down-mark); }
+  /* the soft-filled intents (create, edit, remove), disabled, keep their edge the same way */
+  [data-variant="create"]:disabled { border-color: var(--healthy-mark); }
+  [data-variant="edit"]:disabled { border-color: var(--edit-ink); }
+  [data-variant="remove"]:disabled { border-color: var(--down-mark); }
   :where([data-slot="command-input"]):focus-visible { outline: none; }
   [data-slot="command-input"] { caret-color: var(--primary); }
   [data-slot="command-search"] { transition: border-color var(--dur-fast) var(--ease-standard); }
@@ -554,3 +601,11 @@ details[open]::details-content { block-size: auto; opacity: 1; }
   [data-slot="setup-checklist"] [data-slot="step-marker"] > .animate-swap path { stroke-dasharray: 24; animation: tick-draw var(--dur-enter) var(--ease-out) both; }
 }
 [data-motion-preview="reduced"] [data-slot="setup-checklist"] [data-slot="step-marker"] > .animate-swap path { stroke-dasharray: none !important; animation: none !important; }
+
+/* A popover marked data-phone="sheet" (the server-search combobox, REC-F2a) is a bottom sheet below 768 px, as a Dialog
+   is (ui-standard §7): Radix still places its wrapper beside the trigger, so the wrapper is pinned to the viewport's
+   bottom instead, 1.5rem under the top; the list fills it. Decided in CSS, one DOM for every width. */
+@media (max-width: 767px) {
+  [data-radix-popper-content-wrapper]:has(> [data-phone="sheet"]) { position: fixed !important; inset: 1.5rem 0 0 0 !important; transform: none !important; min-width: 0 !important; }
+  [data-phone="sheet"] { width: 100%; max-width: none; height: 100%; max-height: none; border-radius: var(--radius-lg) var(--radius-lg) 0 0; padding-bottom: env(safe-area-inset-bottom); }
+}

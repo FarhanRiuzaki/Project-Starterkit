@@ -2,38 +2,63 @@
 
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { useChangeKey } from "../motion";
-import { Icon } from "../ui/icon";
+import { Icon, type IconData } from "../ui/icon";
 import { SpinnerIcon } from "../ui/icons";
 import { cn } from "../lib/cn";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip";
-import type { Health } from "../lib/status";
+import type { Health, StatusTone } from "../lib/status";
 
 /** Shape colour = status mark (≥ 3:1), label = status ink (≥ 4.5:1 on card and on soft), spec §3.1 / §5.8. */
 const TONE: Record<Health, string> = {
-  healthy: "text-healthy-mark", degraded: "text-degraded-mark", down: "text-down-mark", stopped: "text-stopped-mark", unknown: "text-stopped-mark", // unknown-mark is < 3:1 on card; the dashed ring tells it apart
+  healthy: "text-healthy-mark", degraded: "text-degraded-mark", down: "text-down-mark", stopped: "text-stopped-mark", progress: "text-progress-mark", unknown: "text-stopped-mark", // unknown-mark is < 3:1 on card; the dashed ring tells it apart
 };
 const INK: Record<Health, string> = {
-  healthy: "text-healthy-ink", degraded: "text-degraded-ink", down: "text-down-ink", stopped: "text-stopped-ink", unknown: "text-unknown-ink",
+  healthy: "text-healthy-ink", degraded: "text-degraded-ink", down: "text-down-ink", stopped: "text-stopped-ink", progress: "text-progress-ink", unknown: "text-unknown-ink",
 };
 const SOFT: Record<Health, string> = {
-  healthy: "bg-healthy-soft", degraded: "bg-degraded-soft", down: "bg-down-soft", stopped: "bg-stopped-soft", unknown: "bg-unknown-soft",
+  healthy: "bg-healthy-soft", degraded: "bg-degraded-soft", down: "bg-down-soft", stopped: "bg-stopped-soft", progress: "bg-progress-soft", unknown: "bg-unknown-soft",
 };
 const INTERACTIVE = "a[href],button,[role=button],[role=link],[role=menuitem],[role=tab],summary,label";
 
+/** The square a status icon sits in: 28 px, `rounded-sm`, the status's soft fill, the icon in its mark (≥ 3:1 on it, tokens.test). */
+export const glyphBox = (health: StatusTone) => cn("inline-grid size-7 shrink-0 place-items-center rounded-sm", SOFT[health as Health], TONE[health as Health]);
+
+/**
+ * A status as an icon alone (a dense table column whose card legend names every icon, e.g. a results table): the
+ * picture in a square badge (glyphBox), its label for assistive tech and as a tooltip. Only where the card's
+ * `Panel legend` lists the same icons with their words; elsewhere use StatusChip.
+ */
+export function StatusGlyph({ health, icon, label, className }: { health: StatusTone; icon: IconData; label: string; className?: string }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span role="img" aria-label={label} data-slot="status-glyph" className={cn(glyphBox(health), className)}>
+          <Icon icon={icon} className="size-4" />
+        </span>
+      </TooltipTrigger>
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
+  );
+}
+
 /** A distinct shape per status (spec §4), so meaning never relies on color alone. */
-export function StatusIcon({ health, className }: { health: Health; className?: string }) {
+export function StatusIcon({ health: tone, className }: { health: StatusTone; className?: string }) {
+  const health: Health = tone;
   const cls = cn("size-3 shrink-0", TONE[health], className);
   switch (health) {
     case "healthy": return <svg viewBox="0 0 10 10" className={cls} aria-hidden="true"><circle cx="5" cy="5" r="4.2" fill="currentColor" /></svg>;
     case "degraded": return <svg viewBox="0 0 10 10" className={cls} aria-hidden="true"><path d="M5 .6 9.6 9.2H.4Z" fill="currentColor" /></svg>;
     case "down": return <svg viewBox="0 0 10 10" className={cls} aria-hidden="true"><path d="M3.1.5h3.8l2.6 2.6v3.8L6.9 9.5H3.1L.5 6.9V3.1Z" fill="currentColor" /></svg>;
     case "stopped": return <svg viewBox="0 0 10 10" className={cls} aria-hidden="true"><circle cx="5" cy="5" r="3.6" fill="none" stroke="currentColor" strokeWidth="1.6" /></svg>;
+    // a ring half filled: under way, not done
+    case "progress": return <svg viewBox="0 0 10 10" className={cls} aria-hidden="true"><circle cx="5" cy="5" r="3.6" fill="none" stroke="currentColor" strokeWidth="1.6" /><path d="M5 1.4a3.6 3.6 0 0 1 0 7.2Z" fill="currentColor" /></svg>;
     case "unknown": return <svg viewBox="0 0 10 10" className={cls} aria-hidden="true"><circle cx="5" cy="5" r="3.6" fill="none" stroke="currentColor" strokeWidth="1.6" strokeDasharray="2.2 1.6" /></svg>;
   }
 }
 
 export type StatusChipProps = {
-  health: Health;
+  /** From the meaning map (`statusTone` / `statusChip`), never a literal: see StatusTone. */
+  health: StatusTone;
   /** Visible text. */
   label: string;
   /** One-sentence meaning, shown in the tooltip; omit for a bare chip. */
@@ -82,7 +107,8 @@ function detect(el: HTMLElement | null): { mode: Mode; card: boolean } {
  * colour. Shape + colour + text, with an optional one-sentence description in a tooltip.
  */
 export function StatusChip(props: StatusChipProps) {
-  const { health, label } = props;
+  const { label } = props;
+  const health: Health = props.health;
   const description = props.description ?? null;
   const ref = useRef<HTMLSpanElement>(null);
   // The label crossfades when the status changes (keyed remount, so re-renders do not cancel it).
@@ -104,14 +130,14 @@ export function StatusChip(props: StatusChipProps) {
         props.wrap ? "min-h-5.5 max-w-full rounded-lg py-0.5 leading-tight" : "h-5.5 rounded-full whitespace-nowrap",
         INK[health], props.strong ? cn("border-transparent", SOFT[health]) : "border-line bg-card",
         description && "cursor-help",
-        focusable && "outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
+        focusable && "outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-primary",
         where?.card && description && "relative z-10")}>
       {props.pending ? <Icon icon={SpinnerIcon} className="size-3 shrink-0 motion-safe:animate-spin text-fg-2" /> : props.live ? (
         <span className="relative inline-grid size-3 shrink-0 place-items-center" aria-hidden="true">
           <span className={cn("absolute inset-0 rounded-full opacity-60 motion-safe:animate-ping", TONE[health], "bg-current")} />
-          <StatusIcon health={health} className="relative" />
+          <StatusIcon health={props.health} className="relative" />
         </span>
-      ) : <StatusIcon health={health} />}
+      ) : <StatusIcon health={props.health} />}
       <span key={k} className={cn(k > 0 && "motion-safe:animate-reveal-in")}>{label}</span>
       {description && (mode !== "static" || props.descriptionId) && (mode === "nested" && !props.descriptionId
         ? <span className="sr-only">{`: ${description}`}</span>

@@ -73,7 +73,7 @@ function DialogContent({
       <DialogPrimitive.Content
         data-slot="dialog-content"
         className={cn(
-          "fixed top-1/2 left-1/2 z-50 grid w-[calc(100%-2rem)] max-w-120 -translate-x-1/2 -translate-y-1/2 gap-0 overflow-hidden rounded-xl border border-line bg-raised text-fg shadow-overlay outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-98 data-[state=closed]:duration-(--dur-exit) data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-98 data-[state=open]:duration-(--dur-slow)",
+          "fixed top-1/2 left-1/2 z-50 grid w-[calc(100%-2rem)] max-w-120 -translate-x-1/2 -translate-y-1/2 gap-0 overflow-hidden md:max-h-[calc(100dvh-4rem)] md:grid-rows-[auto_minmax(0,1fr)_auto] rounded-xl border border-line bg-raised text-fg shadow-overlay outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-98 data-[state=closed]:duration-(--dur-exit) data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-98 data-[state=open]:duration-(--dur-slow)",
           className,
           "max-md:left-0 max-md:w-full max-md:max-w-none max-md:translate-x-0 max-md:translate-y-0 max-md:border-x-0 max-md:data-[state=open]:zoom-in-100 max-md:data-[state=closed]:zoom-out-100",
           phone === "top"
@@ -86,7 +86,7 @@ function DialogContent({
         {showCloseButton && (
           <DialogPrimitive.Close
             data-slot="dialog-close"
-            className="absolute top-5 right-5 inline-flex size-8 cursor-pointer items-center justify-center rounded-md text-fg-3 transition-colors hover:bg-tray hover:text-fg [&_svg]:size-4"
+            className="absolute top-6 right-6 inline-flex size-8 cursor-pointer items-center justify-center rounded-md text-fg-3 transition-colors hover:bg-tray hover:text-fg [&_svg]:size-4"
           >
             <Icon icon={CloseIcon} />
             <span className="sr-only">Close</span>
@@ -105,6 +105,15 @@ function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {
       {...props}
     />
   )
+}
+
+/**
+ * The dialog's content between header and footer (owner, 22 Nov: modals tidy and symmetric): 24 px on both sides, 16 px
+ * above the footer's line, 16 px under the header, its children 16 px apart; it scrolls inside the dialog when tall
+ * (the header and footer stay). Every dialog with a footer holds its content here (architecture.test.ts).
+ */
+function DialogBody({ className, ...props }: React.ComponentProps<"div">) {
+  return <div data-slot="dialog-body" className={cn("scroll-quiet grid min-h-0 content-start gap-4 overflow-y-auto px-6 pt-4 pb-dialog-end", className)} {...props} />
 }
 
 function DialogFooter({
@@ -163,6 +172,7 @@ function DialogDescription({
 
 export {
   Dialog,
+  DialogBody,
   DialogClose,
   DialogContent,
   DialogDescription,

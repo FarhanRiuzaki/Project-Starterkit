@@ -4,7 +4,7 @@ import { type ReactNode, useId, useRef, useState } from "react";
 import { Icon } from "../ui/icon";
 import { SpinnerIcon } from "../ui/icons";
 import { Button } from "../ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../ui/dialog";
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../ui/dialog";
 import { Input } from "../ui/input";
 import { Select } from "../ui/select";
 import { type ActionInput, validateActionInput, validateConfirmText } from "../lib/action-input";
@@ -12,6 +12,10 @@ import { type ActionInput, validateActionInput, validateConfirmText } from "../l
 type Props = {
   open: boolean; onOpenChange: (v: boolean) => void;
   title: string; description: string; impact: string[]; reasons: readonly string[]; actionLabel: string;
+  /** The label of the button that closes without acting ("Keep TLS"); Cancel by default. */
+  cancelLabel?: string;
+  /** A dangerous confirmation that interrupts the task (WAI-ARIA alertdialog). */
+  alert?: boolean;
   destructive?: boolean; confirmText?: string;
   /** Set while the action can't run (obs-agent down): the action button is off and the reason is shown. */
   unavailableReason?: string;
@@ -79,14 +83,14 @@ export function ConfirmActionDialog(p: Props) {
       if (o) p.onOpenChange(true); else close();
     }}>
       {/* Capped at the viewport: header and footer stay put, the fields scroll (the T4c Open dialog is ~950 px tall). */}
-      <DialogContent className="max-h-[calc(100dvh-2rem)] grid-rows-[minmax(0,1fr)]" onCloseAutoFocus={p.onCloseAutoFocus}>
+      <DialogContent className="max-h-[calc(100dvh-2rem)] grid-rows-[minmax(0,1fr)]" onCloseAutoFocus={p.onCloseAutoFocus} {...(p.alert ? { role: "alertdialog" } : {})}>
         <form onSubmit={submit} noValidate className="flex min-h-0 flex-col">
           {/* 16 + 1 + 3 px keeps the 20 px gap of a dialog that fits; the rule shows only while the body is scrolled. */}
-          <DialogHeader className="shrink-0 border-b border-transparent pb-4 transition-colors duration-(--dur-fast) data-scrolled:border-line" data-scrolled={scrolled || undefined}>
+          <DialogHeader className="shrink-0 border-b border-transparent transition-colors duration-(--dur-fast) data-scrolled:border-line" data-scrolled={scrolled || undefined}>
             <DialogTitle>{p.title}</DialogTitle>
             <DialogDescription>{p.description}</DialogDescription>
           </DialogHeader>
-          <div className="scroll-quiet grid min-h-0 gap-4 overflow-y-auto px-6 pt-0.75 pb-5" onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 0)}>
+          <DialogBody onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 0)}>
             {p.lead}
             {p.impact.length > 0 && (
               <div className="grid gap-1.5 rounded-lg border border-line bg-tray px-3 py-2.5 text-body-sm text-fg-2">
@@ -126,11 +130,11 @@ export function ConfirmActionDialog(p: Props) {
             {p.unavailableReason && <p className="rounded-md bg-primary-soft px-3 py-2 text-body-sm text-primary-ink">{p.unavailableReason}</p>}
             {busy && p.pendingNote && <p role="status" className="rounded-md bg-primary-soft px-3 py-2 text-body-sm text-primary-ink">{p.pendingNote}</p>}
             {failure && <p role="alert" className="rounded-md bg-down-soft px-3 py-2 text-body-sm text-down-ink">{failure}</p>}
-          </div>
+          </DialogBody>
           <DialogFooter className="shrink-0">
             {canDetach
               ? <Button type="button" variant="ghost" onClick={detach}>Close</Button>
-              : <Button type="button" variant="ghost" onClick={close} disabled={busy}>Cancel</Button>}
+              : <Button type="button" variant="ghost" onClick={close} disabled={busy}>{p.cancelLabel ?? "Cancel"}</Button>}
             <Button type="submit" variant={p.destructive ? "destructive" : "default"} aria-busy={busy || undefined} disabled={busy || !!p.unavailableReason || !p.onConfirm}>
               {busy && <Icon icon={SpinnerIcon} className="motion-safe:animate-spin" />}{p.actionLabel}
             </Button>

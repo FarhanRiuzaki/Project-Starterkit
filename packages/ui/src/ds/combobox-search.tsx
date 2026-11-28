@@ -1,11 +1,23 @@
 "use client";
 
-import { type FocusEvent, type KeyboardEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
+import { type FocusEvent, type KeyboardEvent, type ReactNode, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 import { cn } from "../lib/cn";
 import { Icon } from "../ui/icon";
 import { CheckIcon, ChevronDownIcon, CloseIcon, SpinnerIcon } from "../ui/icons";
+import { CategoryChip, type CategorySlot } from "./badges";
 
-export type ComboOption = { value: string; label: string; description?: string; disabled?: boolean };
+/**
+ * An option; `tone` marks whether it can be used here: "ok" a green check, "bad" a red cross with its description
+ * (the reason) in Down ink. A "bad" option that is disabled keeps full colour so the reason stays readable.
+ */
+export type ComboOption = {
+  value: string; label: string; description?: string; disabled?: boolean; tone?: "ok" | "bad";
+  /** A short example beside the label, at the right (mono, muted): what the option does, such as "a|b" → "b". */
+  hint?: string;
+  /** Chosen in a `multiple` field: its chip is a CategoryChip of this slot (a space role's colour), else a plain tray chip. */
+  slot?: CategorySlot;
+};
 type Load = (query: string, signal: AbortSignal) => Promise<ComboOption[]>;
 type Common = {
   id?: string; label: string; placeholder?: string; disabled?: boolean; invalid?: boolean; describedBy?: string; className?: string;
@@ -25,6 +37,9 @@ type Single = Common & { multiple?: false; value: ComboOption | null; onChange: 
 type Multiple = Common & { multiple: true; value: readonly ComboOption[]; onChange: (v: ComboOption[]) => void };
 
 const DEBOUNCE_MS = 250;
+const noSubscribe = () => () => {};
+/** Room kept under an opening list for a sticky form footer (FormFooter, 72 px). */
+const FOOTER_ROOM = 80;
 const CREATE = "\u0000create";
 
 /** Options matching `query` (label, case-insensitive), the matches that start with it first; all of them for no query. */
@@ -74,6 +89,28 @@ export function SearchCombobox(props: Single | Multiple) {
   const [failed, setFailed] = useState<string | null>(null);
   const [retry, setRetry] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  // the list hangs on the page's top layer (a portal), under the field's box: a parent that clips (a flush panel's
+  // rounded body, a dialog's scroll) can't cut it; it follows the field while the page or a parent scrolls or resizes
+  const boxRef = useRef<HTMLDivElement>(null);
+  // after hydration only (deferred-overlay's way): the server's HTML keeps the list in place
+  const mounted = useSyncExternalStore(noSubscribe, () => true, () => false);
+  const listRef = useRef<HTMLUListElement>(null);
+  useLayoutEffect(() => {
+    if (!open) return;
+    const at = () => {
+      // written to the list's style, not state: a scroll moves it without a render
+      const r = boxRef.current?.getBoundingClientRect(), ul = listRef.current;
+      if (!r || !ul) return;
+      // under the field, or above it when the space under it (a sticky form footer, the window's edge) is too short
+      const h = Math.min(ul.scrollHeight, 256), below = window.innerHeight - r.bottom - FOOTER_ROOM, above = r.top - 8;
+      const up = below < h && above > below;
+      Object.assign(ul.style, { position: "fixed", left: `${r.left}px`, width: `${r.width}px`, top: up ? `${Math.max(8, r.top - 4 - h)}px` : `${r.bottom + 4}px` });
+    };
+    at();
+    window.addEventListener("scroll", at, true);
+    window.addEventListener("resize", at);
+    return () => { window.removeEventListener("scroll", at, true); window.removeEventListener("resize", at); };
+  }, [open, mounted, text]);
   const query = typing ? text : "";
 
   // A single value chosen elsewhere: show its label while the user isn't typing.
@@ -158,10 +195,14 @@ export function SearchCombobox(props: Single | Multiple) {
         <li key={o.value} id={`${id}-opt-${i}`} role="option" aria-selected={i === active} aria-disabled={o.disabled || undefined}
           onMouseDown={(e) => e.preventDefault()} onClick={() => pick(o)} onMouseMove={() => !o.disabled && setActive(i)}
           className={cn("flex cursor-pointer items-start gap-2 rounded-md px-2.5 py-1.5 text-body text-fg", i === active && "bg-tray",
-            o.disabled && "cursor-not-allowed opacity-50", o.value === CREATE && "text-primary-ink")}>
+            o.disabled && "cursor-not-allowed", o.disabled && o.tone !== "bad" && "opacity-50", o.value === CREATE && "text-primary-ink")}>
+          {o.tone && <Icon icon={o.tone === "ok" ? CheckIcon : CloseIcon} className={cn("mt-0.5 size-4 shrink-0", o.tone === "ok" ? "text-healthy-mark" : "text-down-mark")} />}
           <span className="grid min-w-0 flex-1">
-            <span className="truncate">{o.label}</span>
-            {o.description && <span className="truncate text-body-sm text-fg-3">{o.description}</span>}
+            <span className="flex min-w-0 items-baseline gap-3">
+              <span className={cn("truncate", o.tone === "bad" && o.disabled && "text-fg-2")}>{o.label}</span>
+              {o.hint && <span className="ml-auto max-w-3/5 shrink-0 truncate font-mono text-mono text-fg-3">{o.hint}</span>}
+            </span>
+            {o.description && <span className={cn("truncate text-body-sm", o.tone === "bad" ? "text-down-ink" : "text-fg-3")}>{o.description}</span>}
           </span>
           {on && <Icon icon={CheckIcon} className="mt-0.5 size-4 shrink-0 text-primary" />}
         </li>
@@ -171,19 +212,25 @@ export function SearchCombobox(props: Single | Multiple) {
 
   return (
     <div className={cn("relative", className)} onBlur={onBlurAll}>
-      <div onClick={() => inputRef.current?.focus()}
+      <div ref={boxRef} onClick={() => inputRef.current?.focus()}
         className={cn("flex min-h-8 w-full flex-wrap items-center gap-1 rounded-md border border-control-border bg-card px-1.5 py-1 transition-[border-color,box-shadow] duration-(--dur-fast)",
           "focus-within:border-primary focus-within:ring-3 focus-within:ring-primary-soft",
           invalid && "border-down-mark focus-within:ring-down-soft", disabled && "pointer-events-none bg-inset opacity-60")}>
-        {multiple && chosen.map((c) => (
-          <span key={c.value} className="inline-flex h-6 max-w-full items-center gap-1 rounded-sm bg-tray pr-0.5 pl-2 text-body-sm text-fg">
-            <span className="truncate">{c.label}</span>
-            <button type="button" aria-label={`Remove ${c.label}`} onClick={() => remove(c.value)}
-              className="relative inline-grid size-5 shrink-0 cursor-pointer place-items-center rounded-xs text-fg-3 outline-none after:absolute after:-inset-1 hover:bg-line hover:text-fg focus-visible:outline-2 focus-visible:outline-primary">
+        {multiple && chosen.map((c) => {
+          const x = (
+            <button type="button" aria-label={`Remove ${c.label}`} onClick={(e) => { e.stopPropagation(); remove(c.value); }}
+              className="relative inline-grid size-5 shrink-0 cursor-pointer place-items-center rounded-xs text-down-mark outline-none after:absolute after:-inset-1 hover:bg-down-soft hover:text-down-ink focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-primary">
               <Icon icon={CloseIcon} className="size-3.5" />
             </button>
-          </span>
-        ))}
+          );
+          return c.slot
+            ? <CategoryChip key={c.value} label={c.label} slot={c.slot} className="h-6 max-w-full gap-1 pr-0.5">{x}</CategoryChip>
+            : (
+              <span key={c.value} className="inline-flex h-6 max-w-full items-center gap-1 rounded-sm bg-tray pr-0.5 pl-2 text-body-sm text-fg">
+                <span className="truncate">{c.label}</span>{x}
+              </span>
+            );
+        })}
         <input ref={inputRef} id={id} role="combobox" aria-label={label} aria-expanded={open} aria-controls={listId} aria-autocomplete="list"
           aria-activedescendant={open && active >= 0 ? `${id}-opt-${active}` : undefined} aria-invalid={invalid || undefined} aria-describedby={describedBy} aria-required={props["aria-required"]}
           disabled={disabled} autoComplete="off" placeholder={multiple && chosen.length ? undefined : placeholder} value={text}
@@ -192,13 +239,19 @@ export function SearchCombobox(props: Single | Multiple) {
           className="h-6 min-w-24 flex-1 bg-transparent px-1 text-body text-fg outline-none placeholder:text-fg-3" />
         {!multiple && single && !disabled
           ? <button type="button" aria-label={`Clear ${label}`} onClick={clear}
-              className="inline-grid size-6 shrink-0 cursor-pointer place-items-center rounded-xs text-fg-3 hover:text-fg"><Icon icon={CloseIcon} className="size-3.5" /></button>
+              className="inline-grid size-6 shrink-0 cursor-pointer place-items-center rounded-xs text-down-mark hover:bg-down-soft hover:text-down-ink"><Icon icon={CloseIcon} className="size-3.5" /></button>
           : <Icon icon={ChevronDownIcon} className="mr-1 size-4 shrink-0 text-fg-3" />}
       </div>
-      <ul id={listId} role="listbox" aria-label={label} aria-multiselectable={multiple || undefined} hidden={!open}
-        className="scroll-quiet absolute inset-x-0 top-full z-30 mt-1 max-h-64 overflow-y-auto rounded-lg border border-line bg-raised p-1 shadow-overlay">
-        {body}
-      </ul>
+      {(() => {
+        const list = (
+          <ul ref={listRef} id={listId} role="listbox" aria-label={label} aria-multiselectable={multiple || undefined} hidden={!open}
+            className={cn("scroll-quiet z-50 max-h-64 overflow-y-auto rounded-lg border border-line bg-raised p-1 shadow-overlay", !mounted && "absolute inset-x-0 top-full mt-1")}>
+            {body}
+          </ul>
+        );
+        // before hydration (the server's HTML) the list stays in place, closed; after it, on the top layer
+        return mounted ? createPortal(list, document.body) : list;
+      })()}
       <span role="status" aria-live="polite" className="sr-only">{status}</span>
     </div>
   );

@@ -4,8 +4,9 @@ import { describe, expect, it } from "vitest";
 import { TooltipProvider } from "../ui/tooltip";
 import { Panel } from "./panel";
 import { StatusLegend, StatusLegendList } from "./status-legend";
+import { toStatusTone } from "../lib/status";
 
-const items = [{ health: "healthy", label: "Active" }, { health: "stopped", label: "Disabled", description: "Turned off by an admin." }] as const;
+const items = [{ health: toStatusTone("healthy"), label: "Active" }, { health: toStatusTone("stopped"), label: "Disabled", description: "Turned off by an admin." }];
 const wrap = (el: ReturnType<typeof h>) => renderToStaticMarkup(h(TooltipProvider, null, el));
 
 describe("StatusLegend", () => {
@@ -34,5 +35,19 @@ describe("Panel legend", () => {
   it("renders a header for a legend alone, and no legend button without `legend`", () => {
     expect(wrap(h(Panel, { legend: items, children: "rows" }))).toMatch(/<header[^>]*>.*Status legend.*<\/header>/);
     expect(wrap(h(Panel, { title: "Users", children: "rows" }))).not.toContain("Status legend");
+  });
+});
+
+describe("StatusGlyph and a legend of icons (a results table, owner 24 Nov)", () => {
+  it("a glyph is the icon in the status's mark colour, named for assistive tech; the legend draws the same icon", async () => {
+    const { StatusGlyph } = await import("./status-chip");
+    const { CheckIcon } = await import("../ui/icons");
+    const glyph = renderToStaticMarkup(h(TooltipProvider, null, h(StatusGlyph, { health: toStatusTone("healthy"), icon: CheckIcon, label: "Matched" })));
+    expect(glyph).toContain('role="img"');
+    expect(glyph).toContain('aria-label="Matched"');
+    expect(glyph).toContain("text-healthy-mark");
+    const list = renderToStaticMarkup(h(StatusLegendList, { items: [{ health: toStatusTone("down"), label: "Failed", icon: CheckIcon }] }));
+    expect(list).toContain("text-down-mark");
+    expect(list).toContain("<svg");
   });
 });

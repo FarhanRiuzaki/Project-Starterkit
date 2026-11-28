@@ -26,9 +26,13 @@ const nextId = () => `u${++seq}`;
  * failure and Remove; images show a thumbnail. Results are announced (role=status). `onChange` gets the files that
  * finished. The page owns the endpoint: `upload` posts to its /api route.
  */
-export function ManagedFileUpload({ label, upload, accept, acceptLabel, maxSize, maxFiles, multiple = true, onChange, disabled, className }: AcceptRule & {
+export function ManagedFileUpload({ label, upload, accept, acceptLabel, maxSize, maxFiles, multiple = true, onChange, disabled, className, initial, errorText }: AcceptRule & {
   label: string; upload: UploadFn; acceptLabel?: string; maxFiles?: number; multiple?: boolean;
   onChange?: (done: File[]) => void; disabled?: boolean; className?: string;
+  /** Files to add as soon as it shows (dropped somewhere else, e.g. on a table, that opened it). */
+  initial?: readonly File[];
+  /** A failed upload's row text from its error (the server's reason); "The file couldn't be uploaded. Try again." otherwise. */
+  errorText?: (error: unknown) => string;
 }) {
   const inputId = useId();
   const hintId = `${inputId}-hint`;
@@ -52,9 +56,9 @@ export function ManagedFileUpload({ label, upload, accept, acceptLabel, maxSize,
     patch(it.id, { status: "uploading", progress: 0, error: undefined });
     upload(it.file, { signal: ctrl.signal, onProgress: (r) => patch(it.id, { progress: Math.max(0, Math.min(1, r)) }) })
       .then(() => { patch(it.id, { status: "done", progress: 1 }); setSaid(`${it.file.name} uploaded.`); })
-      .catch(() => {
+      .catch((e: unknown) => {
         if (ctrl.signal.aborted) return;
-        patch(it.id, { status: "error", error: "The file couldn't be uploaded. Try again." });
+        patch(it.id, { status: "error", error: errorText?.(e) || "The file couldn't be uploaded. Try again." });
         setSaid(`${it.file.name} couldn't be uploaded.`);
       })
       .finally(() => aborts.current.delete(it.id));
@@ -75,6 +79,14 @@ export function ManagedFileUpload({ label, upload, accept, acceptLabel, maxSize,
     setItems((xs) => (multiple ? [...xs, ...fresh] : fresh));
     for (const it of fresh) if (it.status === "uploading") send(it);
   }
+
+  // the files it opened with, once (a ref: a second effect run in development doesn't send them twice)
+  const started = useRef(false);
+  useEffect(() => {
+    if (started.current || !initial?.length) return;
+    started.current = true;
+    add([...initial]);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once, on mount
 
   const remove = (it: UploadItem) => {
     aborts.current.get(it.id)?.abort();
@@ -97,7 +109,7 @@ export function ManagedFileUpload({ label, upload, accept, acceptLabel, maxSize,
         <p className="text-body text-fg">
           {over ? "Drop to add" : <>Drag {multiple ? "files" : "a file"} here, paste, or{" "}
             <button type="button" disabled={disabled} aria-describedby={limits ? hintId : undefined} onClick={() => inputRef.current?.click()}
-              className="cursor-pointer rounded-xs font-medium text-primary-ink underline underline-offset-4 outline-none hover:decoration-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">choose {multiple ? "files" : "a file"}</button></>}
+              className="cursor-pointer rounded-xs font-medium text-primary-ink underline underline-offset-4 outline-none hover:decoration-2 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-primary">choose {multiple ? "files" : "a file"}</button></>}
         </p>
         {limits && <p id={hintId} className="text-caption text-fg-3">{limits[0]!.toUpperCase() + limits.slice(1)}</p>}
         {/* The native input does the picking (the button opens it); out of the Tab order, so focus lands on the button. */}
@@ -128,7 +140,7 @@ export function ManagedFileUpload({ label, upload, accept, acceptLabel, maxSize,
                 {it.status === "error" && it.error !== undefined && !fileProblem(it.file, { accept, maxSize }, acceptLabel) && (
                   <Button type="button" size="icon-sm" variant="ghost" aria-label={`Try ${it.file.name} again`} onClick={() => send(it)}><Icon icon={RefreshIcon} /></Button>
                 )}
-                {it.status !== "uploading" && <Button type="button" size="icon-sm" variant="ghost" aria-label={`Remove ${it.file.name}`} onClick={() => remove(it)}><Icon icon={RemoveIcon} /></Button>}
+                {it.status !== "uploading" && <Button type="button" size="icon-sm" variant="remove" aria-label={`Remove ${it.file.name}`} onClick={() => remove(it)}><Icon icon={RemoveIcon} /></Button>}
               </div>
             </li>
           ))}
