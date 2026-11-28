@@ -19,7 +19,7 @@ import { countN, facetOf, likeEscape, pageQuery, sortSql } from "../../kernel/pa
 import { userNames } from "../approvals";
 import { recordActivity } from "../audit";
 import type { Ctx } from "../auth";
-import { connectorCalls, connectors, connectorVersions } from "./schema";
+import { callAad, connectorCalls, connectors, connectorVersions } from "./schema";
 
 /** Where a call came from, as its caller names it: `href` = the page of the thing it was for. */
 export type CallOrigin = { module: string; kind: string; refId: string | null; label: string; href: string | null };
@@ -78,12 +78,13 @@ export class CallDraft {
     try {
       const at = where(this.i.baseUrl, this.i.path);
       const full = r.full ? { ...r.full, response: r.full.response ? { ...r.full.response, raw: r.full.response.raw?.slice(0, RAW_MAX) ?? null } : null } : null;
+      const id = Bun.randomUUIDv7();
       recordCall({
-        id: Bun.randomUUIDv7(), connectorId: this.i.connectorId, connectorVersion: this.i.meta.connectorVersion, environment: this.i.env, operationKey: this.i.operationKey,
+        id, connectorId: this.i.connectorId, connectorVersion: this.i.meta.connectorVersion, environment: this.i.env, operationKey: this.i.operationKey,
         method: this.i.method, host: at.host, path: at.path, startedAt: this.started, durationMs: Date.now() - this.started.getTime(), attempt: this.i.meta.attempt ?? 1,
         outcome: r.outcome, httpStatus: r.httpStatus ?? null, code: r.code ?? null, message: scrub(r.message, this.secrets), externalId: r.externalId ?? null,
         requestMasked: scrubJson(r.requestMasked, this.secrets), responseMasked: scrubJson(r.responseMasked, this.secrets),
-        fullEnc: full ? encryptSecret(scrub(JSON.stringify(full), this.secrets)) : null,
+        fullEnc: full ? encryptSecret(scrub(JSON.stringify(full), this.secrets), callAad(id)) : null,
         origin: this.i.meta.origin, actorId: this.i.meta.actorId, onBehalfOf: this.i.meta.onBehalfOf ?? null,
       });
     } catch (e) {
@@ -190,7 +191,7 @@ export function revealCall(ctx: Ctx, id: string): Promise<ConnectorCallFullDto> 
     const [r] = await tx.select({ fullEnc: c.fullEnc, connectorId: c.connectorId, operation: c.operationKey, name: connectors.name }).from(c).innerJoin(connectors, eq(connectors.id, c.connectorId)).where(eq(c.id, id));
     if (!r) throw notFound("call");
     if (!r.fullEnc) throw new ApiError("invalid_state", `The full request and response are kept for ${config().CALL_LOG_FULL_RETENTION_DAYS} days; this call's are no longer kept.`);
-    const full = JSON.parse(decryptSecret(r.fullEnc)) as FullCall;
+    const full = JSON.parse(decryptSecret(r.fullEnc, callAad(id))) as FullCall;
     await recordActivity(tx, ctx, { action: "integration.call_reveal", target: { type: "connector_call", id, label: `${r.name} · ${r.operation ?? "access token"}` }, after: { connectorId: r.connectorId, operation: r.operation } });
     return { id, request: full.request, response: full.response };
   });

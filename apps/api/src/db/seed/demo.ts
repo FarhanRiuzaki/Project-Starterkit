@@ -1,7 +1,7 @@
 import { eq, sql } from "drizzle-orm";
 import type { ActivityAction } from "@starterkit/shared/audit";
 import type { AuthLogDto } from "@starterkit/shared/contracts/audit";
-import { encryptSecret } from "../../kernel/crypto";
+import { encryptSecret, totpAad } from "../../kernel/crypto";
 import type { Tx } from "../../kernel/db";
 import { log } from "../../kernel/log";
 import { activity as activityTable, authLog as authLogTable } from "../../modules/audit";
@@ -124,7 +124,7 @@ export async function seedDemo(db: Tx, env: Record<string, string | undefined> =
   await db.transaction(async (tx) => {
     await tx.insert(usersTable).values(users.map((u) => ({
       id: u.id, name: u.name, username: u.username, email: u.email, isActive: u.isActive, isLdap: u.isLdap,
-      passwordHash: u.isLdap ? null : password, totpSecret: u.twoFactor ? encryptSecret(TOTP_SECRET) : null,
+      passwordHash: u.isLdap ? null : password, totpSecret: u.twoFactor ? encryptSecret(TOTP_SECRET, totpAad(u.id)) : null,
       lastLoginAt: u.lastLoginAt, createdAt: u.createdAt, updatedAt: u.createdAt,
     })));
     await tx.insert(userRoles).values(users.map((u) => ({ userId: u.id, roleId: roleIds.get(u.role)! })));

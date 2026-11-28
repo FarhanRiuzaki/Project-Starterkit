@@ -4,7 +4,7 @@ import { PERMISSIONS } from "@starterkit/shared/permissions";
 import { seedDemo } from "../../src/db/seed/demo";
 import { LOCAL_ROLES, PEOPLE_ROLES, seedLocal } from "../../src/db/seed/local";
 import { seedSystem } from "../../src/db/seed/system";
-import { decryptSecret } from "../../src/kernel/crypto";
+import { decryptSecret, totpAad } from "../../src/kernel/crypto";
 import { and, asc, count, eq, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import { db } from "../../src/kernel/db";
 import { log } from "../../src/kernel/log";
@@ -206,7 +206,7 @@ describe("seedDemo", () => {
     }
     expect(by("inactive")).toMatchObject({ isActive: false, lastLoginAt: null });
     expect(by("ldap")).toMatchObject({ isLdap: true, passwordHash: null, roles: ["Viewer"] });
-    expect(decryptSecret(by("twofa").totpSecret!)).toBe("JBSWY3DPEHPK3PXP");
+    expect(decryptSecret(by("twofa").totpSecret!, totpAad(by("twofa").id))).toBe("JBSWY3DPEHPK3PXP");
     const codes = await db.select({ codeHash: recoveryCodes.codeHash }).from(recoveryCodes).where(eq(recoveryCodes.userId, by("twofa").id));
     expect(codes).toHaveLength(8);
     for (const code of ["aaaa-1111", "hhhh-8888"]) {

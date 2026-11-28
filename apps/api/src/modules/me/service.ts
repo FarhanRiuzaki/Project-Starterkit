@@ -8,7 +8,7 @@ import type {
   ChangePasswordBody, ConnectionProvider, DisableTwoFactorBody, MeDto as MeDtoType, ReauthBody, TwoFactorEnableBody, UpdateProfileBody,
 } from "@starterkit/shared/contracts/me";
 import { MeDto } from "@starterkit/shared/contracts/me";
-import { decryptSecret, encryptSecret } from "../../kernel/crypto";
+import { decryptSecret, encryptSecret, totpAad } from "../../kernel/crypto";
 import { db, type Tx } from "../../kernel/db";
 import { ApiError, currentSession, isUniqueViolation } from "../../kernel/errors";
 import { isUuid } from "../../kernel/parse";
@@ -94,7 +94,7 @@ export async function startTwoFactor(ctx: Ctx): Promise<{ secret: string; otpaut
   const secret = newTotpSecret();
   await db.transaction(async (tx) => {
     await lockAccount(tx, ctx);
-    if (!(await startTotp(tx, u.id, encryptSecret(secret)))) throw new ApiError("already_enabled", ALREADY_ON);
+    if (!(await startTotp(tx, u.id, encryptSecret(secret, totpAad(u.id))))) throw new ApiError("already_enabled", ALREADY_ON);
     await recordActivity(tx, ctx, { action: "me.2fa_setup", target: target(u) }); // the secret itself is never logged
   });
   return { secret, otpauthUrl: otpauthUrl(secret, u.email, BRAND.name) };
@@ -104,7 +104,7 @@ export async function startTwoFactor(ctx: Ctx): Promise<{ secret: string; otpaut
 export async function enableTwoFactor(ctx: Ctx, b: TwoFactorEnableBody): Promise<{ recoveryCodes: string[] }> {
   const u = ctx.user;
   if (!u.pendingTotpSecret) throw new ApiError("bad_request", "Start the setup first, then enter a code from your authenticator app.");
-  const step = matchTotpStep(decryptSecret(u.pendingTotpSecret), b.code);
+  const step = matchTotpStep(decryptSecret(u.pendingTotpSecret, totpAad(u.id)), b.code);
   if (step === null || step <= (u.totpLastStep ?? -Infinity)) throw new ApiError("invalid_code", WRONG_CODE);
   const recoveryCodes = newRecoveryCodes();
   const codeHashes = await Promise.all(recoveryCodes.map(hashPassword));

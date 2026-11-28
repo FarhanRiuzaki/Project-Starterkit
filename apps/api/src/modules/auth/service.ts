@@ -4,7 +4,7 @@ import type { AuthLogDto } from "@starterkit/shared/contracts/audit";
 import type { AuthMethod, DeviceLoginBody, LoginBody, ResetPasswordBody, TwoFactorBody } from "@starterkit/shared/contracts/auth";
 import { afterSignIn } from "@starterkit/ui/lib/safe-path";
 import { config } from "../../kernel/config";
-import { decryptSecret, hashToken, randomToken } from "../../kernel/crypto";
+import { decryptSecret, hashToken, randomToken, totpAad } from "../../kernel/crypto";
 import { db, type Tx } from "../../kernel/db";
 import { ApiError, tooManyAttempts } from "../../kernel/errors";
 import { log } from "../../kernel/log";
@@ -142,7 +142,7 @@ async function credentialOk(user: UserRow | null, login: string, method: LoginBo
 
 /** A TOTP code newer than the one that last completed a sign-in for this user (replay guard, one conditional UPDATE). */
 async function totpOk(user: UserRow, code: string): Promise<boolean> {
-  const step = matchTotpStep(decryptSecret(user.totpSecret!), code);
+  const step = matchTotpStep(decryptSecret(user.totpSecret!, totpAad(user.id)), code);
   return step !== null && (await advanceTotpStep(user.id, step));
 }
 

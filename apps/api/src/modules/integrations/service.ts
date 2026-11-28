@@ -22,7 +22,7 @@ import { recordActivity } from "../audit";
 import { type Ctx, RateLimiter, retryText } from "../auth";
 import type { CallOrigin } from "./call-log";
 import { publicKeyPem } from "./profile";
-import { connectorCircuits, connectors, connectorSecrets, connectorTokens, connectorVersions } from "./schema";
+import { connectorCircuits, connectors, connectorSecrets, connectorTokens, connectorVersions, secretsAad } from "./schema";
 import { accessToken, NotSent, type SendResult, sendOperation } from "./transport";
 
 const EDITORS = "an Open API manager";
@@ -47,7 +47,7 @@ async function versionsOf(tx: InTx, id: string) {
 /** An environment's stored secrets, decrypted (for the transport; never answered). */
 export async function secretsOf(tx: InTx, connectorId: string, env: Environment): Promise<Secrets | null> {
   const [s] = await tx.select({ enc: connectorSecrets.secretEnc }).from(connectorSecrets).where(and(eq(connectorSecrets.connectorId, connectorId), eq(connectorSecrets.environment, env)));
-  return s ? (JSON.parse(decryptSecret(s.enc)) as Secrets) : null;
+  return s ? (JSON.parse(decryptSecret(s.enc, secretsAad(connectorId, env))) as Secrets) : null;
 }
 
 /** GET /integrations/connectors. */
@@ -213,7 +213,7 @@ export async function replaceSecrets(ctx: Ctx, id: string, b: ReplaceSecretsBody
   await db.transaction(async (tx) => {
     const c = await connectorOf(tx, id, true);
     const next = { ...(await secretsOf(tx, id, b.environment)), ...Object.fromEntries(SECRET_KEYS.flatMap((k) => (given[k] ? [[k, given[k]]] : []))) };
-    const enc = encryptSecret(JSON.stringify(next));
+    const enc = encryptSecret(JSON.stringify(next), secretsAad(id, b.environment));
     await tx.insert(connectorSecrets).values({ connectorId: id, environment: b.environment, secretEnc: enc, updatedBy: ctx.user.id })
       .onConflictDoUpdate({ target: [connectorSecrets.connectorId, connectorSecrets.environment], set: { secretEnc: enc, updatedBy: ctx.user.id, updatedAt: sql`now()` } });
     // a token asked with the old credentials goes with them

@@ -40,6 +40,11 @@ export const connectorVersions = pgTable("connector_versions", {
   check("connector_versions_status_check", sql`status in ('draft', 'in_review', 'published', 'retired')`),
 ]);
 
+/** The AAD (kernel/crypto.ts) of each encrypted column: the row it belongs to, so a value copied to another row fails to decrypt. */
+export const secretsAad = (connectorId: string, env: string) => `connector:${connectorId}:${env}:secrets`;
+export const tokenAad = (connectorId: string, env: string) => `connector:${connectorId}:${env}:token`;
+export const callAad = (callId: string) => `connector_call:${callId}`;
+
 /** An environment's secrets: `secret_enc` = encryptSecret(JSON { clientId?, clientSecret?, publicKey?, caBundle? }). */
 export const connectorSecrets = pgTable("connector_secrets", {
   connectorId: uuid("connector_id").notNull().references(() => connectors.id, { onDelete: "cascade" }),

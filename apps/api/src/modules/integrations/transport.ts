@@ -15,7 +15,7 @@ import { db } from "../../kernel/db";
 import { connectorTokenLock } from "../../kernel/locks";
 import { CallDraft, type CallMeta, type FullCall, tokenTail } from "./call-log";
 import { openResponse, sealRequest } from "./profile";
-import { connectorExternalIds, connectorTokens } from "./schema";
+import { connectorExternalIds, connectorTokens, tokenAad } from "./schema";
 import type { Secrets } from "./service";
 
 export type Outcome = "ok" | "rejected" | "not_sent" | "timeout";
@@ -69,7 +69,7 @@ export async function accessToken(connectorId: string, env: Environment, setting
       await connectorTokenLock(tx, `${connectorId}:${env}`);
       const fingerprint = createHash("sha256").update(`${settings.baseUrl}\n${settings.host}\n${secrets.clientId}`).digest("hex");
       const [c] = await tx.select().from(connectorTokens).where(and(eq(connectorTokens.connectorId, connectorId), eq(connectorTokens.environment, env)));
-      if (!fresh && c && c.fingerprint === fingerprint && c.expiresAt.getTime() - Date.now() > 30_000) return { token: decryptSecret(c.tokenEnc), expiresIn: Math.round((c.expiresAt.getTime() - Date.now()) / 1000) };
+      if (!fresh && c && c.fingerprint === fingerprint && c.expiresAt.getTime() - Date.now() > 30_000) return { token: decryptSecret(c.tokenEnc, tokenAad(connectorId, env)), expiresIn: Math.round((c.expiresAt.getTime() - Date.now()) / 1000) };
       const url = `${settings.baseUrl.replace(/\/$/, "")}${settings.tokenPath}`;
       const headers = { Host: settings.host, "Content-Type": "application/x-www-form-urlencoded", Authorization: `Basic ${basic}` };
       const full: FullCall = { request: { method: "POST", url, headers: { ...headers, Authorization: "Basic (hidden)" }, json: null, body: TOKEN_BODY }, response: null };
@@ -97,7 +97,7 @@ export async function accessToken(connectorId: string, env: Environment, setting
       const life = Math.min(3600, Math.max(1, Number(body?.expires_in) || 300)); // a token that claims longer is asked again within the hour
       // the call is logged as it went, also when caching the token fails below
       out.done = answered("ok", `The provider gave a token that lasts ${life} s.`);
-      const enc = encryptSecret(token), expiresAt = new Date(Date.now() + life * 1000);
+      const enc = encryptSecret(token, tokenAad(connectorId, env)), expiresAt = new Date(Date.now() + life * 1000);
       await tx.insert(connectorTokens).values({ connectorId, environment: env, tokenEnc: enc, fingerprint, expiresAt })
         .onConflictDoUpdate({ target: [connectorTokens.connectorId, connectorTokens.environment], set: { tokenEnc: enc, fingerprint, expiresAt } });
       return { token, expiresIn: life };
