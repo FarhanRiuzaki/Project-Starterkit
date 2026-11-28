@@ -151,18 +151,22 @@ export async function targets(page: Page, controls: Locator, state: string, touc
     };
     const others = [...document.querySelectorAll('a[href],button,input,select,textarea,[role="option"],[role="menuitem"],[role="tab"]')].filter(visible).map(e => e instanceof HTMLInputElement && ["checkbox", "radio"].includes(e.type) ? e.closest("label") || e : e);
     return nodes.filter(visible).map(el => {
-      const b = box(el), spacing = min === 24 && others.every(other => {
+      const b = box(el), spacing = others.every(other => {
         if (other === el || other.contains(el) || el.contains(other)) return true;
         const o = box(other);
         if (o.w < 24 || o.h < 24) return Math.hypot(b.x - o.x, b.y - o.y) >= 24;
         return Math.hypot(Math.max(Math.abs(b.x - o.x) - o.w / 2, 0), Math.max(Math.abs(b.y - o.y) - o.h / 2, 0)) >= 12;
       });
-      return { label: el.getAttribute("aria-label") || el.textContent?.trim() || el.tagName, ...b, pass: (b.w >= min && b.h >= min) || spacing };
+      return { label: el.getAttribute("aria-label") || el.textContent?.trim() || el.tagName, ...b,
+        wcag24: (b.w >= 24 && b.h >= 24) || spacing,
+        pass: (b.w >= min && b.h >= min) || (min === 24 && spacing) };
     });
   }, min);
   expect(measurements.length).toBeGreaterThan(0);
   await test.info().attach(`${state}-targets`, { body: JSON.stringify(measurements), contentType: "application/json" });
-  await evidence(page, state, min === 44 ? "44px-touch" : "2.5.8", measurements.filter(m => !m.pass).map(m => m.label), state.startsWith("waiting-incomplete") && touch ? "P3c" : undefined);
+  // A failed project touch minimum must not leave the separate WCAG spacing measurement untested.
+  await evidence(page, state, "2.5.8", measurements.filter(m => !m.wcag24).map(m => m.label));
+  if (min === 44) await evidence(page, state, "44px-touch", measurements.filter(m => !m.pass).map(m => m.label), state.startsWith("waiting-incomplete") ? "P3c" : undefined);
   const labels: string[] = [], hits: string[] = [];
   for (const control of await controls.all()) {
     if (!await control.isVisible()) continue;
@@ -186,7 +190,8 @@ export async function targets(page: Page, controls: Locator, state: string, touc
     }, min);
     for (const miss of misses) hits.push(`${await control.getAttribute("aria-label") || await control.innerText()} -> ${miss}`);
     const label = await control.evaluate(el => {
-      if (el instanceof HTMLInputElement) return [...el.labels ?? []].map(l => l.textContent).join(" ").trim();
+      if (el instanceof HTMLInputElement) return [...el.labels ?? []].map(l => l.textContent).join(" ").trim()
+        || (el.matches(":placeholder-shown") ? el.placeholder : "");
       const copy = el.cloneNode(true) as HTMLElement;
       copy.querySelectorAll('[aria-hidden="true"],[data-slot="count-badge"],kbd,svg').forEach(n => n.remove());
       return copy.textContent?.replace(/\s+/g, " ").trim() ?? "";
