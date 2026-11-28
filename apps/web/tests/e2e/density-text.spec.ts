@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import type { ActivityDto, AuthLogDto } from "@starterkit/shared/contracts/audit";
 import { AUTH_STATE } from "./global-setup";
 import { expectNoHorizontalScroll, smallTouchTargets } from "./helpers";
 
@@ -71,27 +72,49 @@ test("character counters keep the 12/16 role in normal, warning and error states
 });
 
 for (const log of ["auth", "activity"]) {
-  test(`${log} audit keeps its pre-floor Comfortable row heights at 1024 px`, async ({ browser, baseURL }) => {
+  test(`${log} audit timestamps add no line against the base for controlled rows at 768 and 1024 px`, async ({ browser, baseURL }) => {
     const context = await browser.newContext({ baseURL, storageState: AUTH_STATE, viewport: { width: 1024, height: 900 }, reducedMotion: "reduce" });
     const page = await context.newPage();
     try {
+      const at = "2026-11-29T03:41:00.000Z", userId = "00000000-0000-4000-8000-000000000001";
+      const authRows: AuthLogDto[] = [
+        { id: "density-logout", at, userId, login: "apple@example.com", event: "logout", method: "apple", ip: "unknown", device: "Chrome on macOS", location: null },
+        // This wide event label from auth.spec narrows Time for every row, even on the pre-floor build.
+        { id: "density-2fa", at, userId, login: "twofa@example.com", event: "password_ok", method: "password", ip: "unknown", device: "Chrome on macOS", location: null },
+      ];
+      const activityRows: ActivityDto[] = [
+        { id: "density-create", at, actor: { id: userId, name: "Admin User" }, action: "project.create", target: { type: "project", id: userId, label: "Reference project" }, before: null, after: null },
+        { id: "density-update", at, actor: { id: userId, name: "Admin User" }, action: "user.update", target: { type: "user", id: userId, label: "A deliberately long recorded target label" }, before: null, after: null },
+      ];
+      const items = log === "auth" ? authRows : activityRows;
+      await page.clock.setFixedTime(new Date(at));
+      await page.route(url => url.pathname === `/api/audit/${log}`, route => route.fulfill({ json: { items, total: items.length, page: 1, pageSize: 15 } }));
       await page.goto(`/audit/${log}`);
       await page.locator("html").evaluate(e => { e.dataset.density = "comfortable"; });
-      const rows = page.locator("table tbody tr");
-      await expect(rows).toHaveCount(15);
-      await page.evaluate(() => document.fonts.ready);
-      const caption = rows.first().locator("td").first().locator(".text-caption");
-      await expect(caption).toHaveCSS("font-size", "12px");
-      await expect(caption).toHaveCSS("line-height", "16px");
-      expect((await caption.boundingBox())!.height).toBeLessThanOrEqual(log === "auth" ? 48 : 32);
-      const heights = () => rows.evaluateAll(nodes => nodes.map(e => e.getBoundingClientRect().height));
-      const current = await heights();
-      // Compare the same records against the old 11 px caption + mono time, avoiding changing seed timestamps.
-      const reference = await page.addStyleTag({ content: ".text-caption { font-size: 11px !important; } td:first-child .text-caption { font-family: var(--font-mono) !important; }" });
-      const before = await heights();
-      await reference.evaluate(e => e.parentNode?.removeChild(e));
-      expect(current).toEqual(before);
-      expect(await heights()).toEqual(before);
+      // SSR can contain records written by other specs. Refresh through the controlled client response first.
+      await page.getByRole("button", { name: "Refresh now", exact: true }).filter({ visible: true }).click();
+      const rows = page.locator("table tbody tr[data-key]");
+      await expect(rows).toHaveCount(items.length);
+      for (const [i, item] of items.entries()) await expect(rows.nth(i)).toHaveAttribute("data-key", item.id);
+      const captions = rows.locator("td:first-child .text-caption");
+      await expect(captions).toHaveCount(items.length);
+      const heights = () => captions.evaluateAll(nodes => nodes.map(e => e.getBoundingClientRect().height));
+      for (const width of [768, 1024]) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.evaluate(() => document.fonts.ready);
+        for (const caption of await captions.all()) {
+          await expect(caption).toHaveCSS("font-size", "12px");
+          await expect(caption).toHaveCSS("line-height", "16px");
+        }
+        const current = await heights();
+        // Only timestamp wrapping is the contract: another cell may legitimately make the whole row taller.
+        const reference = await page.addStyleTag({ content: ".text-caption { font-size: 11px !important; } td:first-child .text-caption { font-family: var(--font-mono) !important; }" });
+        await page.evaluate(() => document.fonts.ready);
+        const before = await heights();
+        await reference.evaluate(e => e.parentNode?.removeChild(e));
+        for (const [i, height] of current.entries()) expect(height, `${log} ${items[i]!.id} timestamp at ${width}px`).toBeLessThanOrEqual(before[i]!);
+        expect(await heights()).toEqual(current);
+      }
     } finally { await context.close(); }
   });
 }
