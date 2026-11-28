@@ -19,6 +19,7 @@ import { activeChild, NAV, navFor, onItem, spaceEntry } from "@/lib/shared/nav";
 import { viewHref } from "@/lib/shared/prefs";
 import { spaceOptions } from "@/lib/shared/queries";
 import { goKeys } from "@/lib/shared/shortcuts";
+import { markNavigation } from "./arrival-focus";
 import { NavGlyph } from "./nav-icon";
 import { AccountMenu } from "./account-menu";
 import { SidebarRailMenu } from "./sidebar-rail-menu";
@@ -61,7 +62,8 @@ export function useNavHref(): (href: string) => string {
  * below it such as /ds/forms) open under it, on a guide line, while its page or one below it is open in the expanded
  * sidebar (≥ 1280 px); in the rail the item is a menu button listing them (SidebarRailMenu). Account controls live in the sidebar footer. The logo nodes come
  * from the server (AppShell), so the wordmark's path data stays out of the client bundle; `space` (the space switcher)
- * sits under them.
+ * sits under them. Its links mark the route change they start (`markNavigation`, from Link `onNavigate`), so arrival
+ * focus moves only off the link that asked.
  */
 export function Sidebar({ mark, wordmark, space }: { mark: ReactNode; wordmark: ReactNode; space?: ReactNode }) {
   const path = usePathname();
@@ -117,7 +119,7 @@ export function Sidebar({ mark, wordmark, space }: { mark: ReactNode; wordmark: 
                   <TooltipTrigger asChild>
                     {/* aria-label: the text label is hidden in the rail; the link keeps its name. */}
                     {/* With a child view open (expanded sidebar), the child carries the highlight and the item just reads fg. */}
-                    <Link href={navHref(n.href)} aria-label={n.label} aria-current={active && !(child && !collapsed) ? "page" : undefined}
+                    <Link href={navHref(n.href)} onNavigate={() => markNavigation(navHref(n.href))} aria-label={n.label} aria-current={active && !(child && !collapsed) ? "page" : undefined}
                       className={cn("relative flex h-9 items-center justify-center gap-2.5 rounded-md border px-2.5 text-body text-fg-2 transition-colors duration-(--dur-fast)",
                         square, !collapsed && "xl:h-8 xl:justify-start xl:text-body-sm",
                         !!n.children?.length && "hidden xl:flex",
@@ -132,7 +134,7 @@ export function Sidebar({ mark, wordmark, space }: { mark: ReactNode; wordmark: 
                 {active && n.children && !collapsed && (
                   <div className="nav-tree ml-4.5 hidden gap-0.5 pl-3 xl:grid">
                     {n.children!.map((c) => (
-                      <Link key={c.href} href={c.href} aria-current={c === child ? "page" : undefined}
+                      <Link key={c.href} href={c.href} onNavigate={() => markNavigation(c.href)} aria-current={c === child ? "page" : undefined}
                         className={cn("relative flex h-8 items-center gap-2.5 rounded-md border px-2.5 text-body-sm text-fg-2 transition-colors duration-(--dur-fast)",
                           c === child ? "border-line bg-raised text-fg" : "border-transparent hover:bg-tray hover:text-fg")}>
                         <span aria-hidden="true" className="nav-tree-branch" /><NavGlyph icon={c.icon} className="size-4 shrink-0" /><span className="min-w-0 truncate">{c.label}</span>
