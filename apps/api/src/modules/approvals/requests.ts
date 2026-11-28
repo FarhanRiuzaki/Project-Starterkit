@@ -27,22 +27,39 @@ type Person = { id: string; name: string | null };
 export type RequestRow = typeof approvalRequests.$inferSelect;
 type DecisionRow = typeof approvalDecisions.$inferSelect;
 
-/**
- * The active people a group names now (holders of its roles, its users), minus `exclude`, who hold `perm` (the
- * trigger's view permission): nobody approves what they can't open.
- */
-export async function approversOf(tx: InTx, g: Group, exclude: ReadonlySet<string>, perm: PermissionName): Promise<Person[]> {
+/** The active people a group names now (holders of its roles, its users) who hold `perm`, before anyone is left out. */
+async function namedBy(tx: InTx, g: Group, perm: PermissionName): Promise<Person[]> {
   const ids = new Set<string>(g.users);
   if (g.roles.length) {
     const names = g.roles.map((r) => r.toLowerCase());
     for (const r of await tx.select({ id: userRoles.userId }).from(userRoles).innerJoin(roles, eq(roles.id, userRoles.roleId)).where(inArray(sql`lower(${roles.name})`, names))) ids.add(r.id);
   }
-  for (const x of exclude) ids.delete(x);
   if (!ids.size) return [];
   const holders = tx.select({ id: userRoles.userId }).from(userRoles).innerJoin(rolePermissions, eq(rolePermissions.roleId, userRoles.roleId)).where(eq(rolePermissions.permission, perm));
   return tx.select({ id: users.id, name: users.name }).from(users)
     .where(and(inArray(users.id, [...ids]), inArray(users.id, holders), eq(users.isActive, true))).orderBy(sql`lower(${users.name})`, users.id);
 }
+
+/**
+ * Who a group may count, read once per distinct group and permission for one answer (the inbox reads hundreds of
+ * requests whose chains share a few groups): call it with `exclude` (the asker, who decided already).
+ */
+export type Approvers = (g: Group, exclude: ReadonlySet<string>, perm: PermissionName) => Promise<Person[]>;
+export function approverLookup(tx: InTx): Approvers {
+  const memo = new Map<string, Promise<Person[]>>();
+  return async (g, exclude, perm) => {
+    const key = JSON.stringify([[...g.roles].map((r) => r.toLowerCase()).sort(), [...g.users].sort(), perm]);
+    let p = memo.get(key);
+    if (!p) memo.set(key, (p = namedBy(tx, g, perm)));
+    return (await p).filter((x) => !exclude.has(x.id));
+  };
+}
+
+/**
+ * The active people a group names now (holders of its roles, its users), minus `exclude`, who hold `perm` (the
+ * trigger's view permission): nobody approves what they can't open.
+ */
+export const approversOf = (tx: InTx, g: Group, exclude: ReadonlySet<string>, perm: PermissionName): Promise<Person[]> => approverLookup(tx)(g, exclude, perm);
 
 /** A group in words: "Approver, Finance, Budi". */
 const groupText = (g: Group, names: ReadonlyMap<string, string | null>) => [...g.roles, ...g.users.map((u) => names.get(u) ?? "a removed user")].join(", ");
@@ -70,9 +87,10 @@ export async function requestApproval(tx: InTx, ctx: Ctx, r: { module: string; k
   const live = await liveVersion(tx, picked.workflowId);
   if (!live) throw new ApiError("invalid_state", `${def.label} needs approval, but the workflow its rule “${picked.rule}” picks has no live version. Ask a workflow manager to fix the binding.`);
   const me = new Set([ctx.user.id]);
+  const look = approverLookup(tx);
   for (const [i, level] of live.spec.levels.entries()) {
     for (const g of level.groups) {
-      if (groupNeeds(g.need, (await approversOf(tx, g, me, def.viewPerm)).length, 0).short) {
+      if (groupNeeds(g.need, (await look(g, me, def.viewPerm)).length, 0).short) {
         throw new ApiError("invalid_state", `${levelLabel(level, i)} of the “${live.spec.name}” workflow has nobody else who can approve it. Ask a workflow manager to fix it.`);
       }
     }
@@ -114,39 +132,48 @@ export async function cancelPending(tx: InTx, ctx: Ctx, module: string, subjectI
 const viewPermOf = (rq: RequestRow): PermissionName | null => triggerOf(rq.module, rq.kind)?.viewPerm ?? null;
 
 /** Where each group of level `level` stands, from the decisions so far and who is eligible now. */
-async function levelState(tx: InTx, rq: RequestRow, decisions: DecisionRow[], level: number) {
+async function levelState(look: Approvers, rq: RequestRow, decisions: DecisionRow[], level: number) {
   const lv = (rq.chain as Level[])[level];
   const perm = viewPermOf(rq);
   if (!lv) return [];
   const decided = new Set([...(rq.requestedBy ? [rq.requestedBy] : []), ...decisions.map((d) => d.userId)]);
   return Promise.all(lv.groups.map(async (g, gi) => {
     const approvals = decisions.filter((d) => d.level === level && d.groupIndex === gi && d.decision === "approve" && !d.override);
-    const approvers = perm ? await approversOf(tx, g, decided, perm) : [];
+    const approvers = perm ? await look(g, decided, perm) : [];
     const { left, short } = groupNeeds(g.need, approvers.length, approvals.length);
     return { g, gi, approvals, approvers, left, short };
   }));
 }
 
-/** Why the caller can't decide `rq` now, or null. */
-async function blockedFor(tx: InTx, ctx: Ctx, rq: RequestRow, decisions: DecisionRow[]): Promise<string | null> {
+/** Why the caller can't decide `rq` now, or null. `names` holds the names of the users its chain names (else read). */
+async function blockedFor(tx: InTx, ctx: Ctx, rq: RequestRow, decisions: DecisionRow[], look = approverLookup(tx), names?: ReadonlyMap<string, string | null>): Promise<string | null> {
   if (rq.status !== "pending") return `This request is ${rq.status}.`;
   if (!triggerOf(rq.module, rq.kind)) return "The module that asked for this change is no longer installed. Its asker can cancel it.";
   if (rq.requestedBy === ctx.user.id) return "You asked for this. Someone else in the chain decides it.";
   if (decisions.some((d) => d.userId === ctx.user.id)) return "You decided this request already. Each person decides one level.";
-  const state = await levelState(tx, rq, decisions, rq.currentLevel);
+  const state = await levelState(look, rq, decisions, rq.currentLevel);
   if (state.some((s) => s.left > 0 && s.approvers.some((p) => p.id === ctx.user.id))) return null;
   const chain = rq.chain as Level[];
-  const names = await userNames(tx, chain.flatMap((l) => l.groups.flatMap((g) => g.users)));
-  const waiting = state.filter((s) => s.left > 0).map((s) => `${needText(s.g.need)} ${groupText(s.g, names)}`).join(" and ");
+  const n = names ?? await userNames(tx, chainUsers(rq));
+  const waiting = state.filter((s) => s.left > 0).map((s) => `${needText(s.g.need)} ${groupText(s.g, n)}`).join(" and ");
   return `${levelLabel(chain[rq.currentLevel] ?? { name: "" }, rq.currentLevel)} waits for ${waiting || "the people it names"}.`;
 }
 
-/** Whether the caller may decide each of `rqs` now (the inbox's "Waiting for me"): request id → why not (null = they may). */
+const chainUsers = (rq: RequestRow) => (rq.chain as Level[]).flatMap((l) => l.groups.flatMap((g) => g.users));
+
+/**
+ * Whether the caller may decide each of `rqs` now (the inbox's "Waiting for me"): request id → why not (null = they
+ * may). In a bounded number of queries whatever the number of requests: their decisions in one, who a group counts
+ * once per distinct group (approverLookup), the names the reasons quote in one.
+ */
 export async function decidable(tx: InTx, ctx: Ctx, rqs: RequestRow[]): Promise<Map<string, string | null>> {
-  const all = rqs.length ? await tx.select().from(approvalDecisions).where(inArray(approvalDecisions.requestId, rqs.map((r) => r.id))) : [];
+  if (!rqs.length) return new Map();
+  const all = await tx.select().from(approvalDecisions).where(inArray(approvalDecisions.requestId, rqs.map((r) => r.id)));
   const of = Map.groupBy(all, (d) => d.requestId);
+  const look = approverLookup(tx);
+  const names = await userNames(tx, rqs.flatMap(chainUsers));
   const out = new Map<string, string | null>();
-  for (const rq of rqs) out.set(rq.id, await blockedFor(tx, ctx, rq, of.get(rq.id) ?? []));
+  for (const rq of rqs) out.set(rq.id, await blockedFor(tx, ctx, rq, of.get(rq.id) ?? [], look, names));
   return out;
 }
 
@@ -173,8 +200,9 @@ async function viewOf(tx: InTx, ctx: Ctx, rq: RequestRow): Promise<RequestViewDt
   const rejected = decisions.find((d) => d.decision === "reject");
   const override = decisions.find((d) => d.override);
   const def = triggerOf(rq.module, rq.kind);
+  const look = approverLookup(tx);
   const levels = await Promise.all(chain.map(async (lv, i) => {
-    const state = await levelState(tx, rq, decisions, i);
+    const state = await levelState(look, rq, decisions, i);
     const st = rejected?.level === i ? "rejected" as const
       : rq.status === "approved" || i < rq.currentLevel ? "done" as const
         : i === rq.currentLevel && rq.status === "pending" ? "waiting" as const : "next" as const;
@@ -197,7 +225,7 @@ async function viewOf(tx: InTx, ctx: Ctx, rq: RequestRow): Promise<RequestViewDt
     rejection: rejected ? { user: person(rejected.userId)!, at: rejected.at.toISOString(), note: rejected.note, level: rejected.level } : null,
     override: override ? { user: person(override.userId)!, at: override.at.toISOString(), reason: override.note ?? "" } : null,
     cancelled: rq.status === "cancelled" && rq.decidedAt ? { at: rq.decidedAt.toISOString() } : null,
-    blocked: await blockedFor(tx, ctx, rq, decisions),
+    blocked: await blockedFor(tx, ctx, rq, decisions, look),
     canOverride: pending && !!def && isSuperadmin(ctx.user.roles) && rq.requestedBy !== ctx.user.id && !decisions.some((d) => d.userId === ctx.user.id),
     canCancel: pending && rq.requestedBy === ctx.user.id,
   };
@@ -231,9 +259,10 @@ async function finish(tx: InTx, ctx: Ctx, rq: RequestRow, note: string | null): 
 export function approveRequest(ctx: Ctx, id: string, b: ApproveBody): Promise<DecisionDto> {
   return db.transaction(async (tx) => {
     const { rq, decisions } = await locked(tx, ctx, id);
-    const why = await blockedFor(tx, ctx, rq, decisions);
+    const look = approverLookup(tx);
+    const why = await blockedFor(tx, ctx, rq, decisions, look);
     if (why) throw new ApiError(refusal(ctx, rq), why);
-    const state = await levelState(tx, rq, decisions, rq.currentLevel);
+    const state = await levelState(look, rq, decisions, rq.currentLevel);
     const slot = state.find((s) => s.left > 0 && s.approvers.some((p) => p.id === ctx.user.id))!;
     await insertDecision(tx, rq, { level: rq.currentLevel, groupIndex: slot.gi, userId: ctx.user.id, decision: "approve", note: b.note });
     const levelDone = state.every((s) => (s === slot ? s.left - 1 : s.left) <= 0);

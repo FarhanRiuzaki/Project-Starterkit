@@ -70,3 +70,27 @@ export const partitionsOf = (parent: string): Promise<{ name: string; rls: boole
 /** Functions `names` with whether they are security definer and their SET options, by name; a catalog read src/ tests can't spell. */
 export const functionsOf = (names: string[]): Promise<{ proname: string; prosecdef: boolean; proconfig: string[] | null }[]> => client`
   select p.proname, p.prosecdef, p.proconfig from pg_proc p where p.proname in ${client(names)} order by p.proname`;
+
+type Unsafe = { unsafe: (...a: unknown[]) => unknown; begin: (fn: (c: Unsafe) => unknown) => unknown };
+/** A client whose queries (`unsafe`, also inside a transaction it begins) add one to `n.queries`. */
+function counting(c: Unsafe, n: { queries: number }): Unsafe {
+  return new Proxy(c, {
+    get(t, k) {
+      if (k === "unsafe") return (...a: unknown[]) => { n.queries++; return t.unsafe(...a); };
+      if (k === "begin") return (fn: (c: Unsafe) => unknown) => t.begin((tx) => fn(counting(tx, n)));
+      const v = Reflect.get(t, k) as unknown;
+      return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(t) : v;
+    },
+  });
+}
+
+/** How many statements Drizzle sent through `db` while `fn` ran (transactions included); `fn`'s answer too. */
+export async function countQueries<T>(fn: () => Promise<T>): Promise<{ queries: number; result: T }> {
+  const session = (db as unknown as { session: { client: Unsafe } }).session;
+  const real = session.client, n = { queries: 0 };
+  session.client = counting(real, n);
+  try {
+    const result = await fn();
+    return { queries: n.queries, result };
+  } finally { session.client = real; }
+}

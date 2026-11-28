@@ -15,7 +15,9 @@ import { activity } from "../../../audit";
 import { projects } from "../../../projects";
 import { userRoles } from "../../../rbac";
 import { users } from "../../../users";
-import { approvalBindings, workflows } from "../../schema";
+import { approvalBindings, approvalRequests, workflows } from "../../schema";
+import { countQueries } from "../../../../../test/helpers/db";
+import { budget } from "../../../../../test/helpers/perf";
 
 const json = async <T>(r: Response | Promise<Response>) => (await (await r).json()) as T;
 const err = async (r: Response) => ((await r.json()) as { error: { code: string; message: string } }).error;
@@ -188,5 +190,27 @@ describe("the inbox", () => {
     expect((await call("GET", "/v1/approvals")).status).toBe(401);
     const f = await json<{ status: Record<string, number>; trigger: Record<string, number> }>(call("GET", "/v1/approvals/facets", { token: t.a1 }));
     expect(f).toEqual({ status: { pending: 1 }, trigger: { "projects.archive": 1 } });
+  });
+});
+
+describe("waiting for me at scale", () => {
+  it("300 waiting requests: the inbox and its facets take a bounded number of queries, well under the statement timeout", async () => {
+    const asker = (await db.select({ id: users.id }).from(users).where(eq(users.username, "asker")))[0]!.id;
+    const group = (g: Partial<Level["groups"][number]>): Level[] => [{ name: "", groups: [{ roles: [], users: [], need: { kind: "any" }, ...g }] }];
+    const chains = [group({ users: [ids.a2] }), group({ roles: ["Admin"] }), group({ users: [ids.a1] })];
+    await db.insert(approvalRequests).values(Array.from({ length: 300 }, (_, i) => ({
+      id: Bun.randomUUIDv7(), module: "projects", kind: "archive", subjectId: Bun.randomUUIDv7(), label: `Project ${i}`, href: null, context: {},
+      requestedBy: asker, workflowName: "Archive check", ruleName: "Otherwise", chain: chains[i % 3]!,
+    })));
+    const start = performance.now();
+    const page = await countQueries(() => json<Page<ApprovalRowDto>>(call("GET", "/v1/approvals?mine=1&status=pending&pageSize=100", { token: t.a2 })));
+    const facets = await countQueries(() => json<{ status: Record<string, number> }>(call("GET", "/v1/approvals/facets?mine=1", { token: t.a2 })));
+    const ms = performance.now() - start;
+    expect(page.result.total).toBe(200);
+    expect(page.result.items.every((x) => x.blocked === null)).toBe(true);
+    expect(facets.result.status).toEqual({ pending: 200 });
+    expect(page.queries).toBeLessThan(25);
+    expect(facets.queries).toBeLessThan(15);
+    expect(ms).toBeLessThan(budget(2000));
   });
 });
