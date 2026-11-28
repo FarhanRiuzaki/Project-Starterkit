@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "bun --watch src/index.ts",
     "start": "bun src/index.ts",
+    "worker": "bun src/worker.ts",
     "typecheck": "tsc --noEmit",
     "test": "bun test",
     "test:unit": "bun test tests/unit",
@@ -26,6 +27,7 @@
     "jose": "6.2.12",
     "ldapts": "9.2.0",
     "nodemailer": "10.1.7",
+    "pg-boss": "12.38.2",
     "pino": "10.3.1",
     "zod": "4.6.7"
   },

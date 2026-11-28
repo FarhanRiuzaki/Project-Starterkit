@@ -14,12 +14,22 @@ const Fields = z.object({
   DATABASE_URL: z.string(),
   MIGRATION_DATABASE_URL: z.string().optional(),
   DB_POOL_MAX: int(1, 100, 10),
+  // The worker process (src/worker.ts): its job pool (kernel/worker-db.ts) and its probe port on API_HOST.
+  WORKER_DB_POOL_MAX: int(1, 100, 10),
+  JOB_STATEMENT_TIMEOUT_MS: int(1000, 3_600_000, 120_000),
+  WORKER_HEALTH_PORT: int(1, 65535, 4100),
+  /** pg-boss's own pool (kernel/jobs.ts), in the API and the worker: its statements are short, so it stays small. */
+  JOBS_POOL_MAX: int(1, 20, 3),
+  /** The role of DATABASE_URL; db:migrate grants it DML on pg-boss's schema (it never runs DDL there). */
+  APP_DB_ROLE: z.string().optional(),
   INTERNAL_API_TOKEN: z.string().min(32),
   DATA_ENCRYPTION_KEY: key32,
   SESSION_TTL_HOURS: int(1, 24, 12),
   SESSION_IDLE_MINUTES: int(5, 1440, 120),
   APP_URL: z.url().default("http://localhost:3000"),
   MAIL_TRANSPORT: z.enum(["log", "smtp"]).default("log"),
+  /** A trial only: production may keep MAIL_TRANSPORT=log (no mail is sent; index.ts warns at boot). */
+  ALLOW_MAIL_LOG: flag,
   SMTP_URL: z.string().optional(),
   MAIL_FROM: z.string().optional(),
   AUDIT_RETENTION_DAYS: int(30, 3650, 365),
@@ -45,6 +55,14 @@ const Fields = z.object({
 const Schema = Fields.transform((c) => ({ ...c, MIGRATION_DATABASE_URL: c.MIGRATION_DATABASE_URL ?? c.DATABASE_URL }));
 /** What the pool needs (kernel/db.ts builds it when it loads). */
 const DbFields = Fields.pick({ DATABASE_URL: true, DB_POOL_MAX: true });
+/** What pg-boss's pool needs (kernel/jobs.ts opens it on first use). */
+const JobsFields = Fields.pick({ DATABASE_URL: true, JOBS_POOL_MAX: true });
+/** What the worker process reads (src/worker.ts, kernel/worker-db.ts); it needs none of the API's secrets. */
+const WorkerFields = Fields.pick({
+  DATABASE_URL: true, JOBS_POOL_MAX: true, API_HOST: true, WORKER_DB_POOL_MAX: true, JOB_STATEMENT_TIMEOUT_MS: true, WORKER_HEALTH_PORT: true,
+});
+/** The key of encryptSecret/decryptSecret (kernel/crypto.ts), read alone so the worker decrypts without the API's secrets. */
+const KeyFields = Fields.pick({ DATA_ENCRYPTION_KEY: true });
 
 export type Config = z.output<typeof Schema>;
 
@@ -70,7 +88,7 @@ function crossKeyProblems(e: Record<string, string>): string[] {
     if (keys.some((k) => e[k])) out.push(...keys.filter((k) => !e[k]).map((k) => `${k} (required with ${keys.filter((x) => e[x]).join(", ")})`));
   }
   if (e.NODE_ENV === "production") {
-    if (e.MAIL_TRANSPORT !== "smtp") out.push("MAIL_TRANSPORT (must be smtp in production)");
+    if (e.MAIL_TRANSPORT !== "smtp" && e.ALLOW_MAIL_LOG !== "true") out.push("MAIL_TRANSPORT (must be smtp in production, or ALLOW_MAIL_LOG=true for a trial)");
     if (!e.APP_URL) out.push("APP_URL (required in production: the public origin the reset and invitation links point to)");
     if (e.OAUTH_MOCK === "true") out.push("OAUTH_MOCK (must be false in production)");
     if (e.LDAP_MOCK === "true") out.push("LDAP_MOCK (must be false in production)");
@@ -106,10 +124,28 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
  * (`config()` in index.ts).
  */
 export function loadDbConfig(env: Record<string, string | undefined>): z.output<typeof DbFields> {
-  const r = DbFields.safeParse(nonEmpty(env));
+  return loadPicked(DbFields, env);
+}
+
+/** Only DATABASE_URL and JOBS_POOL_MAX (pg-boss's pool), validated the same way. */
+export function loadJobsConfig(env: Record<string, string | undefined>): z.output<typeof JobsFields> {
+  return loadPicked(JobsFields, env);
+}
+
+/** Only the keys the worker process reads (WorkerFields), validated the same way. */
+export function loadWorkerConfig(env: Record<string, string | undefined>): z.output<typeof WorkerFields> {
+  return loadPicked(WorkerFields, env);
+}
+
+function loadPicked<S extends z.ZodType>(fields: S, env: Record<string, string | undefined>): z.output<S> {
+  const r = fields.safeParse(nonEmpty(env));
   if (r.success) return r.data;
   throw invalid(issues(r.error));
 }
+
+let key: string | undefined;
+/** DATA_ENCRYPTION_KEY from process.env, validated, read once. */
+export const encryptionKey = (): string => (key ??= loadPicked(KeyFields, process.env).DATA_ENCRYPTION_KEY);
 
 let cached: Config | undefined;
 /** `loadConfig(process.env)`, read once. */
