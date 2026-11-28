@@ -19,6 +19,7 @@ const SCREENS = [
   { id: "users", path: "/users", title: "Users" },
   { id: "user-detail", path: `/users/${reference.adminId}`, title: "Admin User" },
   { id: "dashboard", path: "/", title: "Dashboard" },
+  { id: "approval-decision", path: "/approvals", title: "Borobudur" },
 ] as const;
 
 async function settled(page: Page, title: string) {
@@ -54,7 +55,13 @@ for (const colorScheme of ["light", "dark"] as const) {
     for (const screen of SCREENS) {
       test(`${screen.id}: server and browser times agree; ${colorScheme} capture`, async ({ page }, testInfo) => {
         const errors = collectErrors(page);
-        const response = await page.goto(screen.path);
+        let path: string = screen.path;
+        if (screen.id === "approval-decision") {
+          const list = await (await page.request.get("/api/approvals?q=Borobudur&status=pending")).json();
+          expect(list.items).toHaveLength(1);
+          path += `/${list.items[0].id}`;
+        }
+        const response = await page.goto(path);
         const html = await response!.text();
         const serverTimes = [...html.matchAll(/<time\b[^>]*dateTime="([^"]+)"[^>]*>([^<]*)<\/time>/gi)];
         expect(serverTimes.length, "relative times are in the server HTML").toBeGreaterThan(0);
@@ -87,4 +94,18 @@ test("the timestamp guard rejects a leaked ambient date", () => {
   expect(() => fixtureTime("2026-11-28T05:00:00.000Z")).toThrow("Unpinned timestamp");
   expect(() => fixtureTime("2031-01-20T05:00:00.000Z")).toThrow("Future timestamp");
   fixtureTime("2030-01-12T05:00:00.000Z");
+});
+
+// Review evidence at the stacking boundary, in addition to the desktop/phone baselines.
+for (const colorScheme of ["light", "dark"] as const) test(`approval at 1024 and 1280 px: ${colorScheme}`, async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop", "The phone already has its own capture.");
+  await page.emulateMedia({ colorScheme });
+  const list = await (await page.request.get("/api/approvals?q=Borobudur&status=pending")).json();
+  expect(list.items).toHaveLength(1);
+  await page.goto(`/approvals/${list.items[0].id}`);
+  for (const width of [1024, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    await settled(page, "Borobudur");
+    await page.screenshot({ path: testInfo.outputPath(`approval-${width}-${colorScheme}.png`), fullPage: true, animations: "disabled", scale: "css" });
+  }
 });
