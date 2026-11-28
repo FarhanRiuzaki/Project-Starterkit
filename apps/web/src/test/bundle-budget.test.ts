@@ -7,7 +7,7 @@ import { gzipSync } from "node:zlib";
 import { budgetFrom } from "../../scripts/bundle-budget.mjs";
 
 describe("bundle-budget arguments", () => {
-  it("reads --budget wherever it is; defaults to 300 kB (DEC-040)", () => {
+  it("reads --budget wherever it is; defaults to 300 KiB (DEC-040)", () => {
     expect(budgetFrom([], {})).toBe(300);
     expect(budgetFrom(["--json"], {})).toBe(300); // was NaN: the value after a missing --budget is args[0]
     expect(budgetFrom(["--json", "--budget", "180"], {})).toBe(180);
@@ -43,11 +43,16 @@ describe("bundle-budget byte boundary", () => {
         { encoding: "utf8", env: { ...process.env, NEXT_DIST_DIR: path.relative(web, fixture) } });
       const exact = run();
       expect(exact.status, exact.stderr).toBe(0);
+      const text = spawnSync(process.execPath, [path.join(web, "scripts/bundle-budget.mjs")],
+        { encoding: "utf8", env: { ...process.env, BUNDLE_BUDGET_KB: "300", NEXT_DIST_DIR: path.relative(web, fixture) } });
+      expect(text.status, text.stderr).toBe(0);
+      expect(text.stdout).toContain("excluding deferred chunks — budget 300 KiB");
+      expect(text.stdout).toMatch(/250\.0 KiB/);
       writeFileSync(path.join(fixture, "chunk.js"), content);
       expect(gzipSync(content, { level: 9 }).length).toBe(256_001);
       const over = run();
       expect(over.status, over.stderr).toBe(1);
-      expect(over.stderr).toContain("1 route(s) over");
+      expect(over.stderr).toContain("1 route(s) over the 250 KiB budget.");
       // The root and route share one chunk; it must be counted only once.
       expect(JSON.parse(exact.stdout).rows[0]).toMatchObject({ route: "/users", bytes, chunks: 1 });
     } finally {

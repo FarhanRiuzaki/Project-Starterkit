@@ -11,7 +11,7 @@ import { ChevronLeftIcon, ChevronRightIcon } from "@starterkit/ui/ui/icons";
 import { toast } from "@starterkit/ui/ui/toast";
 import { patchTimeSearch, refreshInterval, refreshScope, timeRange, timeWindowDays } from "@/lib/shared/time-controls";
 
-export function TimeControls() {
+export function TimeControls({ placement = "header" }: { placement?: "header" | "list" }) {
   const path = usePathname(), sp = useSearchParams(), client = useQueryClient();
   const scope = refreshScope(path), days = timeWindowDays(path), scoped = days !== null;
   const range = timeRange(sp, days ?? 7);
@@ -27,13 +27,13 @@ export function TimeControls() {
   }, []);
   const paused = !scope ? "Refresh is paused on forms and pages without live data." : offline ? "Refresh is paused while offline." : hidden ? "Refresh is paused while this tab is hidden." : undefined;
   useEffect(() => {
-    if (!scope || !interval || paused) return;
+    if (placement === "list" || !scope || !interval || paused) return;
     const timer = window.setInterval(() => {
       if (document.hidden || !navigator.onLine || document.querySelector('[role="dialog"], [data-state="open"][role="menu"]') || client.isFetching({ predicate: ofScope })) return;
       void client.refetchQueries({ predicate: ofScope, type: "active" });
     }, interval * 1000);
     return () => window.clearInterval(timer);
-  }, [scope, interval, paused, client]); // eslint-disable-line react-hooks/exhaustive-deps -- ofScope follows scope
+  }, [scope, interval, paused, client, placement]); // eslint-disable-line react-hooks/exhaustive-deps -- ofScope follows scope
   function update(patch: Record<string, string>, replace = false) {
     const next = patchTimeSearch(new URLSearchParams(sp.toString()), patch);
     window.history[replace ? "replaceState" : "pushState"](null, "", `${path}${next.size ? `?${next}` : ""}`);
@@ -46,8 +46,8 @@ export function TimeControls() {
   function apply(value: { start: string; end: string }) { update({ ...value, range: "", from: "", to: "" }); }
   function move(direction: -1 | 1) { const next = moveTimeRange(range.selection, direction, Date.now()); if (next) apply(next); }
   const refreshProps = { interval, onInterval: (value: number) => update({ refresh: value ? String(value) : "" }, true), onRefresh: () => void refresh(), busy: fetching, paused };
-  if (!scope) return null;
-  return <div className="flex h-8 w-full min-w-0 items-center justify-end gap-2" aria-label="Page time controls">
+  if (!scope || (placement === "list" && (path === "/" || path === "/me/sessions"))) return null;
+  return <div className={placement === "list" ? "flex min-w-0 items-center gap-2 md:hidden [&_[data-slot=refresh-control]>button]:w-11" : "flex h-8 w-full min-w-0 items-center justify-end gap-2"} aria-label="Page time controls">
     {scoped && <>
       <Button variant="secondary" size="icon" aria-label="Previous time range" className="max-md:hidden" onClick={() => move(-1)}><Icon icon={ChevronLeftIcon} /></Button>
       <DateRangeControl label={range.label} value={range.selection} onChange={apply} refresh={refreshProps} />

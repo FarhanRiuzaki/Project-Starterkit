@@ -1,4 +1,4 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import { BRAND } from "../../../../packages/shared/src/brand";
 import { NAV } from "../../src/lib/shared/nav";
 import { AUTH_STATE } from "./global-setup";
@@ -87,6 +87,8 @@ test.describe("shell from 768 px", () => {
 test.describe("design system submenu", () => {
   test.use({ storageState: AUTH_STATE });
   const LABELS = ["Overview", "Foundations", "Components", "Forms", "Feedback", "Data display", "Illustrations", "Motion"];
+  /** Design system's submenu tree (Approvals' Waiting for me is listed at all times, nav.ts listedChildren). */
+  const dsTree = (scope: Locator) => scope.locator(".nav-tree").filter({ has: scope.page().getByRole("link", { name: "Overview", exact: true }) });
 
   test("the eight pages are listed under Design system in order, the open one is current, and Forms opens /ds/forms", async ({ page, isMobile }, info) => {
     expect(DS.children!.map((c) => c.label)).toEqual(LABELS);
@@ -96,7 +98,7 @@ test.describe("design system submenu", () => {
       // Phone: the drawer lists them under the item while one of its pages is open.
       await page.getByRole("button", { name: "Open navigation" }).tap();
       const drawer = page.getByRole("dialog", { name: "Navigation" });
-      await expect(drawer.locator(".nav-tree a")).toHaveText(LABELS);
+      await expect(dsTree(drawer).locator("a")).toHaveText(LABELS);
       await expect(drawer.locator('[aria-current="page"]')).toHaveText("Data display");
       await drawer.getByRole("link", { name: "Forms", exact: true }).tap();
       await expect(drawer).toBeHidden();
@@ -109,8 +111,8 @@ test.describe("design system submenu", () => {
       await page.getByRole("menuitem", { name: "Forms", exact: true }).click();
     } else {
       await expect(menu.getByRole("link", { name: "Design system", exact: true })).toHaveAttribute("href", "/ds");
-      await expect(menu.locator(".nav-tree a")).toHaveText(LABELS);
-      expect(await menu.locator(".nav-tree a").evaluateAll((links) => links.map((a) => a.getAttribute("href")))).toEqual(DS.children!.map((c) => c.href));
+      await expect(dsTree(menu).locator("a")).toHaveText(LABELS);
+      expect(await dsTree(menu).locator("a").evaluateAll((links) => links.map((a) => a.getAttribute("href")))).toEqual(DS.children!.map((c) => c.href));
       await expect(menu.locator('[aria-current="page"]')).toHaveText("Data display");
       await menu.getByRole("link", { name: "Forms", exact: true }).click();
     }
@@ -142,9 +144,9 @@ test.describe("design system submenu", () => {
 
   test("the page search finds a design system page by its name and opens it", async ({ page, isMobile }) => {
     await open(page, "/me");
-    const search = page.getByRole("button", { name: "Search pages" });
+    const search = page.getByRole("button", { name: "Go to a page or task" });
     await (isMobile ? search.tap() : search.click());
-    const palette = page.getByRole("dialog", { name: "Search pages" });
+    const palette = page.getByRole("dialog", { name: "Go to a page or task" });
     await palette.getByRole("combobox").fill("Forms");
     await palette.getByRole("option", { name: "Design system / Forms", exact: true }).click();
     await expect(page).toHaveURL(/\/ds\/forms$/);
@@ -158,7 +160,7 @@ test.describe("design system submenu", () => {
   test("the submenu is closed off the design system pages", async ({ page, isMobile }) => {
     test.skip(isMobile, "the drawer is covered above");
     await open(page, "/me");
-    await expect(page.getByRole("navigation", { name: "Menu" }).locator(".nav-tree")).toHaveCount(0);
+    await expect(dsTree(page.getByRole("navigation", { name: "Menu" }))).toHaveCount(0);
   });
 });
 
@@ -216,7 +218,7 @@ test.describe("phone", () => {
     await expect(menuButton(page)).toBeVisible();
     await expect(page.getByRole("img", { name: BRAND.name }).first()).toBeVisible();
     await expect(page.getByRole("navigation", { name: "Breadcrumb" })).toContainText("Users");
-    await expect(page.getByRole("button", { name: "Search pages" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Go to a page or task" })).toBeVisible();
     await expect(page.getByRole("button", { name: /account menu/ })).toBeHidden();
     await menuButton(page).click();
     await expect(drawer(page).getByRole("button", { name: /account menu/ })).toBeVisible();
@@ -268,15 +270,24 @@ test.describe("phone", () => {
     for (const n of NAV) {
       await menuButton(page).click();
       await expect(drawer(page)).toBeVisible();
-      await drawer(page).getByRole("link", { name: n.label, exact: true }).click();
-      await expect(page).toHaveURL((u) => u.pathname === n.href);
+      const link = drawer(page).getByRole("link", { name: n.label, exact: true });
+      const href = await link.getAttribute("href");
+      expect(href, `${n.label} has a destination`).toBeTruthy();
+      const destination = new URL(href!, page.url()).href;
+      await link.click();
+      await expect(page).toHaveURL(destination);
       await expect(drawer(page)).toBeHidden();
       await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      await expect(page.getByRole("heading", { level: 1 })).not.toHaveText("Page not found");
     }
   });
 
   test("focus moves into the drawer, the page behind is inert; Escape closes it and focus returns", async ({ page }) => {
     await open(page, "/users");
+    // Inert on purpose before the drawer opens (the list's Bulk actions bar while nothing is selected); the drawer must
+    // leave exactly these behind.
+    const inertBefore = await page.evaluateHandle(() => [...document.querySelectorAll("[inert]")]);
+    expect(await page.locator('fieldset[aria-label="Bulk actions"]').evaluate((el) => el.hasAttribute("inert")), "inactive bulk bar is inert").toBe(true);
     await menuButton(page).click();
     await expect(drawer(page)).toBeVisible();
     await expect.poll(() => page.evaluate(() => !!document.activeElement?.closest('[role="dialog"]'))).toBe(true);
@@ -284,7 +295,11 @@ test.describe("phone", () => {
     await page.keyboard.press("Escape");
     await expect(drawer(page)).toBeHidden();
     await expect(menuButton(page)).toBeFocused();
-    expect(await page.locator("[inert]").count()).toBe(0);
+    expect(await page.locator("#content").evaluate((el) => !!el.closest("[inert]")), "page usable again").toBe(false);
+    expect(await page.evaluate((before) => {
+      const now = [...document.querySelectorAll("[inert]")];
+      return now.length === before.length && now.every((e) => before.includes(e));
+    }, inertBefore), "the inert nodes are the ones there before the drawer opened").toBe(true);
   });
 
   test("a route change closes the drawer (Back) and focus returns to the menu button", async ({ page }) => {
@@ -327,8 +342,8 @@ test.describe("phone", () => {
 
   test("the command palette hangs from the top edge, full width, its results at most half the screen", async ({ page }) => {
     await open(page, "/users");
-    await page.getByRole("button", { name: "Search pages" }).click();
-    const palette = page.getByRole("dialog", { name: "Search pages" });
+    await page.getByRole("button", { name: "Go to a page or task" }).click();
+    const palette = page.getByRole("dialog", { name: "Go to a page or task" });
     await expect(palette).toBeVisible();
     await settleAnimations(page);
     const box = (await palette.boundingBox())!;

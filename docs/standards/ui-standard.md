@@ -50,9 +50,19 @@ through `next/font`.
    `StatusChip` if the page has a health concept, `actions` slot right-aligned in this order: `TimeRangePicker` (if the
    page is time-scoped) → one primary action or `ActionMenu`. Secondary actions go in `more` (`HeaderAction[]`: label,
    `href` or `onSelect`, `reason` when blocked, `destructive`, `busy`): buttons after the primary from 768 px, one
-   "More actions" menu below. Title and description wrap. Description = one sentence: scope + freshness. No status
+   "More actions" menu below. Titles wrap. `PageHeader` derives "Organization-wide" from the current organization
+   navigation destination; space destinations use "Space: <name>" from the space layout's existing guard and page
+   query. New navigation entries and their subpages inherit this without per-page copy. Personal, mixed-scope
+   (Approvals), unknown and no-space destinations show no scope label. Scope and description share the existing
+   subtitle: one paragraph, scope first, that wraps at every width and is never truncated. Below 768 px the actions
+   share the title row (under the title when a long title leaves them no room) and the paragraph is the full-width row
+   underneath; phone chrome stays as short as wave 1 shipped it (Users 72 px, Members 72, a project 96, Dashboard 68).
+   From 768 px the paragraph wraps beside the actions; for ordinary names it adds at most one line to the 50 px
+   header. Legal long names may exceed that cap so their full text remains visible. Descriptions do not repeat the
+   space name. Without a description, scope sits alongside the title. Description = one sentence: scope + freshness. No status
    legend here: legends belong to the card that shows the statuses (item 5). A list's panel names its view ("All users
-   50"), not the page again. Search is in the sidebar (⌘K), the theme in the account menu.
+   50"), not the page again. The top-bar palette trigger says "Go to a page or task" (⌘/Ctrl+K); on phone its full
+   label and shortcut appear in the navigation drawer. Record search stays in each list's toolbar; the theme is in the account menu.
 2. **Page-level banners** — stale/partial-source `Notice` (one per page, aggregated), never inside panels.
 3. **StatTiles** — one KPI tray of 4 (or 3) tiles, the page's headline numbers; same order and units everywhere the
    same metric appears (e.g. "Active users" is always first). **Label = the metric only** ("Users",
@@ -65,7 +75,7 @@ through `next/font`.
    after PageHeader; expanded320 remains nonmodal and adds no result resize. No full-height collapsed track.
    Phone uses a separate launcher row and modal bottom sheet. Category groups are multi-checkbox, auto-apply and
    stay open; search300ms/history replace, Clear all immediate. No Apply/category radio/facet counts. Badge and chips
-   describe applied selections. Saved views, columns and supported export remain in the result toolbar.
+   describe applied selections. Record search stays visible in the result toolbar through its `FilterLayout.search` descriptor; the toolbar also holds refresh on phones. Saved views, columns and supported export remain in the result toolbar.
    Outside focus/action on desktop collapses without stealing target focus; explicit Close/Escape returns to rail.
    See design-system §5.6 and design.md FIL-DES-003/004 for anchor, hug rail, stable first paint and responsive focus;
    FIL-DES-002 retains the live multi/filter recovery contract.
@@ -120,6 +130,30 @@ all (Jakob's law applied inside the app).
 
 A new module picks one of these types per screen in its first Figma frame and names the type in its spec; a screen
 that needs something else is decided before it is drawn.
+
+## 1b. Detail composition (D9; reference screens: User detail, approval request)
+
+A detail screen reads in one order, built from the existing components:
+
+1. **What this is and its scope**: `PageHeader` title, scope label and description of facts.
+2. **Its state or next step in plain words**: the header's `StatusChip` (a word with its mark, never colour alone).
+3. **Facts and the action, by the task**: the facts someone needs before acting, then the sections an admin acts on
+   (User detail: Spaces, Active sessions, Trusted devices), then reference material (Effective permissions). At most
+   one branded primary action on the screen (§1a); the rest are intent buttons or ⋯ items.
+4. **History last**: Recent activity, the approval chain.
+
+**Empty sections collapse.** A section with nothing to show is its `Panel` header alone (no `children`, no card):
+the heading, one sentence saying what is empty and when it fills ("No active sessions. Sessions appear here when
+this user signs in."), and the section's action if it has one ("Add to space"). It keeps its h2, so it is still
+announced with its heading and its emptiness, and its action stays in the tab order. The first row brings the full
+table back in place; when an action empties it (the last session ended), focus goes to the section's heading, never
+the page body. A section that is loading or failed keeps its table states (§3); a section with content is never
+collapsed.
+
+**The D6 exception.** On an approval request below 1280 px, the request's facts come before the note and the
+decision controls, and the chain after them (W1-9). Within that order: the asker's note and what the level before
+decided and said sit at the top of the decision panel, before its controls (the chain keeps the full record), and
+facts keep each label beside its value on a phone so the decision is reached sooner without hiding a fact.
 
 ## 2. Grid, spacing, sizing
 
@@ -177,7 +211,7 @@ that needs something else is decided before it is drawn.
   `RelativeTime` (absolute in tooltip; on touch a second line). Long values wrap in their column, never cut (`TableCell`, also over a `Truncate` inside it); `Truncate` with title only outside tables. A `Notice` spins only for a running process (`tone="progress"`); a failure is `warn` (warning icon), a fact `info`. On a phone the rows
   are stacked cards: give every column a `mobile` role (`title` exactly once, `meta`, `hidden`, `lead` for the row
   checkbox); sorting becomes the "Sort by" select and the pagination compact (design-system §0 "Data surfaces"). Put
-  module filters, including search, in `FilterLayout` with the applied count (the phone's "Filters" sheet).
+  module filters in `FilterLayout` with the applied count (the phone's "Filters" sheet); its `search` descriptor renders a visible "Search <records>" control in the list toolbar.
   A row button that a card drops (`max-md:hidden`, `className` + `wrapClassName` on a `BlockedButton`) gets a
   phone/touch item in the row's `ActionMenu` with its reason as the hint.
 - Saved views (Polaris IndexFilters, SAP Fiori variant management): every list page's toolbar ends with
@@ -206,9 +240,7 @@ that needs something else is decided before it is drawn.
   page only"; a bulk action then sends the list's filters (`filter`) instead of ids, and its dialog names the count.
 - Focus after a row goes away (deleted, revoked, moved out by a filter after a change): focus that was in that row moves
   to the row that took its place, else the one before, else the table region; focus the user moved elsewhere stays.
-- Row actions (`DataTable` `rowActions`) are secondary shortcuts: they show on row hover, on keyboard focus anywhere in
-  the row, while one of their menus is open and always on a touch screen (`pointer-coarse:`), and always stay in the DOM and the tab order (opacity only, never
-  `hidden`). Their names say the target ("Revoke the session started …"), so a screen reader hears them in place.
+- Row actions (`DataTable` `rowActions`) are secondary shortcuts: they remain visible at rest for fine and coarse pointers, without changing row height, and stay in the DOM and tab order. Their names say the target ("Revoke the session started …"), so a screen reader hears them in place.
 - Metric formats (same metric → same format): counts `formatNumber` exact in tables and facts, compact
   (`formatCompact` / `compactParts`) in tiles and charts; bytes "16.4 GB / 20 GB" in table cells, "19 GB of 20 GB ·
   95%" in detail tiles and prose, "95% of 20 GB" on cards (percent first where space is short); latency

@@ -3,7 +3,7 @@ import { SunnyGoMark, SunnyGoWordmark } from "@/components/brand";
 import { ArrivalFocus } from "./arrival-focus";
 import { CommandPalette } from "./command-palette";
 import { Sidebar } from "./sidebar";
-import { TopBar } from "./top-bar";
+import { ListToolbarProvider, TopBar } from "./top-bar";
 
 /**
  * App frame: the sidebar sits on --bg; the content lives in one sheet (radius 20, 1 px line, 8 px from the sidebar and
@@ -23,7 +23,7 @@ export function AppShell({ children, space, drawerSpace }: { children: ReactNode
       <div className="animate-shell-sheet my-2 mr-2 ml-2 flex min-h-sheet min-w-0 flex-1 flex-col rounded-xl bg-sheet ring-1 ring-line max-md:m-0 max-md:min-h-svh max-md:rounded-none max-md:ring-0 print:m-0 print:ring-0">
         <TopBar space={drawerSpace} mark={<SunnyGoMark className="size-7" />} wordmark={<SunnyGoWordmark className="w-26" />} />
         <main id="content" className="flex min-w-0 flex-1 flex-col px-section pt-section pb-zone max-md:px-gutter max-md:pt-gutter print:p-0">
-          <div className="grid w-full min-w-0 gap-section">{children}</div>
+          <ListToolbarProvider><div className="grid w-full min-w-0 gap-section">{children}</div></ListToolbarProvider>
         </main>
       </div>
       <CommandPalette />

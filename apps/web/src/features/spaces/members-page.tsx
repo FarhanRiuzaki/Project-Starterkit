@@ -3,7 +3,7 @@
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
-import { ActionMenu, activeElement, ColumnsMenu, DataTable, FilterLayout, FilterSearch, FilterSurface, focusBack, Notice, Panel, StatusChip, Toolbar } from "@starterkit/ui/ds";
+import { ActionMenu, activeElement, ColumnsMenu, DataTable, FilterLayout, FilterSurface, focusBack, Notice, Panel, StatusChip, Toolbar } from "@starterkit/ui/ds";
 import { HEALTH } from "@starterkit/ui/lib/status";
 import { Button } from "@starterkit/ui/ui/button";
 import { Icon } from "@starterkit/ui/ui/icon";
@@ -97,14 +97,13 @@ export function MembersPage({ id }: { id: string }) {
     <div className="grid gap-section" onPointerDown={manage ? preloadDialogs : undefined} onFocus={manage ? preloadDialogs : undefined}>
       <PageHeader title="Members" more={more.length ? more : undefined}
         status={space?.status === "archived" ? <StatusChip health={statusTone("archived")} label="Archived" /> : undefined}
-        description={`People in the ${name} space and their roles.`}
+        description="People in this space and their roles."
         actions={manage ? <Button variant="create-solid" onClick={() => open({ kind: "add" })}><Icon icon={AddIcon} />Add member</Button> : undefined} />
       <FilterSurface>
       {t.staleError && <Notice tone="warn" live>Couldn&apos;t refresh the members; showing the ones loaded before. {errorText(t.staleError)}</Notice>}
       {t.viewNotRemembered && <Notice>This filter selection works at this URL, but is too long to remember in navigation. Save a named view to reopen it.</Notice>}
-      <FilterLayout busy={t.paging.busy} values={{ q: t.state.q }} defaults={FILTER_DEFAULTS} fields={FILTER_FIELDS}
-        onApply={(values, options) => t.set(values, options)} filters={(draft, patch) =>
-          <FilterSearch label="Search members" value={draft.q} onChange={q => patch({ q })} placeholder="Name or username" />}>
+      <FilterLayout search={{ key: "q", label: "Search members", placeholder: "Name or username" }} busy={t.paging.busy} values={{ q: t.state.q }} defaults={FILTER_DEFAULTS} fields={FILTER_FIELDS}
+        onApply={(values, options) => t.set(values, options)} filters={() => null}>
       {({ summary }) => <Panel toolbar={<Toolbar end={<><SavedViewsMenu /><ColumnsMenu columns={MEMBER_COLUMNS} hidden={t.hidden} onChange={t.setHidden} /></>}>{null}</Toolbar>}
         flush icon={UsersIcon} title="All members" count={t.count} legend={LEGEND}>
         {summary}

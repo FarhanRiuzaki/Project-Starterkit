@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { CategoryChip, type Column, ColumnsMenu, DataTable, FilterLayout, FilterSearch, FilterSurface, Notice, Panel, RelativeTime, StatusChip, Toolbar } from "@starterkit/ui/ds";
+import { CategoryChip, type Column, ColumnsMenu, DataTable, FilterLayout, FilterSurface, Notice, Panel, RelativeTime, StatusChip, Toolbar } from "@starterkit/ui/ds";
 import { Button } from "@starterkit/ui/ui/button";
 import { Icon } from "@starterkit/ui/ui/icon";
 import { AddIcon, ExternalLinkIcon, SpinnerIcon } from "@starterkit/ui/ui/icons";
@@ -69,13 +69,13 @@ export function ConnectorsPage({ canManage }: { canManage: boolean }) {
   }
   return (
     <div className="grid gap-section">
-      <PageHeader title="Open API" description="The provider APIs this app calls: their environments, credentials and operations."
+      <PageHeader title="Integrations" description="The provider APIs this app calls: their environments, credentials and operations."
         actions={canManage ? <Button type="button" variant="create-solid" onClick={() => void create()} disabled={busy} aria-busy={busy || undefined}><Icon icon={busy ? SpinnerIcon : AddIcon} className={busy ? "motion-safe:animate-spin" : undefined} />New connector</Button> : undefined} />
       <OpenApiTabs current="/integrations" />
       <FilterSurface>
         {t.staleError && <Notice tone="warn" live>Couldn&apos;t refresh the connectors; showing the ones loaded before. {errorText(t.staleError)}</Notice>}
-        <FilterLayout busy={t.paging.busy} values={{ q: t.state.q }} defaults={FILTER_DEFAULTS} fields={FILTER_FIELDS} onApply={(values, options) => t.set(values, options)}
-          filters={(draft, patch) => <FilterSearch label="Search connectors" value={draft.q} onChange={(q) => patch({ q })} placeholder="Name" />}>
+        <FilterLayout search={{ key: "q", label: "Search connectors", placeholder: "Name" }} busy={t.paging.busy} values={{ q: t.state.q }} defaults={FILTER_DEFAULTS} fields={FILTER_FIELDS} onApply={(values, options) => t.set(values, options)}
+          filters={() => null}>
           {({ summary }) => (
             <Panel toolbar={<Toolbar end={<><SavedViewsMenu /><ColumnsMenu columns={COLUMNS} hidden={t.hidden} onChange={t.setHidden} /></>}>{null}</Toolbar>}
               flush icon={ExternalLinkIcon} title="All connectors" count={t.count}>
@@ -85,7 +85,7 @@ export function ConnectorsPage({ canManage }: { canManage: boolean }) {
                 error={t.loadError ? { title: "Couldn't load connectors", cause: errorText(t.loadError), onRetry: () => void t.query.refetch() } : null}
                 empty={t.state.q
                   ? { icon: ExternalLinkIcon, title: "No connectors match", description: "Change the search, or clear it to see every connector." }
-                  : { icon: ExternalLinkIcon, title: "No connectors yet", description: "A connector appears here once an Open API manager adds one." }} />
+                  : { icon: ExternalLinkIcon, title: "No connectors yet", description: "A connector appears here once an integration manager adds one." }} />
             </Panel>
           )}
         </FilterLayout>

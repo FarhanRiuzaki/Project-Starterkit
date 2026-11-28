@@ -14,7 +14,7 @@ for (const width of [360, 390, 834, 1440, 1920]) for (const theme of ["light", "
       const results = layout.locator('[data-slot="filter-results"]');
       const panel = page.getByRole("dialog", { name: "Filters", exact: true });
       await expect(trigger).toHaveAttribute("aria-expanded", "false");
-      expect(await trigger.evaluate(el => !!el.closest('header, [data-slot="toolbar"]'))).toBe(false);
+      expect(await trigger.evaluate(el => !!el.closest('header'))).toBe(false);
       await settleAnimations(page);
       await page.screenshot({ path: path.join(SCRATCH, `rail-closed-${width}-${theme}.png`), animations: "disabled" });
       if (width >= 768) {
@@ -44,11 +44,13 @@ for (const width of [360, 390, 834, 1440, 1920]) for (const theme of ["light", "
       await expect(active).toBeChecked(); await archived.click();
       await expect.poll(() => new URL(page.url()).searchParams.getAll("status")).toEqual(["active", "archived"]);
       await expect(panel).toBeVisible();
-      await expect(trigger).toHaveAttribute("aria-label", "Expand filters, 2 active selections");
+      await expect(trigger).toHaveAttribute("aria-label", "Filters, 2 applied");
       await expect(results.locator('button[aria-label="Remove filter Status: Archived"]')).toBeAttached();
       await page.screenshot({ path: path.join(SCRATCH, `rail-checked-${width}-${theme}.png`), animations: "disabled" });
-      const search = panel.getByRole("textbox", { name: "Search projects", exact: true });
+      await page.keyboard.press("Escape");
+      const search = page.getByRole("textbox", { name: "Search projects", exact: true });
       await search.fill("Apollo");
+      await trigger.click();
       const history = await page.evaluate(() => window.history.length);
       await active.click(); // pending search and checkbox are one atomic push
       await expect.poll(() => new URL(page.url()).searchParams.getAll("status")).toEqual(["archived"]);
@@ -59,14 +61,16 @@ for (const width of [360, 390, 834, 1440, 1920]) for (const theme of ["light", "
       await expect(archived).toBeHidden();
       await page.screenshot({ path: path.join(SCRATCH, `rail-${width}-${theme}.png`), animations: "disabled" });
       expect(await axeSerious(page)).toEqual([]);
+      await page.keyboard.press("Escape");
       await search.fill("Pending text");
+      await trigger.click();
       await panel.getByRole("button", { name: "Clear all", exact: true }).click();
+      await page.keyboard.press("Escape"); await expect(panel).toBeHidden(); await expect(trigger).toBeFocused();
       await expect(search).toHaveValue("");
       await page.waitForTimeout(400); // prove the cancelled debounce cannot restore pending text
       await expect(page).not.toHaveURL(/q=|status=/);
       await expect(page).toHaveURL(/pageSize=25/);
       await expect(page).toHaveURL(/sort=-createdAt/);
-      await page.keyboard.press("Escape"); await expect(panel).toBeHidden(); await expect(trigger).toBeFocused();
       await trigger.click(); await expect(panel.getByRole("button", { name: /^Status/ })).toHaveAttribute("aria-expanded", "false");
       await expectNoHorizontalScroll(page);
     });
@@ -115,14 +119,22 @@ test("rail and portal follow the first content below PageHeader on time routes, 
   }
 });
 
-test("semantic resizing keeps the open sidebar, focus and typed search", async ({ page }) => {
-  await page.goto("/projects"); await page.locator('[data-slot="filter-panel-trigger"]').click();
+test("semantic resizing keeps search focus and the open sidebar keeps category focus", async ({ page }) => {
+  await page.goto("/projects");
   const search = page.getByRole("textbox", { name: "Search projects", exact: true });
   await search.fill("Resize draft");
   for (const width of [834, 390, 1440]) {
     await page.setViewportSize({ width, height: 844 });
     await expect(search).toBeFocused(); await expect(search).toHaveValue("Resize draft");
-    await expect(page.getByRole("dialog", { name: "Filters", exact: true })).toBeVisible();
+    await expect(page.getByRole("dialog", { name: "Filters", exact: true })).toBeHidden();
+  }
+  await page.locator('[data-slot="filter-panel-trigger"]').click();
+  const panel = page.getByRole("dialog", { name: "Filters", exact: true });
+  const checkbox = panel.getByRole("checkbox", { name: "Active", exact: true });
+  await checkbox.focus();
+  for (const width of [834, 390, 1440]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(panel).toBeVisible(); await expect(checkbox).toBeFocused();
   }
 });
 
@@ -142,12 +154,12 @@ test("late list responses cannot restore cleared or Back-adopted search and choi
       await held; await route.fulfill({ response }); completed = true;
     });
     try {
-      await page.locator('[data-slot="filter-panel-trigger"]').click();
       const panel = page.getByRole("dialog", { name: "Filters", exact: true });
-      const search = panel.getByRole("textbox", { name: "Search projects", exact: true });
+      const search = page.getByRole("textbox", { name: "Search projects", exact: true });
       await search.fill(term);
       await search.press("Enter"); // search replaces this entry; the checkbox pushes the next one
       await expect(page).toHaveURL(new RegExp(`q=${term}`));
+      await page.locator('[data-slot="filter-panel-trigger"]').click();
       await panel.getByRole("checkbox", { name: "Archived", exact: true }).click();
       await expect.poll(() => requested).toBe(true);
       if (change === "clear") await panel.getByRole("button", { name: "Clear all", exact: true }).click();
@@ -164,7 +176,7 @@ test("late list responses cannot restore cleared or Back-adopted search and choi
 
 test("long selections clear the remembered view, preserve a named view and block overlong saves honestly", async ({ page }) => {
   await page.goto("/users?status=inactive");
-  await expect(page.getByRole("button", { name: "Expand filters, 1 active selections", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Filters, 1 applied", exact: true })).toBeVisible();
   const roles = Array.from({ length: 12 }, (_, i) => `Unknown role ${i} ${"x".repeat(28)}`);
   const query = new URLSearchParams(); roles.forEach(role => query.append("role", role));
   await page.goto(`/users?${query}`);
@@ -206,7 +218,7 @@ for (const width of [834, 1440, 1920]) for (const theme of ["light", "dark"] as 
     const header = page.locator('[data-slot="page-header"]');
     await expect.poll(async () => (await rail.boundingBox())!.y - (await results.boundingBox())!.y).toBeCloseTo(0, 1);
     await page.screenshot({ path: path.join(SCRATCH, `permissions-rail-closed-${width}-${theme}.png`), animations: "disabled" });
-    await rail.getByRole("button", { name: "Expand filters", exact: true }).click();
+    await rail.getByRole("button", { name: "Filters", exact: true }).click();
     const panel = page.getByRole("dialog", { name: "Filters", exact: true });
     await expect(panel).toBeVisible();
     expect((await panel.boundingBox())!.y).toBeGreaterThanOrEqual((await header.boundingBox())!.y + (await header.boundingBox())!.height);
@@ -245,13 +257,13 @@ test("a Notice before the result is the anchor; short rails scroll only when exp
 });
 
 test("audit search replaces history and its next checkbox flush pushes once", async ({ page }) => {
-  await page.goto("/audit/activity"); await page.locator('[data-slot="filter-panel-trigger"]').click();
+  await page.goto("/audit/activity");
   const panel = page.getByRole("dialog", { name: "Filters", exact: true });
-  const search = panel.getByRole("textbox", { name: "Search by user", exact: true });
+  const search = page.getByRole("textbox", { name: "Search by user", exact: true });
   const history = await page.evaluate(() => window.history.length);
   await search.fill("Super"); await expect(page).toHaveURL(/user=Super/);
   expect(await page.evaluate(() => window.history.length)).toBe(history);
-  await search.fill("Admin"); await panel.getByRole("checkbox").first().click();
+  await search.fill("Admin"); await page.locator('[data-slot="filter-panel-trigger"]').click(); await panel.getByRole("checkbox").first().click();
   await expect(page).toHaveURL(/user=Admin/); await expect(page).toHaveURL(/action=/);
   expect(await page.evaluate(() => window.history.length)).toBe(history + 1);
 });

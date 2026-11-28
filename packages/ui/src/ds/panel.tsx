@@ -8,6 +8,7 @@ import { cn } from "../lib/cn";
 import { CardSurface } from "./card-surface";
 import { CountBadge } from "./badges";
 import { type LegendItem, StatusLegend } from "./status-legend";
+import { BulkToolbar, type BulkToolbarState } from "./bulk-toolbar";
 
 /**
  * Panel = tray + card, the v3 signature (spec §5.4).
@@ -25,16 +26,20 @@ import { type LegendItem, StatusLegend } from "./status-legend";
  *   (the only place a status legend is rendered).
  * - `toolbar`: a list's search and filters (`Toolbar`) on the title row, right of "Users 51" (ui-standard §1 item 4);
  *   it wraps under the title when the row is narrow, and the description moves to its own line under them.
+ * - No `children`: the header alone, no card: a detail section with nothing to show says so in `description` on its
+ *   one line, with its action (ui-standard §1b).
  * - `collapsible`: below desktop (xl) a "Show <what>" / "Hide <what>" button folds the card away, so a side pane
  *   stacks above or below the main one without pushing it down; from xl the card always shows (CSS, one DOM).
  */
 /** The heading a Panel titles itself with: h2, or h3 inside a PageZone (whose title is the h2). */
 export const PanelHeading = createContext<"h2" | "h3">("h2");
 
-export function Panel({ title, description, actions, children, flush, className, icon, count, footnote, variant = "tray", tone, cards, bodyClassName, legend, toolbar, collapsible }: {
-  title?: ReactNode; description?: ReactNode; actions?: ReactNode; children: ReactNode; flush?: boolean; className?: string;
+export function Panel({ title, description, actions, children, flush, className, icon, count, footnote, variant = "tray", tone, cards, bodyClassName, legend, toolbar, bulk, collapsible }: {
+  title?: ReactNode; description?: ReactNode; actions?: ReactNode; children?: ReactNode; flush?: boolean; className?: string;
   icon?: IconData; count?: number | string; footnote?: ReactNode; variant?: "tray" | "flat"; cards?: boolean; bodyClassName?: string;
   legend?: readonly LegendItem[]; toolbar?: ReactNode; tone?: "quiet";
+  /** Replace the header controls in its existing footprint; the normal header alone determines its height. */
+  bulk?: BulkToolbarState;
   collapsible?: { open: boolean; onOpenChange: (open: boolean) => void; what: string };
 }) {
   const fold = collapsible && (
@@ -63,15 +68,16 @@ export function Panel({ title, description, actions, children, flush, className,
       {(actions || legend) && <div className={cn("ml-auto flex flex-wrap items-center gap-2", toolbar && "order-1 md:order-3")}>{actions}{legend && <StatusLegend items={legend} />}</div>}
     </header>
   );
+  const shownHeader = bulk ? <BulkToolbar bulk={bulk} className={variant === "tray" ? "bg-tray" : "bg-card"}>{header}</BulkToolbar> : header;
   const foot = footnote && <div className="px-4 pt-2 pb-1.5 text-caption text-fg-3">{footnote}</div>;
   if (variant === "flat") {
     return (
       <section className={cn("flex min-w-0 flex-col rounded-lg border border-line bg-card", className)}>
-        {header}
+        {shownHeader}
         <div className={cn("min-w-0 flex-1", !flush && "p-card", flush && "overflow-hidden rounded-b-lg", bodyClassName)}>{children}</div>
         {foot}
       </section>
     );
   }
-  return <CardSurface header={header} footer={foot} className={cn(quiet && "bg-transparent", className)} bodyClassName={bodyClassName} flush={flush} cards={cards}>{children}</CardSurface>;
+  return <CardSurface header={shownHeader} footer={foot} className={cn(quiet && "bg-transparent", className)} bodyClassName={bodyClassName} flush={flush} cards={cards}>{children}</CardSurface>;
 }

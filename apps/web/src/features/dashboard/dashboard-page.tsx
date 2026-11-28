@@ -3,6 +3,7 @@
 import { useSearchParams } from "next/navigation";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import Link from "next/link";
+import type { ReactNode } from "react";
 import { BarChart, CHART_HEIGHT, ChartLegend, legendItems } from "@starterkit/ui/charts";
 import { Avatar, type Column, DataTable, type Delta, EmptyState, ErrorState, LazyMount, Notice, Panel, RelativeTime, StatTile, StatTiles, StatTileSkeletons, Truncate } from "@starterkit/ui/ds";
 import { Reveal } from "@starterkit/ui/motion";
@@ -37,8 +38,11 @@ const RECENT: Column<ActivityDto>[] = [
   { key: "target", header: "Target", cell: (r) => <span className="block max-w-64"><Truncate title={r.target.label}>{r.target.label}</Truncate></span> },
 ];
 
-/** Home: headline numbers, sign-ins per day, and (with audit.view) the latest activity. */
-export function DashboardPage() {
+/**
+ * Home: what waits for the viewer (`attention`, the approvals feature's Waiting for me, passed in by the page), headline
+ * numbers, sign-ins per day, and (with audit.view) the latest activity.
+ */
+export function DashboardPage({ attention }: { attention?: ReactNode }) {
   const sp = useSearchParams(), read = dashboardRead(sp);
   const q = useQuery({ queryKey: read.key, queryFn: () => api<DashboardDto>(read.path), placeholderData: keepPreviousData });
   // What the server will send follows audit.view, so the loading shape matches the loaded one (no layout shift).
@@ -52,6 +56,7 @@ export function DashboardPage() {
   return (
     <div className="grid gap-section">
       <PageHeader title="Dashboard" description="Users, sessions and sign-ins across the app." />
+      {attention}
       {q.isPlaceholderData && <Notice live>Updating the selected period…</Notice>}
       {q.error && d && <Notice tone="warn" live>Couldn&apos;t refresh the dashboard; showing the numbers loaded before. {errorText(q.error)}</Notice>}
 

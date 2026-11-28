@@ -20,10 +20,10 @@ const Row = ({ label, keys, said }: { label: string; keys: string[]; said: strin
  * viewer can open, and the switch for single-key shortcuts (WCAG 2.1.4). Loaded on first open (CommandPalette).
  */
 export function ShortcutsDialog({ open, onOpenChange, noSpace }: { open: boolean; onOpenChange: (o: boolean) => void; noSpace: boolean }) {
-  const { perms } = useAuth();
+  const { perms, showcase } = useAuth();
   const { prefs, update } = usePrefs();
   const on = prefs.keys !== "off";
-  const pages = navFor(perms, noSpace).flatMap((s) => s.items).filter((n) => n.shortcut);
+  const pages = navFor(perms, noSpace, showcase).flatMap((s) => s.items).filter((n) => n.shortcut);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[calc(100dvh-2rem)] grid-rows-[auto_minmax(0,1fr)] md:max-w-md">
@@ -35,7 +35,7 @@ export function ShortcutsDialog({ open, onOpenChange, noSpace }: { open: boolean
           <section className="grid gap-1">
             <h3 className="text-label text-fg-3">General</h3>
             <dl>
-              <Row label="Search pages" keys={["⌘", "K"]} said="Command or Control plus K" />
+              <Row label="Go to a page or task" keys={["⌘", "K"]} said="Command or Control plus K" />
               <Row label="Show keyboard shortcuts" keys={["?"]} said="Question mark" />
               <Row label="Close a dialog or menu" keys={["Esc"]} said="Escape" />
             </dl>

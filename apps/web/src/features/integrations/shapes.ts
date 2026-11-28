@@ -1,8 +1,8 @@
 import type { Section } from "@/components/route-skeleton";
 
-// Loading shapes of the Open API screens, apart from them so loading.tsx never pulls the screens' code into the first load.
+// Loading shapes of the Integrations screens, apart from them so loading.tsx never pulls the screens' code into the first load.
 
-/** /integrations: the header, the Open API tabs and the connectors table. */
+/** /integrations: the header, the Integrations tabs and the connectors table. */
 export const CONNECTORS_SHAPE: readonly Section[] = [
   { kind: "header", h: 50 },
   { kind: "bar", h: 28 },

@@ -1,6 +1,6 @@
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { pagePerm } from "@/lib/shared/nav";
+import { NAV, type NavItem, pagePerm } from "@/lib/shared/nav";
 import { VIEW_PAGES } from "@/lib/shared/prefs";
 import { BRAND } from "@starterkit/shared/brand";
 import { SPACE_ROLES } from "@starterkit/shared/spaces";
@@ -382,13 +382,29 @@ const spaceRoleLiteralHits = (fs: F[]) => fs
   .flatMap(({ r, src }) => strip(src).split("\n").flatMap((l, i) => [...l.matchAll(SPACE_ROLE_LITERAL)].map((m) => ({ key: `${r} ${m[1]}`, at: `${r}:${i + 1} "${m[1]}"` }))));
 const spaceRoleLiteralViolations = (fs: F[]) => spaceRoleLiteralHits(fs).filter((h) => !(h.key in SPACE_ROLE_LITERAL_ALLOWED)).map((h) => `${h.at}: use mayDo(roles, <SpaceAction>)`);
 
+/** Each signed-in page.tsx: its route ("/users/x/edit" for /users/[id]/edit) and the permission it guards with. */
+const pageGuards = (fs: F[]) => fs.filter(({ r }) => r.startsWith(`${WEB}app/(main)/`) && r.endsWith("/page.tsx")).map(({ r, src }) => {
+  const arg = strip(src).match(/requirePagePermission\(\s*(null|"[^"]+")?\s*\)/)?.[1];
+  return { r, route: r.slice(`${WEB}app/(main)`.length, -"/page.tsx".length).replace(/\[\w+\]/g, "x") || "/", own: arg && arg !== "null" ? arg.slice(1, -1) : null };
+});
 function pageGuardViolations(fs: F[]): string[] {
-  return fs.filter(({ r }) => r.startsWith(`${WEB}app/(main)/`) && r.endsWith("/page.tsx")).flatMap(({ r, src }) => {
-    const route = r.slice(`${WEB}app/(main)`.length, -"/page.tsx".length).replace(/\[\w+\]/g, "x") || "/";
-    const arg = strip(src).match(/requirePagePermission\(\s*(null|"[^"]+")?\s*\)/)?.[1];
-    const own = arg && arg !== "null" ? arg.slice(1, -1) : null;
-    return own === pagePerm(route) ? [] : [`${r}: guards with ${own ?? "nothing"}, pagePerm("${route}") is ${pagePerm(route) ?? "null"}`];
-  });
+  return pageGuards(fs).flatMap(({ r, route, own }) =>
+    own === pagePerm(route) ? [] : [`${r}: guards with ${own ?? "nothing"}, pagePerm("${route}") is ${pagePerm(route) ?? "null"}`]);
+}
+
+/**
+ * A palette action (NavItem.actions) opens a real signed-in page (a static path: actions take no id), and that page
+ * guards with the permission the palette shows the action by (pagePerm of its href): the palette never offers a page
+ * its route would answer 404 for, nor hides one its route allows.
+ */
+function actionViolations(fs: F[], nav: readonly NavItem[]): string[] {
+  const guards = new Map(pageGuards(fs).map((g) => [g.route, g.own]));
+  return nav.flatMap((n) => (n.actions ?? []).flatMap((a) => {
+    const route = a.href.split(/[?#]/)[0]!;
+    if (!guards.has(route)) return [`${n.label} / ${a.label}: no page at ${route}`];
+    const own = guards.get(route) ?? null;
+    return own === pagePerm(route) ? [] : [`${n.label} / ${a.label}: ${route} guards with ${own ?? "nothing"}, the palette shows it by ${pagePerm(route) ?? "null"}`];
+  }));
 }
 
 /** The app time zone is written only in packages/ui/src/lib/format.ts (packages/ui time-zone.test.ts checks the package). */
@@ -467,6 +483,10 @@ describe("architecture", () => {
 
   it("each signed-in page guards with the permission pagePerm gives its path", () => {
     expect(pageGuardViolations(files)).toEqual([]);
+  });
+
+  it("each palette action opens a real page guarded by the permission the palette shows it by", () => {
+    expect(actionViolations(files, NAV)).toEqual([]);
   });
 
   it("the product name appears only in packages/shared/src/brand.ts", () => {
@@ -871,6 +891,18 @@ import { INTENTS } from "@starterkit/ui/ds";\nimport x from "bunyan";`),
       `${WEB}app/(main)/roles/page.tsx: guards with user.view, pagePerm("/roles") is role.view`,
       `${WEB}app/(main)/audit/auth/page.tsx: guards with nothing, pagePerm("/audit/auth") is audit.view`,
     ]);
+  });
+
+  it("a palette action with an unknown href or a guard that differs from the one it is shown by is reported", () => {
+    const item = (actions: NavItem["actions"]): NavItem => ({ href: "/users", label: "Users", icon: "users", shortcut: "", group: "access", perm: "user.view", actions });
+    const create = { href: "/users/new", label: "Create user" };
+    const guarded = (perm: string) => [f(`${WEB}app/(main)/users/new/page.tsx`, `await requirePagePermission("${perm}");`)];
+    expect(actionViolations(guarded("user.create"), [item([create])])).toEqual([]);
+    expect(actionViolations(guarded("user.create"), [item([create, { href: "/users/import", label: "Import users" }])]))
+      .toEqual(["Users / Import users: no page at /users/import"]);
+    // The palette would show it to a user.create holder while the route lets a plain viewer in, or turns that holder away.
+    expect(actionViolations(guarded("user.view"), [item([create])])).toEqual(["Users / Create user: /users/new guards with user.view, the palette shows it by user.create"]);
+    expect(actionViolations(guarded("user.delete"), [item([create])])).toEqual(["Users / Create user: /users/new guards with user.delete, the palette shows it by user.create"]);
   });
 
   it("overflow-*-auto without scroll-quiet is reported; with it, or overflow-hidden, passes", () => {

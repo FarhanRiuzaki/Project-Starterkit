@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { type Column, ColumnsMenu, DataTable, FilterLayout, FilterSearch, FilterSurface, Notice, Panel, RelativeTime, StatusChip, Toolbar } from "@starterkit/ui/ds";
+import { type Column, ColumnsMenu, DataTable, FilterLayout, FilterSurface, Notice, Panel, RelativeTime, StatusChip, Toolbar } from "@starterkit/ui/ds";
 import { Button } from "@starterkit/ui/ui/button";
 import { Icon } from "@starterkit/ui/ui/icon";
 import { AddIcon, BranchIcon, SpinnerIcon } from "@starterkit/ui/ui/icons";
@@ -71,8 +71,8 @@ export function LibraryPage() {
         actions={can("workflow.manage") ? <Button type="button" variant="create-solid" onClick={() => void create()} disabled={busy} aria-busy={busy || undefined}><Icon icon={busy ? SpinnerIcon : AddIcon} className={busy ? "motion-safe:animate-spin" : undefined} />New workflow</Button> : undefined} />
       <FilterSurface>
         {t.staleError && <Notice tone="warn" live>Couldn&apos;t refresh the workflows; showing the ones loaded before. {errorText(t.staleError)}</Notice>}
-        <FilterLayout busy={t.paging.busy} values={{ q: t.state.q }} defaults={FILTER_DEFAULTS} fields={FILTER_FIELDS} onApply={(values, options) => t.set(values, options)}
-          filters={(draft, patch) => <FilterSearch label="Search workflows" value={draft.q} onChange={(q) => patch({ q })} placeholder="Name" />}>
+        <FilterLayout search={{ key: "q", label: "Search workflows", placeholder: "Name" }} busy={t.paging.busy} values={{ q: t.state.q }} defaults={FILTER_DEFAULTS} fields={FILTER_FIELDS} onApply={(values, options) => t.set(values, options)}
+          filters={() => null}>
           {({ summary }) => (
             <Panel toolbar={<Toolbar end={<><SavedViewsMenu /><ColumnsMenu columns={LIBRARY_COLUMNS} hidden={t.hidden} onChange={t.setHidden} /></>}>{null}</Toolbar>}
               flush icon={BranchIcon} title="All workflows" count={t.count}>

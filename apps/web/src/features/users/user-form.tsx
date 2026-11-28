@@ -46,7 +46,7 @@ type Method = "" | "password" | "invite" | "directory";
 type Values = { name: string; username: string; email: string; method: Method; password: string };
 const SCHEMA: Schema<Values> = {
   name: [rules.required("Enter a name."), rules.maxLength(100)],
-  username: [rules.required("Enter a username."), rules.pattern(/^[a-zA-Z0-9._-]{3,32}$/, "Use 3–32 characters: letters, numbers, dot, dash or underscore.")],
+  username: [rules.required("Enter a username."), rules.pattern(/^[a-zA-Z0-9._-]{3,32}$/, "Use 3–32 letters, numbers, dots, dashes or underscores.")],
   email: [rules.required("Enter an email address."), rules.email(), rules.maxLength(254)],
   // Only a new user signing in with a password has one here ("" on edit).
   password: [(v, x) => (x.method !== "password" ? null : !v ? "Enter a password." : String(v).length < PASSWORD_MIN ? `Use at least ${PASSWORD_MIN} characters.` : null)],
@@ -123,7 +123,7 @@ function UserForm({ user }: { user?: UserDetailDto }) {
           <RequiredNote className="mb-6" />
           <FormSection title="Profile" description="How the user appears in lists and the activity log, and the names they sign in with.">
             <Field id={f.id("name")} label="Name" required error={f.error("name")}><Input {...f.text("name")} autoComplete="off" /></Field>
-            <Field id={f.id("username")} label="Username" required note="3–32 characters: letters, numbers, dot, dash or underscore." error={f.error("username")}>
+            <Field id={f.id("username")} label="Username" required note="3–32 letters, numbers, dots, dashes or underscores." error={f.error("username")}>
               <Input {...f.text("username")} autoComplete="off" spellCheck={false} autoCapitalize="none" className="font-mono" />
             </Field>
             <Field id={f.id("email")} label="Email" required error={f.error("email")}>

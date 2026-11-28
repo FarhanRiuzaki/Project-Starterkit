@@ -38,4 +38,12 @@ describe("mayMove", () => {
     document.body.innerHTML = `<a id="roles" href="/roles"></a><button id="search"></button><input id="field">`;
     for (const id of ["roles", "search", "field"]) expect(mayMove(document.getElementById(id), "/users")).toBe(false);
   });
+
+  it("with a mark, only what had focus then moves: a second link to the same page the user tabbed to keeps focus (B5)", () => {
+    document.body.innerHTML = `<a id="parent" href="/workflows"></a><a id="child" href="/workflows"></a>`;
+    const parent = document.getElementById("parent");
+    expect(mayMove(parent, "/workflows", parent)).toBe(true);
+    expect(mayMove(document.getElementById("child"), "/workflows", parent)).toBe(false);
+    expect(mayMove(document.getElementById("child"), "/workflows")).toBe(true); // no mark: the address decides
+  });
 });

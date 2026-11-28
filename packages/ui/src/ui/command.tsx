@@ -1,6 +1,6 @@
 "use client";
 
-import { Command as CommandPrimitive } from "cmdk";
+import { Command as CommandPrimitive, useCommandState } from "cmdk";
 import * as React from "react";
 import { Icon } from "./icon";
 import { SearchIcon } from "./icons";
@@ -30,4 +30,10 @@ function CommandItem({ className, ...props }: React.ComponentProps<typeof Comman
   return <CommandPrimitive.Item data-slot="command-item" className={cn("flex h-9 cursor-pointer items-center gap-2.5 rounded-md px-2 text-body-sm text-fg data-[disabled=true]:opacity-50 data-[selected=true]:bg-tray [&_svg]:size-4 [&_svg]:text-fg-3", className)} {...props} />;
 }
 
-export { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList };
+/** For screen readers: how many items the search shows now (a polite status inside `Command`, read as it changes). */
+function CommandCount() {
+  const n = useCommandState((s) => s.filtered.count);
+  return <p role="status" className="sr-only">{n === 1 ? "1 result" : `${n} results`}</p>;
+}
+
+export { Command, CommandCount, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList };

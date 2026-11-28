@@ -123,7 +123,7 @@ test("header time controls share one height and baseline with search", async ({ 
     header.locator('[data-slot="time-range-input"]'),
     header.getByRole("button", { name: "Next time range" }),
     header.getByRole("button", { name: "Refresh now", exact: true }),
-    header.getByRole("button", { name: "Search pages", exact: true }),
+    header.getByRole("button", { name: "Go to a page or task", exact: true }),
   ].map(locator => locator.boundingBox()));
   expect(boxes.map(box => box?.height)).toEqual([32, 32, 32, 32, 32]);
   expect(new Set(boxes.map(box => box?.y)).size).toBe(1);

@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import { useTheme } from "next-themes";
 import Link from "next/link";
+import { markNavigation } from "./arrival-focus";
 import {
   DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem,
   DropdownMenuSeparator, DropdownMenuShortcut,
@@ -41,9 +42,9 @@ export function AccountMenuItems() {
           <span className="truncate text-caption text-fg-3">{user.email}</span>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
-        <DropdownMenuItem asChild><Link ref={first} href="/me"><Icon icon={IdentityIcon} className="size-4" />Profile</Link></DropdownMenuItem>
-        <DropdownMenuItem asChild><Link href="/me/security"><Icon icon={KeyIcon} className="size-4" />Security</Link></DropdownMenuItem>
-        <DropdownMenuItem asChild><Link href="/me/sessions"><Icon icon={SessionsIcon} className="size-4" />Sessions</Link></DropdownMenuItem>
+        <DropdownMenuItem asChild><Link ref={first} href="/me" onNavigate={() => markNavigation("/me")}><Icon icon={IdentityIcon} className="size-4" />Profile</Link></DropdownMenuItem>
+        <DropdownMenuItem asChild><Link href="/me/security" onNavigate={() => markNavigation("/me/security")}><Icon icon={KeyIcon} className="size-4" />Security</Link></DropdownMenuItem>
+        <DropdownMenuItem asChild><Link href="/me/sessions" onNavigate={() => markNavigation("/me/sessions")}><Icon icon={SessionsIcon} className="size-4" />Sessions</Link></DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuLabel className="text-caption font-normal text-fg-3">Theme</DropdownMenuLabel>
         <DropdownMenuRadioGroup value={theme ?? "system"} onValueChange={setTheme}>

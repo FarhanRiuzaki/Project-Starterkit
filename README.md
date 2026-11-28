@@ -32,6 +32,8 @@ on Bun and PostgreSQL. A new project copies this repository and changes it; noth
 
 Start with [product context](docs/product.md), [backlog](docs/backlog.md), [design](docs/design.md), [architecture](docs/architecture.md), [decisions](docs/decisions.md), [QA](docs/qa.md) and [team rules / handoff](docs/team.md). Detailed implementation rules remain in AGENTS.md and docs/standards.
 
+Adding a module? Follow the [Projects extension walkthrough](docs/extension-walkthrough.md).
+
 ## What's inside
 
 **Sign-in and security**
@@ -192,6 +194,11 @@ state volumes; deleting them is not required for a dependency/runtime restart.
 `bun run db:seed:demo` (`apps/api/src/db/seed/demo.ts`, refused in production) creates them; `bun run db:reset` brings
 them back. Every account signs in with its email or its username. Password `Password123!`, except the LDAP account.
 
+It also adds an approval example (`apps/api/src/db/seed/approvals.ts`), made through the approvals services: the
+workflow "Project archive review", made by `superadmin` and published by `admin`, picked when a project at least 14 days
+old is archived (a newer one archives at once), and three requests `superadmin` asked for: Borobudur waits for
+`admin` (or any Admin or Approver holder), Cendana was approved and Elang rejected by `admin`.
+
 | Email | Role | Notes |
 |---|---|---|
 | `superadmin@example.com` | Superadmin | Every permission; the role is locked. |
@@ -237,7 +244,7 @@ password must be 12 to 128 characters; elsewhere a shorter one is accepted with 
 | `bun run test:changed` | Tests touched by the files changed since the last commit. |
 | `bun run build` | Production build of `apps/web` (`NEXT_DIST_DIR=.next-e2e` builds into `apps/web/.next-e2e`). |
 | `bun run e2e` | Resets and demo-seeds `<database>_e2e`, starts the API on :4123 and a production web build (`apps/web/.next-e2e`) on :3123, and runs Playwright on the desktop (1440 × 900), tablet (834 × 1112) and mobile (390 × 844, touch) projects. `E2E_DATABASE_URL` picks another database (its name must end in `_e2e`); `E2E_REUSE=1` reuses servers already on `E2E_PORT` and `E2E_API_PORT`; artifacts go to `.superpowers/scratch/`. |
-| `bun run budget` | First-load JS per route after a build: at most 250 kB gzip each (`NEXT_DIST_DIR=.next-e2e` reads the E2E build). |
+| `bun run budget` | At most 300 KiB of gzipped first-load JS per reported route, excluding deferred chunks (`NEXT_DIST_DIR=.next-e2e` reads the E2E build). |
 | `bun run api:schemas` | Regenerates `docs/api/schemas/` and the activity action table from the zod contracts. |
 
 Playwright uses the Chromium it already has. The design system screenshot baselines (`ds.spec.ts`) are per project and platform:
@@ -245,6 +252,11 @@ Playwright uses the Chromium it already has. The design system screenshot baseli
 visual change, update the macOS ones with `bunx playwright test ds --update-snapshots` inside `apps/web`, and the
 Linux ones from the `playwright-<shard>` artifact of the failing CI run (`test-results/ds-*/ds-*-actual.png`); review both by
 eye and commit them next to the others.
+
+Product screenshots (Users list, User detail and Dashboard, desktop and phone, light and dark) use a separate
+[capture fixture](apps/web/tests/e2e/capture/README.md) with fixed seeded dates and matched server/browser clocks.
+This is a local macOS review tool, not a CI check; run it explicitly as visual slices land. Its dedicated database,
+regeneration command and comparison at color threshold 0.02 with zero differing pixels are documented there.
 
 ## Architecture
 
@@ -345,6 +357,7 @@ or invalid value stops the process with an error that names the key, never the v
 | `TRUSTED_PROXY` | no | `false` | `true` only behind a proxy that appends `X-Forwarded-For` and sets `X-Forwarded-Host`/`-Proto`: the client IP is then the right-most `X-Forwarded-For` hop, and the forwarded origin counts as same-origin. Without it those headers are ignored and every client IP is "unknown", so the per-IP limits are off (the fleet-wide breakers and the per-account limits still apply). |
 | `LOG_LEVEL` | no | `info` | pino level. |
 | `OAUTH_MOCK` | must be `false` | `false` | Fake Google/Apple authorize page (the API needs it too); refused in production with `COOKIE_SECURE=true`. |
+| `DESIGN_SYSTEM_PAGES` | no | on outside production, off in production | The design-system catalog, one switch for all of it: off, `/ds` and every page under it answer "Page not found" (404 on a document load, also signed out) and the Design system entry leaves the sidebar, drawer, rail, page search and breadcrumb for every role. Off hides the catalog like a page the user may not open; it is not indistinguishable from a path that does not exist. `true` shows it in a production build (a demo); the E2E run sets it. Read at start, like the other keys. Upgrading: earlier versions showed the catalog in production too, so an existing demo or deployment that keeps it sets `DESIGN_SYSTEM_PAGES=true` before restarting; without it the entry disappears and saved `/ds` links answer "Page not found". |
 | `NEXT_DIST_DIR` | build time only | `.next` | Build output folder (`.next-e2e` for the E2E build). |
 
 ### Compose (`.env.compose`, read by `docker-compose.yml`)
@@ -363,6 +376,7 @@ or invalid value stops the process with an error that names the key, never the v
 | `SMTP_URL`, `MAIL_FROM` | yes | – | api | As in the API table. |
 | `COOKIE_SECURE` | no | `false` | web | `true` once served over HTTPS. |
 | `TRUSTED_PROXY` | no | – | web | `true` behind a proxy that sets `X-Forwarded-*`; without it the per-IP limits are off (see the web table). |
+| `DESIGN_SYSTEM_PAGES` | no | – (off) | web | `true` to show the design-system catalog (see the web table); set it before upgrading a demo that should keep the catalog, else its `/ds` links answer "Page not found". |
 | `LDAP_*`, `GOOGLE_*`, `APPLE_*` | no | – | api | As in the API table; empty = off. |
 | `SEED_SUPERADMIN_*` | no | – | migrate | The first Superadmin, created once by the seed `migrate` runs after the migrations; later runs leave users alone. |
 

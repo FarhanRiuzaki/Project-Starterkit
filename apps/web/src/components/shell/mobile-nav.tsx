@@ -1,17 +1,20 @@
 "use client";
 
 import { cn } from "@starterkit/ui/lib/cn";
+import { Kbd } from "@starterkit/ui/ds/kbd";
 import { Drawer, DrawerClose, DrawerContent, DrawerTrigger } from "@starterkit/ui/ui/drawer";
 import { Icon } from "@starterkit/ui/ui/icon";
-import { CloseIcon, MenuIcon } from "@starterkit/ui/ui/icons";
+import { CloseIcon, MenuIcon, SearchIcon } from "@starterkit/ui/ui/icons";
 import Link from "next/link";
+import { markNavigation } from "./arrival-focus";
 import { usePathname, useSearchParams } from "next/navigation";
-import type { ReactNode } from "react";
+import { type ReactNode, useRef } from "react";
 import { useAuth } from "@/lib/client/auth-context";
-import { activeChild, navFor, onItem } from "@/lib/shared/nav";
+import { activeChild, listedChildren, navFor, onItem } from "@/lib/shared/nav";
 import { NavGlyph } from "./nav-icon";
 import { AccountMenu } from "./account-menu";
 import { useNavHref, useNoSpace } from "./sidebar";
+import { openPalette } from "./command-palette";
 
 const ICON_BUTTON = "inline-grid size-8 shrink-0 cursor-pointer place-items-center rounded-md text-fg-2 hover:bg-tray hover:text-fg";
 
@@ -25,9 +28,10 @@ const ICON_BUTTON = "inline-grid size-8 shrink-0 cursor-pointer place-items-cent
 export function MobileNav({ wordmark, space }: { wordmark: ReactNode; space?: ReactNode }) {
   const path = usePathname();
   const sp = useSearchParams();
-  const { perms } = useAuth();
+  const { perms, showcase } = useAuth();
   const navHref = useNavHref();
   const noSpace = useNoSpace();
+  const paletteNext = useRef(false);
   return (
     <Drawer closeOn={path}>
       <DrawerTrigger asChild>
@@ -35,7 +39,10 @@ export function MobileNav({ wordmark, space }: { wordmark: ReactNode; space?: Re
           <Icon icon={MenuIcon} className="size-5" />
         </button>
       </DrawerTrigger>
-      <DrawerContent title="Navigation">
+      <DrawerContent title="Navigation" onCloseAutoFocus={() => {
+        // Let the drawer restore its trigger before opening another focus trap; Escape then returns there.
+        if (paletteNext.current) { paletteNext.current = false; setTimeout(openPalette); }
+      }}>
         <div className="flex h-14 shrink-0 items-center justify-between pr-3 pl-4">
           {wordmark}
           <DrawerClose asChild>
@@ -43,8 +50,16 @@ export function MobileNav({ wordmark, space }: { wordmark: ReactNode; space?: Re
           </DrawerClose>
         </div>
         {space && <div className="px-3 pb-3">{space}</div>}
+        <div className="px-3 pb-2">
+          <DrawerClose asChild>
+            <button type="button" onClick={() => { paletteNext.current = true; }} aria-label="Go to a page or task" aria-keyshortcuts="Meta+K Control+K"
+              className="flex h-11 w-full cursor-pointer items-center gap-2 rounded-md border border-line bg-card px-2.5 text-body-sm text-fg-2">
+              <Icon icon={SearchIcon} className="size-4 shrink-0" /><span>Go to a page or task</span><span className="ml-auto"><Kbd keys={["⌘", "K"]} /></span>
+            </button>
+          </DrawerClose>
+        </div>
         <nav data-slot="sidebar-nav" aria-label="Menu" className="scroll-quiet flex-1 overflow-y-auto px-3 pb-4">
-          {navFor(perms, noSpace).map((s, si) => (
+          {navFor(perms, noSpace, showcase).map((s, si) => (
             <div key={s.id} role="group" aria-labelledby={`drawer-section-${s.id}`} className={cn("grid gap-0.5", si > 0 && "mt-4")}>
               <span id={`drawer-section-${s.id}`} className="eyebrow px-2.5 pt-2 pb-2 text-fg-3">{s.label}</span>
               {s.items.map((n) => {
@@ -53,18 +68,18 @@ export function MobileNav({ wordmark, space }: { wordmark: ReactNode; space?: Re
                 return (
                   <div key={n.href} className="grid gap-0.5">
                   <DrawerClose asChild>
-                    <Link href={navHref(n.href)} aria-current={active && !child ? "page" : undefined}
+                    <Link href={navHref(n.href)} onNavigate={() => markNavigation(navHref(n.href))} aria-current={active && !child ? "page" : undefined}
                       className={cn("relative flex h-11 items-center gap-3 rounded-md border px-2.5 text-body text-fg-2",
                         active && !child ? "border-line bg-raised text-fg" : active ? "border-transparent text-fg" : "border-transparent hover:bg-tray hover:text-fg")}>
                       <NavGlyph icon={n.icon} className="size-4 shrink-0" />
                       <span className="min-w-0 flex-1 truncate">{n.label}</span>
                     </Link>
                   </DrawerClose>
-                  {active && n.children && (
+                  {listedChildren(n, active).length > 0 && (
                     <div className="nav-tree ml-4.5 grid gap-0.5 pl-3">
-                      {n.children!.map((c) => (
+                      {listedChildren(n, active).map((c) => (
                         <DrawerClose key={c.href} asChild>
-                          <Link href={c.href} aria-current={c === child ? "page" : undefined}
+                          <Link href={c.href} onNavigate={() => markNavigation(c.href)} aria-current={c === child ? "page" : undefined}
                             className={cn("relative flex h-11 items-center gap-3 rounded-md border px-2.5 text-body text-fg-2",
                               c === child ? "border-line bg-raised text-fg" : "border-transparent hover:bg-tray hover:text-fg")}>
                             <span aria-hidden="true" className="nav-tree-branch" /><NavGlyph icon={c.icon} className="size-4 shrink-0" /><span className="min-w-0 flex-1 truncate">{c.label}</span>

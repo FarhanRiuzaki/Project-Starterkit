@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { type ReactNode, useRef, useState } from "react";
-import { BlockedButton, type Column, ColumnsMenu, DataTable, FilterLayout, FilterSurface, FilterSearch, type FilterField, type LegendItem, Notice, Panel, RelativeTime, Toolbar } from "@starterkit/ui/ds";
+import { BlockedButton, type Column, ColumnsMenu, DataTable, FilterLayout, FilterSurface, type FilterField, type LegendItem, Notice, Panel, RelativeTime, Toolbar } from "@starterkit/ui/ds";
 import { APP_TIME_ZONE_LABEL, appDayStart, formatDateTimeLong, formatDate, formatNumber } from "@starterkit/ui/lib/format";
 import { Button } from "@starterkit/ui/ui/button";
 import { Icon, type IconData } from "@starterkit/ui/ui/icon";
@@ -22,9 +22,9 @@ const EntryDialog = dynamic(() => import("./entry-dialog").then((m) => m.EntryDi
 /** Filters that set the time range, not the match: "Clear filters" leaves them. */
 const RANGE_KEYS = new Set(["range", "from", "to", "start", "end"]);
 
-/** Time column cell: relative, with the absolute time under it. */
+/** Time column cell: sans captions keep the absolute time legible without adding a line in narrow columns. */
 export const timeCell = (at: string) => (
-  <span className="grid"><RelativeTime at={Date.parse(at)} touchDate={false} /><span className="font-mono text-caption text-fg-3">{formatDateTimeLong(Date.parse(at))}</span></span>
+  <span className="grid"><RelativeTime at={Date.parse(at)} touchDate={false} /><span className="text-caption text-fg-3">{formatDateTimeLong(Date.parse(at))}</span></span>
 );
 
 const day = (d: string) => formatDate(appDayStart(d));
@@ -99,14 +99,13 @@ export function AuditTable<T extends { id: string; at: string }, F extends Audit
       {entryNotice}
       {t.staleError && <Notice tone="warn" live>Couldn&apos;t refresh the {noun}; showing the ones loaded before. {errorText(t.staleError)}</Notice>}
       {t.viewNotRemembered && <Notice>This filter selection works at this URL, but is too long to remember in navigation. Save a named view to reopen it.</Notice>}
-      <FilterLayout<Record<string, string>> busy={t.paging.busy} values={values} defaults={defaults} fields={[{ key: "user", label: "User" }, ...filterFields, ...exactFilters?.fields ?? []]}
+      <FilterLayout<Record<string, string>> search={{ key: "user", label: "Search by user", placeholder: "User name or email", maxLength: 64 }} busy={t.paging.busy} values={values} defaults={defaults} fields={[{ key: "user", label: "User" }, ...filterFields, ...exactFilters?.fields ?? []]}
         onApply={(next, options) => {
           const patch = Object.fromEntries(matchKeys.filter(([key]) => next[key] !== values[key]).map(([key]) => [key, next[key]]));
           if (exactFilters) Object.assign(patch, exactFilters.clearPatch(next, values));
           set(patch as Partial<TableState<F>>, options);
         }}
         filters={(draft, patch) => <>
-          <FilterSearch label="Search by user" value={draft.user!} onChange={user => patch({ user })} maxLength={64} placeholder="User name or email" />
           {filters({ ...f, ...draft }, next => patch(Object.fromEntries(Object.entries(next).map(([k, v]) => [k, String(v ?? "")]))), t.facets)}
         </>}>
       {({ summary, flush }) => <Panel toolbar={<Toolbar end={<><SavedViewsMenu /><ColumnsMenu columns={columns} hidden={t.hidden} onChange={t.setHidden} />

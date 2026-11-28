@@ -6,10 +6,11 @@ import type { Metadata } from "next";
 import { cache } from "react";
 import type { SpaceRowDto } from "@starterkit/shared/contracts/spaces";
 import type { UserDto } from "@starterkit/shared/contracts/users";
-import { pagePerm } from "@/lib/shared/nav";
+import { isShowcasePath, pagePerm } from "@/lib/shared/nav";
 import { spaceDetail } from "@/lib/shared/queries";
 import type { PermissionName } from "@starterkit/shared/permissions";
 import { backendJson, v1Path } from "./backend";
+import { config } from "./config";
 import { authContext, getSession } from "./session";
 
 /** Where a user whose password an admin set goes first: Security, with the password form. */
@@ -34,13 +35,34 @@ export async function requirePagePermission(
 }
 
 /**
- * Metadata of a guarded page: its own title only for a viewer who may open it (pagePerm of the requested path); for
- * anyone else "Page not found", so neither the 404 answer nor the tab names the page.
+ * Metadata of a guarded page: its own title only for a viewer who may open it (pagePerm of the requested path, and not
+ * the catalog while the deployment hides it); for anyone else "Page not found", so neither the 404 answer nor the tab
+ * names the page.
  */
 export async function guardedTitle(title: string): Promise<Metadata> {
-  const need = pagePerm((await headers()).get("x-pathname") ?? "/");
+  const path = (await headers()).get("x-pathname") ?? "/";
+  if (catalogHidden(path)) return { title: "Page not found" };
+  const need = pagePerm(path);
   const ctx = need ? await authContext() : null;
   return { title: !need || ctx?.perms.includes(need) ? title : "Page not found" };
+}
+
+/**
+ * True on the design-system catalog (/ds and every page below it) while the deployment hides it (config
+ * DESIGN_SYSTEM_PAGES): the page answers "Page not found" as a page that doesn't exist does, to anyone, signed in or not.
+ * The (main) layout checks it first, before the sign-in redirect and before anything streams (a document load, a full
+ * RSC request); each catalog page.tsx checks it through `requireCatalog`.
+ */
+export const catalogHidden = (pathname: string): boolean => isShowcasePath(pathname) && !config().DESIGN_SYSTEM_PAGES;
+
+/**
+ * The page guard of every catalog page.tsx, called first like `requirePagePermission`: "Page not found" while the
+ * deployment hides the catalog, before the page returns its screen, so neither the document nor the RSC answer names it.
+ * It is the check on a client navigation (the (main) layout doesn't run again); on a document load the (main) layout has
+ * already answered the real 404 (this runs inside its loading boundary, after the response has started).
+ */
+export function requireCatalog(): void {
+  if (catalogHidden("/ds")) notFound();
 }
 
 /** The space id of a `/spaces/<id>/…` path (query and hash ignored), else null. */

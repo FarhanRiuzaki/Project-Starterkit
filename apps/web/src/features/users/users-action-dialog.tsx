@@ -48,7 +48,7 @@ export function UsersActionDialog({ pending, role, onRole, roles, onClose, onCon
   onClose: () => void; onConfirm: () => Promise<void>;
 }) {
   const dialog = pending.kind === "bulk"
-    ? { title: `${VERB[pending.action]} ${formatNumber(pending.count)} ${pending.count === 1 ? "user" : "users"}`, description: BULK_NOTE[pending.action], label: LABEL[pending.action] }
+    ? { title: `${VERB[pending.action]} ${formatNumber(pending.count)} ${pending.count === 1 ? "user" : "users"}`, description: `${pending.filter ? "Scope: all users matching the current filters." : "Scope: selected users on this page only."} ${BULK_NOTE[pending.action]}`, label: LABEL[pending.action] }
     : { title: `${VERB[pending.action]} ${pending.user.name}`, description: pending.user.email, label: LABEL[pending.action].replace("users", "user") };
   const impact = pending.action === "delete" ? ["The account is removed and its sessions end.", "This can't be undone."]
     : pending.action === "deactivate" ? ["They are signed out and can't sign in until reactivated."]
@@ -56,6 +56,15 @@ export function UsersActionDialog({ pending, role, onRole, roles, onClose, onCon
   return (
     <ConfirmActionDialog open onOpenChange={(o) => { if (!o) onClose(); }} auditFields={false} reasons={[]} destructive={pending.action === "delete" || pending.action === "deactivate"}
       title={dialog.title} description={dialog.description} impact={impact} actionLabel={dialog.label} onConfirm={onConfirm}
+      onCloseAutoFocus={pending.kind === "bulk" ? event => {
+        const bulk = document.querySelector('[data-slot="bulk-toolbar"] [aria-label="Bulk actions"]');
+        const menu = bulk?.querySelector<HTMLButtonElement>('[aria-label="More bulk actions"]');
+        if (menu?.checkVisibility({ visibilityProperty: true })) { event.preventDefault(); menu.focus(); }
+        else if (bulk && !bulk.checkVisibility({ visibilityProperty: true })) {
+          const checkbox = [...document.querySelectorAll<HTMLInputElement>('table input[type="checkbox"]:not(:disabled)')].find(element => element.checkVisibility({ visibilityProperty: true }));
+          if (checkbox) { event.preventDefault(); checkbox.focus(); }
+        }
+      } : undefined}
       extra={pending.action === "assignRole" && (
         <Field id="bulk-role" label="Role">
           {roles.more

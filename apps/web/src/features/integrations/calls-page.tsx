@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { CategoryChip, type Column, ColumnsMenu, CopyValue, DataTable, FilterChecks, FilterLayout, FilterSearch, FilterSurface, Notice, Panel, RelativeTime, StatusChip, Toolbar } from "@starterkit/ui/ds";
+import { CategoryChip, type Column, ColumnsMenu, CopyValue, DataTable, FilterChecks, FilterLayout, FilterSurface, Notice, Panel, RelativeTime, StatusChip, Toolbar } from "@starterkit/ui/ds";
 import { formatNumber } from "@starterkit/ui/lib/format";
 import { Select } from "@starterkit/ui/ui/select";
 import { LogIcon } from "@starterkit/ui/ui/icons";
@@ -85,10 +85,9 @@ export function CallsPage({ canDebug }: { canDebug: boolean }) {
       <OpenApiTabs current="/integrations/calls" />
       <FilterSurface>
         {t.staleError && <Notice tone="warn" live>Couldn&apos;t refresh the call log; showing the calls loaded before. {errorText(t.staleError)}</Notice>}
-        <FilterLayout busy={t.paging.busy} values={{ q: t.state.q, connector: t.state.connector, environment: t.state.environment, outcome: t.state.outcome, origin: t.state.origin }} defaults={FILTER_DEFAULTS} fields={FIELDS}
+        <FilterLayout search={{ key: "q", label: "Search calls", placeholder: "External ID, path or where it came from" }} busy={t.paging.busy} values={{ q: t.state.q, connector: t.state.connector, environment: t.state.environment, outcome: t.state.outcome, origin: t.state.origin }} defaults={FILTER_DEFAULTS} fields={FIELDS}
           onApply={(values, o) => t.set(values, o)}
           filters={(draft, patch) => <>
-            <FilterSearch label="Search calls" value={draft.q} onChange={(q) => patch({ q })} placeholder="External ID, path or where it came from" />
             <span className="grid gap-1.5">
               <span className="text-label text-fg">Connector</span>
               <Select aria-label="Connector" value={draft.connector} onChange={(e) => patch({ connector: e.target.value })}>

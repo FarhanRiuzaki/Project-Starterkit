@@ -18,7 +18,7 @@ export function RelativeTime({ at, touchDate = true, now }: { at: number | null;
         <TooltipTrigger asChild><time dateTime={new Date(at).toISOString()} className="cursor-default" suppressHydrationWarning>{formatRelative(at, now)}</time></TooltipTrigger>
         <TooltipContent>{formatDateTimeLong(at)}</TooltipContent>
       </Tooltip>
-      {touchDate && <span className="hidden text-caption text-fg-3 pointer-coarse:block">{formatDateTime(at)}</span>}
+      {touchDate && <span className="hidden whitespace-nowrap text-caption text-fg-3 pointer-coarse:block">{formatDateTime(at)}</span>}
     </>
   );
 }

@@ -25,6 +25,23 @@ const change = (el: HTMLSelectElement, value: string) => act(async () => {
   el.dispatchEvent(new Event("change", { bubbles: true }));
 });
 
+it("every server table disables retained-row controls immediately, while links and paging stay available", async () => {
+  await mount({
+    columns: [
+      { key: "select", header: "Select", mobile: "lead", headerCell: h("input", { type: "checkbox" }), cell: () => h("input", { type: "checkbox" }) },
+      { key: "name", header: "Name", mobile: "title", cell: () => h("a", { href: "/records/a" }, "Read record") },
+    ],
+    rowActions: () => h("button", {}, "Change record"),
+    paging: { mode: "server", page: 2, pageSize: 15, total: 40, pageSizes: [15], busy: true, onPageChange: () => {}, onPageSizeChange: () => {} },
+  });
+  for (const control of document.querySelectorAll("table input, table button")) {
+    expect(control.closest("fieldset")!.disabled).toBe(true);
+    expect(control.closest("[inert]")).not.toBeNull();
+  }
+  expect(document.querySelector('a[href="/records/a"]')!.closest("[inert]")).toBeNull();
+  expect(document.querySelector<HTMLButtonElement>('[aria-label="Next page"]')!.disabled).toBe(false);
+});
+
 describe("DataTable on a phone: the sort select and the compact pagination are requests, as the headers and numbers are", () => {
   it("picking a sort calls onSortChange with the key and direction", async () => {
     const onSortChange = vi.fn();
