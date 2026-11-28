@@ -148,7 +148,7 @@ export function ConnectorEditor({ id }: { id: string }) {
   }
   const took = (next: ConnectorDetailDto, done: string) => { qc.setQueryData(d.key, next); void qc.invalidateQueries({ queryKey: INTEGRATIONS_KEY }); toast(done); };
 
-  const list = { href: "/integrations", label: "Open API" };
+  const list = { href: "/integrations", label: "Integrations" };
   if (isNotFound(q.error)) return <DetailNotFound title="Connector" noun="connector" list={list} />;
   if (q.error && !c) return <div className="grid gap-section"><PageHeader title="Connector" /><Panel><Failure title="Couldn't load the connector" error={q.error} source={BRAND.name} onRetry={() => void q.refetch()} /></Panel></div>;
   if (!c || !spec || skeleton) return <LoadingShape sections={CONNECTOR_SHAPE} shown={skeleton} />;

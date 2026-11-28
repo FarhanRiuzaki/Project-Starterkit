@@ -2,7 +2,7 @@ import type { PermissionName } from "@starterkit/shared/permissions";
 import { canonicalSelection } from "@starterkit/shared/filter-selection";
 
 export type NavIcon = "dashboard" | "users" | "roles" | "permissions" | "activity" | "signin" | "ds" | "profile" | "projects" | "members" | "integrations" | "approvals" | "workflows";
-export type NavGroup = "main" | "space" | "access" | "audit" | "personal";
+export type NavGroup = "main" | "space" | "access" | "configuration" | "audit" | "personal";
 /**
  * `shortcut` is "" for an item without one; `perm` null = every signed-in user. `children`, listed under the item in
  * the sidebar while its section is open: views of its own page (same path, a filter in the query) or pages below it
@@ -12,11 +12,12 @@ export type NavGroup = "main" | "space" | "access" | "audit" | "personal";
  * (app/(main)/spaces/page.tsx), and the item is active on that page and below it.
  * `actions`: tasks the page search offers under "Actions", each only a link to a page below the item ("Create user" →
  * /users/new), shown by that page's own permission (`pagePerm`, `actionsFor`); its route still guards it.
+ * `keywords`: other words the page search finds the item by (a former label).
  * `showcase`: the design-system catalog, shown only while the deployment exposes it (config DESIGN_SYSTEM_PAGES; its
  * pages answer 404 otherwise, `catalogHidden` in page-guard.ts).
  */
 export type NavItem = {
-  href: string; label: string; icon: NavIcon; shortcut: string; group: NavGroup; perm: PermissionName | null; children?: readonly NavChild[];
+  href: string; label: string; keywords?: readonly string[]; icon: NavIcon; shortcut: string; group: NavGroup; perm: PermissionName | null; children?: readonly NavChild[];
   space?: SpacePage; actions?: readonly NavAction[]; showcase?: true;
 };
 /** A palette action: a verb + object label and the page it opens (architecture.test.ts: a real page guarded by pagePerm). */
@@ -37,11 +38,12 @@ export const NAV: readonly NavItem[] = [
   { href: "/users", label: "Users", icon: "users", shortcut: "G U", group: "access", perm: "user.view", actions: [{ href: "/users/new", label: "Create user" }] },
   { href: "/roles", label: "Roles", icon: "roles", shortcut: "G R", group: "access", perm: "role.view" },
   { href: "/permissions", label: "Permissions", icon: "permissions", shortcut: "G P", group: "access", perm: "permission.view" },
-  { href: "/integrations", label: "Open API", icon: "integrations", shortcut: "G O", group: "access", perm: "integration.view", children: [
-    { href: "/integrations", label: "Connectors" }, { href: "/integrations/calls", label: "Call log" },
-  ] },
-  { href: "/workflows", label: "Workflows", icon: "workflows", shortcut: "G W", group: "access", perm: "workflow.view", children: [
+  { href: "/workflows", label: "Workflows", icon: "workflows", shortcut: "G W", group: "configuration", perm: "workflow.view", children: [
     { href: "/workflows", label: "Workflows" }, { href: "/workflows/rules", label: "Approval rules" },
+  ] },
+  // Named "Open API" until W2-2 (G O kept, D8: existing shortcuts stay); the page search still finds it by that name.
+  { href: "/integrations", label: "Integrations", keywords: ["Open API"], icon: "integrations", shortcut: "G O", group: "configuration", perm: "integration.view", children: [
+    { href: "/integrations", label: "Connectors" }, { href: "/integrations/calls", label: "Call log" },
   ] },
   { href: "/audit/activity", label: "Activity log", icon: "activity", shortcut: "G A", group: "audit", perm: "audit.view" },
   { href: "/audit/auth", label: "Sign-in log", icon: "signin", shortcut: "G S", group: "audit", perm: "audit.view" },
@@ -53,9 +55,8 @@ export const NAV: readonly NavItem[] = [
   { href: "/me", label: "Profile", icon: "profile", shortcut: "G M", group: "personal", perm: null },
 ];
 
-const GROUPS: { id: NavGroup; label: string }[] = [
-  { id: "main", label: "Main" }, { id: "space", label: "Space" }, { id: "access", label: "Access" }, { id: "audit", label: "Audit" }, { id: "personal", label: "Personal" },
-];
+/** Every group's heading, in sidebar order; a Record, so a NavGroup without a heading fails typecheck instead of hiding its items. */
+const GROUPS: Record<NavGroup, string> = { main: "Main", space: "Space", access: "Access", configuration: "Configuration", audit: "Audit", personal: "Personal" };
 
 /**
  * Sidebar sections for these permissions: items the user cannot open are left out, then empty groups. `noSpace` (the
@@ -64,8 +65,8 @@ const GROUPS: { id: NavGroup; label: string }[] = [
  */
 export function navFor(perms: ReadonlySet<PermissionName>, noSpace: boolean, showcase: boolean): NavSection[] {
   const dropSpace = noSpace && !perms.has("space.manage");
-  return GROUPS
-    .map((g) => ({ ...g, items: NAV.filter((n) => n.group === g.id && !(dropSpace && n.space) && !(n.showcase && !showcase) && (n.perm === null || perms.has(n.perm))) }))
+  return (Object.keys(GROUPS) as NavGroup[])
+    .map((id) => ({ id, label: GROUPS[id], items: NAV.filter((n) => n.group === id && !(dropSpace && n.space) && !(n.showcase && !showcase) && (n.perm === null || perms.has(n.perm))) }))
     .filter((s) => s.items.length > 0);
 }
 
