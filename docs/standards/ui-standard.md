@@ -125,9 +125,9 @@ that needs something else is decided before it is drawn.
 
 - Content fills the sheet's width, no max (padding 32 px horizontal, 24 top, 40 bottom): a collapsed sidebar or a wide
   screen widens the grid instead of leaving empty margins. Rhythm tokens (spec §2.2):
-  page sections `gap-section` (24), sibling panels/tiles `gap-gutter` (16; `--gap-grid` in tokens.css), tray padding `p-tray` (4), inside a card
+  page sections `gap-section` (21), sibling panels/tiles `gap-gutter` (13; `--gap-grid` in tokens.css), tray padding `p-tray` (4), inside a card
   `gap-panel` (16), dense rows `gap-dense` (8). A card body pads `p-card` (16); stacked panels
-  sit `gap-section` (24) apart, `gap-gutter` only between panels side by side; items of one list `gap-list` (12); a
+  sit `gap-section` (21) apart, `gap-gutter` only between panels side by side; items of one list `gap-list` (13); a
   table in a card is flush with its first and last cell 16 in (`Table`); a row's in-place panel is `TableExpandRow`
   (12 under the row, 16 at the sides and bottom) and its Edit/Done is `EditToggle` (one variant, one width); a dialog
   body ends 16 above the footer line; label/value rows are `Facts`; a KPI value that doesn't fit shows compact with

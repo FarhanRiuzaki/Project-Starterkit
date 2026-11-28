@@ -13,9 +13,10 @@ type Hold = (shape: ReactNode, until: number) => void;
 const HoldContext = createContext<Hold>(() => undefined);
 
 /**
- * For a route loading shape (`loading.tsx`): Next drops it the moment the page is ready, so a shape that has been on
- * screen for less than its minimum (LOADING.minVisible) calls this as it goes, with itself and the time it may leave;
- * PageTransition keeps it over the page, which waits hidden underneath, until then. No flash at route level either.
+ * For a route loading shape (`loading.tsx`): Next drops it the moment the page is ready, so a shape that was on screen
+ * calls this as it goes, with itself and the time it may leave (the end of LOADING.minVisible). Before then
+ * PageTransition keeps it over the page, which waits hidden underneath; from then (or at once, if that time is past) it
+ * fades out over the page fading in. Never a cut from shape to page, and no flash at route level either.
  */
 export const useHoldShape = (): Hold => useContext(HoldContext);
 
@@ -25,7 +26,9 @@ export const useHoldShape = (): Hold => useContext(HoldContext);
  * y 6 → 0 over --dur-page, reduced motion opacity only) that runs without waiting for JavaScript, so server HTML is
  * never stuck hidden. Once `PageTransitionRoot` has switched to the Framer crossfade it owns the enter and this
  * wrapper drops its CSS animation. It also holds a route loading shape for its minimum time (useHoldShape); the page
- * then crossfades in under it: the shape fades out over the page's fade-in, so the region never shows neither.
+ * then crossfades in under it: the shape fades out over the page's fade-in, so the region never shows neither. The
+ * shape lies over the page out of flow: the page already stands where it ends, so nothing below moves when the shape,
+ * taller or shorter, goes.
  * `data-page` marks the page's box, `data-held` the held shape (a route loading shape copies what's on screen).
  */
 export function PageTransition({ children, className }: { children: ReactNode; className?: string }) {
@@ -33,7 +36,10 @@ export function PageTransition({ children, className }: { children: ReactNode; c
   const [held, setHeld] = useState<{ shape: ReactNode; until: number } | null>(null);
   const [leaving, setLeaving] = useState<ReactNode>(null);
   const [wasHeld, setWasHeld] = useState(false);
-  const hold = useCallback<Hold>((shape, until) => { if (until > performance.now()) { setHeld({ shape, until }); setLeaving(null); setWasHeld(true); } }, []);
+  const hold = useCallback<Hold>((shape, until) => {
+    setWasHeld(true);
+    if (until > performance.now()) { setHeld({ shape, until }); setLeaving(null); } else { setHeld(null); setLeaving(shape); }
+  }, []);
   useEffect(() => {
     if (!held) return;
     const t = setTimeout(() => { setLeaving(held.shape); setHeld(null); }, held.until - performance.now());
@@ -47,8 +53,8 @@ export function PageTransition({ children, className }: { children: ReactNode; c
   const shape = held?.shape ?? leaving;
   return (
     <HoldContext.Provider value={hold}>
-      <div className={cn("grid min-w-0 gap-section *:col-start-1 *:row-start-1", !swapping && "animate-page-enter", className)}>
-        {shape && <div data-held="" className={cn("min-w-0", !held && "pointer-events-none animate-reveal-out")}>{shape}</div>}
+      <div className={cn("relative grid min-w-0 gap-section *:col-start-1 *:row-start-1", !swapping && "animate-page-enter", className)}>
+        {shape && <div data-held="" className={cn("absolute inset-x-0 top-0 min-w-0", !held && "pointer-events-none animate-reveal-out")}>{shape}</div>}
         <div data-page="" className={cn("grid min-w-0 gap-section", held ? "invisible" : wasHeld && "animate-reveal-in")}>{children}</div>
       </div>
     </HoldContext.Provider>

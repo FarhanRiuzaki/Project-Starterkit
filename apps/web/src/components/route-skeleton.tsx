@@ -1,6 +1,6 @@
 "use client";
 
-import { useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 // Internal Next API (also in packages/ui/src/motion/framer.tsx): recheck on every Next upgrade.
 import { LayoutRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -9,6 +9,7 @@ import { DUR, LOADING, useDelayedFlag, useHoldShape } from "@starterkit/ui/motio
 import { Skeleton } from "@starterkit/ui/ui/skeleton";
 import { useAuth } from "@/lib/client/auth-context";
 import { scrubCopy } from "./frozen-copy";
+import { fitSections, learnedHeights, learnShape, pageSections, shapeKey } from "./page-shape";
 import { DEFAULT_PAGE_SIZE, PAGE_SIZES } from "@starterkit/shared/paging";
 import type { PermissionName } from "@starterkit/shared/permissions";
 
@@ -35,7 +36,7 @@ export type Section = Gate & (
   | { kind: "bar"; h: number }
   | { kind: "kpi"; h: number; count: number }
   | { kind: "panels"; panels: readonly (readonly [6 | 12, number])[] }
-  | { kind: "table"; chrome: number; rows: number | "page"; max?: number; rowHeight?: number }
+  | { kind: "table"; chrome: number; rows: number | "page"; max?: number; rowHeight?: number; h?: number }
 );
 
 const SPAN = { 6: "col-span-12 md:col-span-6", 12: "col-span-12" } as const;
@@ -50,9 +51,11 @@ function PanelBlock({ className, h }: { className?: string; h: number }) {
   );
 }
 
-function TableBlock({ chrome, rows, rowHeight }: { chrome: number; rows: number; rowHeight: number }) {
+/** A table: chrome plus rows, or a measured height `h` (page-shape.ts) filled with as many rows as fit. */
+function TableBlock({ chrome, rows: listed, rowHeight, h }: { chrome: number; rows: number; rowHeight: number; h?: number }) {
+  const rows = h == null ? listed : Math.max(0, Math.floor((h - chrome) / rowHeight));
   return (
-    <div className="grid overflow-hidden" style={{ height: chrome + rows * rowHeight }}>
+    <div className="grid overflow-hidden" style={{ height: h ?? chrome + rows * rowHeight }}>
       <Panel flush title={<Skeleton className="h-3 w-32" />}>
         <div className="h-10 border-b border-line bg-tray" />
         {Array.from({ length: rows }, (_, i) => (
@@ -178,7 +181,8 @@ export function RouteSkeleton({ sections: own }: { sections: readonly Section[] 
   useEffect(() => { if (shown) shownAt.current = performance.now(); }, [shown]);
   // Before the browser paints: the copy of the previous screen goes up, until the shape is due or the page is here.
   useLayoutEffect(() => (previous && !shown ? showCopy(previous) : undefined), [previous, shown]);
-  // As the page replaces it (layout cleanup: before the browser paints the page), stay up for the rest of the minimum.
+  // As the page replaces it (layout cleanup: before the browser paints the page): stay up for the rest of the minimum,
+  // then fade out over the page (PageTransition), so a shape on screen never cuts to its page.
   useLayoutEffect(() => () => {
     if (shownAt.current) hold(<LoadingShape sections={sections} shown />, shownAt.current + (LOADING.minVisible + LOADING.margin) * 1000);
   }, [hold, sections]);
@@ -192,7 +196,9 @@ export function RouteSkeleton({ sections: own }: { sections: readonly Section[] 
  */
 export function LoadingShape({ sections, shown }: { sections: readonly Section[]; shown: boolean }) {
   const { can } = useAuth();
-  const size = Number(useSearchParams().get("pageSize"));
+  const search = useSearchParams();
+  const key = shapeKey(usePathname(), search.toString());
+  const size = Number(search.get("pageSize"));
   const pageRows = (PAGE_SIZES as readonly number[]).includes(size) ? size : DEFAULT_PAGE_SIZE;
   const ref = useRef<HTMLDivElement>(null);
   // Every shape's shimmer runs on the document clock, so the held copy that replaces this one continues the sweep.
@@ -202,7 +208,8 @@ export function LoadingShape({ sections, shown }: { sections: readonly Section[]
   return (
     <div ref={ref} data-route-skeleton="" role="status" aria-label="Loading page" aria-busy={shown || undefined}
       className={shown ? "grid gap-section" : "invisible grid gap-section"}>
-      {sections.filter((s) => (!s.perm || can(s.perm)) && (!s.without || !can(s.without))).map((s, i) => {
+      {fitSections(sections.filter((s) => (!s.perm || can(s.perm)) && (!s.without || !can(s.without))),
+        typeof window === "undefined" ? null : learnedHeights(key, window.innerWidth)).map((s, i) => {
         switch (s.kind) {
           case "header":
             return (
@@ -221,9 +228,32 @@ export function LoadingShape({ sections, shown }: { sections: readonly Section[]
               </div>
             );
           case "table":
-            return <TableBlock key={i} chrome={s.chrome} rows={s.rows === "page" ? Math.min(pageRows, s.max ?? pageRows) : s.rows} rowHeight={s.rowHeight ?? 52} />;
+            return <TableBlock key={i} chrome={s.chrome} rows={s.rows === "page" ? Math.min(pageRows, s.max ?? pageRows) : s.rows} rowHeight={s.rowHeight ?? 52} h={s.h} />;
         }
       })}
     </div>
   );
+}
+
+/**
+ * Measures the page this template shows (the `[data-page]` box of the PageTransition just before it) while it is on
+ * screen, and keeps its section heights for this address and viewport width (page-shape.ts), so its next loading shape
+ * matches. A hidden marker, no layout; a ResizeObserver follows data arriving and the window resizing.
+ */
+export function RecordPageShape() {
+  const key = shapeKey(usePathname(), useSearchParams().toString());
+  const marker = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const page = marker.current?.previousElementSibling?.querySelector(":scope > [data-page]");
+    if (!page) return;
+    const record = () => {
+      const sections = pageSections(page);
+      if (sections.length) learnShape(key, window.innerWidth, sections.map((el) => el.getBoundingClientRect().height));
+    };
+    record();
+    const ro = new ResizeObserver(record);
+    ro.observe(page);
+    return () => ro.disconnect();
+  }, [key]);
+  return <span ref={marker} hidden />;
 }

@@ -19,3 +19,7 @@ describe.each([["mark", SunnyGoMark, "0 8.76 57.3 57.3"], ["wordmark", SunnyGoWo
     expect(out).not.toMatch(/#[0-9a-f]{3,6}\b|<text|stroke/i);
   });
 });
+
+it("the wordmark's sun is marked, so the sign-in backdrop can lift its sun off it", () => {
+  expect(renderToStaticMarkup(h(SunnyGoWordmark, {}))).toMatch(/<path data-brand-sun="" fill="var\(--brand-sun\)"/);
+});

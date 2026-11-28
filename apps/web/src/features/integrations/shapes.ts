@@ -4,7 +4,7 @@ import type { Section } from "@/components/route-skeleton";
 
 /** /integrations: the header, the Open API tabs and the connectors table. */
 export const CONNECTORS_SHAPE: readonly Section[] = [
-  { kind: "header", h: 68 },
+  { kind: "header", h: 50 },
   { kind: "bar", h: 28 },
   { kind: "table", chrome: 144, rows: "page", rowHeight: 56 },
 ];

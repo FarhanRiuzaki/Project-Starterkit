@@ -9,6 +9,7 @@ import { SpinnerIcon } from "@starterkit/ui/ui/icons";
 import { Input } from "@starterkit/ui/ui/input";
 import { ApiError, api, errorText } from "@/lib/client/api";
 import { AuthCard, FormError } from "./auth-card";
+import { EnteringScreen, useEnter } from "./entering";
 
 type Mode = "totp" | "recovery";
 
@@ -18,6 +19,7 @@ type Mode = "totp" | "recovery";
  */
 export function TwoFactorForm({ next, offerTrust = false }: { next: string; offerTrust?: boolean }) {
   const router = useRouter();
+  const { entering, enter } = useEnter();
   const [trust, setTrust] = useState(true);
   const [mode, setMode] = useState<Mode>("totp");
   const [code, setCode] = useState("");
@@ -34,8 +36,7 @@ export function TwoFactorForm({ next, offerTrust = false }: { next: string; offe
     setError(null);
     try {
       const r = await api<{ next: string }>("/api/auth/2fa", { method: "POST", body: JSON.stringify({ code: value, next, ...(offerTrust && { trust }) }) });
-      router.replace(r.next);
-      router.refresh();
+      enter(r.next);
     } catch (e) {
       setExpired(e instanceof ApiError && (e.status === 401 || e.status === 403));
       if (e instanceof ApiError && e.code === "invalid_code") setCode("");
@@ -61,6 +62,7 @@ export function TwoFactorForm({ next, offerTrust = false }: { next: string; offe
   return (
     <AuthCard title="Two-factor authentication"
       description={totp ? "Enter the 6-digit code from your authenticator app." : "Enter one of the recovery codes you saved when you turned on two-factor authentication."}>
+      <EnteringScreen on={entering} />
       <form onSubmit={(e: FormEvent) => { e.preventDefault(); void verify(code); }} className="grid gap-4">
         <div className="grid gap-1.5">
           <label htmlFor="code" className="text-label text-fg">{totp ? "One-time code" : "Recovery code"}</label>

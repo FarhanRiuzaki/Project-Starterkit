@@ -3,7 +3,7 @@ import type { Section } from "@/components/route-skeleton";
 // Loading shapes of the approvals screens, apart from them so a loading.tsx never pulls a screen's code into the first load.
 
 /** /approvals and /workflows: the header and the table. */
-export const APPROVALS_SHAPE: readonly Section[] = [{ kind: "header", h: 68 }, { kind: "table", chrome: 144, rows: "page", rowHeight: 56 }];
+export const APPROVALS_SHAPE: readonly Section[] = [{ kind: "header", h: 50 }, { kind: "table", chrome: 144, rows: "page", rowHeight: 56 }];
 export const LIBRARY_SHAPE = APPROVALS_SHAPE;
 /** /approvals/[id]: the header, the chain beside the request's facts. */
 export const REQUEST_SHAPE: readonly Section[] = [{ kind: "header", h: 68 }, { kind: "panels", panels: [[6, 420], [6, 300]] }];
