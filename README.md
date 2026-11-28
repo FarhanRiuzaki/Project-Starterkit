@@ -192,6 +192,11 @@ state volumes; deleting them is not required for a dependency/runtime restart.
 `bun run db:seed:demo` (`apps/api/src/db/seed/demo.ts`, refused in production) creates them; `bun run db:reset` brings
 them back. Every account signs in with its email or its username. Password `Password123!`, except the LDAP account.
 
+It also adds an approval example (`apps/api/src/db/seed/approvals.ts`), made through the approvals services: the
+workflow "Project archive review", made by `superadmin` and published by `admin`, picked when a project older than two
+weeks is archived (a newer one archives at once), and three requests `superadmin` asked for: Borobudur waits for
+`admin` (or any Admin or Approver holder), Cendana was approved and Elang rejected by `admin`.
+
 | Email | Role | Notes |
 |---|---|---|
 | `superadmin@example.com` | Superadmin | Every permission; the role is locked. |

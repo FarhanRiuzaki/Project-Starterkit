@@ -2,8 +2,10 @@
 // Needs only MIGRATION_DATABASE_URL/DATABASE_URL (and SEED_SUPERADMIN_*), not the server's secrets: kernel/db.ts reads
 // just the pool keys when it loads (`loadDbConfig`).
 import { drizzle } from "drizzle-orm/bun-sql";
+import { client } from "../../kernel/db";
 import { log } from "../../kernel/log";
 import { migrateJobs, migrationSql, resetSchema } from "../migrate";
+import { seedApprovalDemo } from "./approvals";
 import { seedDemo } from "./demo";
 import { seedLocal } from "./local";
 import { seedSystem } from "./system";
@@ -30,8 +32,10 @@ try {
   }
   if (cmd === "demo" || cmd === "reset") {
     await seedDemo(db);
+    await seedApprovalDemo(); // through the services, on the app pool (kernel/db)
     log.info("demo seed done");
   }
 } finally {
   await raw.close();
+  await client.close();
 }
