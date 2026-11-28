@@ -10,15 +10,13 @@ import type { Ctx } from "../auth";
 /** A request as a trigger's callbacks read it: what it changes and the context the module opened it with. */
 export type ApprovalSubject = { id: string; subjectId: string; label: string; note: string; context: Context; requestedBy: string | null };
 
-export type TriggerDef = {
+type TriggerBase = {
   module: string;
   kind: string;
   /** "Archive a project": the inbox names the change with it. */
   label: string;
   /** One sentence for the binding editor: what the change is and what approval holds back. */
   description: string;
-  /** Who may see its requests and approve them: a group counts only the people holding it; the inbox shows them only to holders (and the asker). */
-  viewPerm: PermissionName;
   /** The fields a binding's rule may test (keys of the context the module opens a request with). */
   fields: readonly CatalogField[];
   /** The last level passed (or an override): do the change, in the decision's transaction; what it answers goes to the activity entry. */
@@ -26,6 +24,15 @@ export type TriggerDef = {
   /** Rejected or cancelled: undo whatever the module held while it waited (nothing when it held nothing). */
   onDropped?: (tx: InTx, ctx: Ctx, rq: ApprovalSubject, how: "rejected" | "cancelled") => Promise<void>;
 };
+export type TriggerDef = TriggerBase & (
+  /** Global (the default): `viewPerm` = who may see its requests and approve them: a group counts only the people holding it; the inbox shows them only to holders (and the asker). */
+  | { scope?: "global"; viewPerm: PermissionName }
+  /**
+   * A space's change: it asks with the space (requestApproval `spaceId`, in that space's transaction); only members of
+   * that space see its requests, and a group counts only members (by the space roles it names, `space:<role>`).
+   */
+  | { scope: "space"; viewPerm?: undefined }
+);
 
 const registry = new Map<string, TriggerDef>();
 

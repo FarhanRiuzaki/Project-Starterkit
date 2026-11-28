@@ -46,6 +46,18 @@ export async function spaceRolesOf(tx: Tx, userId: string, spaceId: string): Pro
   return SPACE_ROLES.filter((r) => rows.some((x) => x.role === r));
 }
 
+/**
+ * The spaces `user` may open and their roles in each (a Superadmin: every space, every role). For a scope that spans
+ * spaces (the approvals inbox): withSpace with its keys.
+ */
+export async function memberships(tx: Tx, user: { id: string; roles: readonly string[] }): Promise<Map<string, SpaceRole[]>> {
+  if (isSuperadmin(user.roles)) return new Map((await tx.select({ id: spaces.id }).from(spaces)).map((s) => [s.id, [...SPACE_ROLES]]));
+  const rows = await tx.select({ spaceId: spaceMembers.spaceId, role: spaceMembers.role }).from(spaceMembers).where(eq(spaceMembers.userId, user.id));
+  const out = new Map<string, SpaceRole[]>();
+  for (const r of rows) out.set(r.spaceId, [...(out.get(r.spaceId) ?? []), r.role as SpaceRole]);
+  return out;
+}
+
 /** Space `spaceId` is archived (false for no such space: the guard has answered 403 for it already). */
 export async function isSpaceArchived(tx: Tx, spaceId: string): Promise<boolean> {
   const [r] = await tx.select({ status: spaces.status }).from(spaces).where(eq(spaces.id, spaceId));

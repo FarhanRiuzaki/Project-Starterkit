@@ -3,6 +3,7 @@
 // reason). A binding picks, per registered trigger, the workflow a change takes by rules on the trigger's fields, and
 // changes the same way (draft → another manager publishes); archiving a workflow a live binding picks is refused.
 import { conditionFields } from "@starterkit/shared/conditions";
+import { SPACE_ROLE_TOKENS } from "@starterkit/shared/workflows";
 import type { Page } from "@starterkit/shared/contracts/common";
 import {
   type BindingSpec, ChainSpec, type ChainVersionDto, type CreateWorkflowBody, type ReviewVersionBody, type SaveBindingBody, type SaveChainBody,
@@ -85,7 +86,8 @@ async function detail(tx: InTx, ctx: Ctx, id: string): Promise<WorkflowDetailDto
   const { published, open } = await versionsOf(tx, id);
   const named = [published, open].flatMap((r) => (r ? (r.spec as ChainSpec).levels.flatMap((l) => l.groups.flatMap((g) => g.users)) : []));
   const n = await userNames(tx, [...named, ...versionPeople(published), ...versionPeople(open)]);
-  const roleNames = (await tx.select({ name: roles.name }).from(roles).orderBy(sql`lower(${roles.name})`)).map((r) => r.name);
+  // a group picks global roles and, for a space's request, space roles (SPACE_ROLE_TOKENS)
+  const roleNames = [...(await tx.select({ name: roles.name }).from(roles).orderBy(sql`lower(${roles.name})`)).map((r) => r.name), ...SPACE_ROLE_TOKENS];
   const { blocked, overrideOnly } = reviewRule(ctx, open as VersionRow | null, canEdit(ctx), EDITORS);
   return {
     id: w.id, name: w.name, archived: !!w.archivedAt, roles: roleNames,
@@ -249,7 +251,7 @@ async function workflowNames(tx: InTx, wids: string[]) {
 }
 
 async function triggerDto(tx: InTx, ctx: Ctx, def: TriggerDef, row: typeof approvalBindings.$inferSelect | undefined, open: BindingRow | undefined): Promise<TriggerDto> {
-  const base = { module: def.module, kind: def.kind, label: def.label, description: def.description, fields: def.fields.map((f) => ({ ...f, ...(f.options ? { options: [...f.options] } : {}) })) };
+  const base = { module: def.module, kind: def.kind, scope: def.scope ?? "global" as const, label: def.label, description: def.description, fields: def.fields.map((f) => ({ ...f, ...(f.options ? { options: [...f.options] } : {}) })) };
   const n = await userNames(tx, [row?.updatedBy ?? null, ...versionPeople((open as VersionRow | undefined) ?? null)]);
   const { blocked, overrideOnly } = reviewRule(ctx, (open as VersionRow | undefined) ?? null, canEdit(ctx), RULES_EDITORS, "change");
   const spec = row?.spec as BindingSpec | undefined;

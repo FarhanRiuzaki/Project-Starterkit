@@ -4,7 +4,8 @@
 // statement in src/ outside the migration runner, (6) every module index and app.ts load alone in a fresh process and
 // build their controllers (the module indexes import each other: no export of another module may be used at load),
 // (7) modules/spaces never imports kernel/worker-db (the API process loads it, and must not open the worker pool),
-// (8) every table with a space_id column has row level security forced with the one space_visible policy, plus only
+// (8) every table with a space_id column has row level security forced with the one space_visible policy (or, for a
+// table GLOBAL_OR_SPACE names, the one space_or_global policy), plus only
 // the allowlisted read-only (FOR SELECT) policies, (9) every security definer function of the schema is allowlisted
 // with why it may pass row level security or the app role's grants.
 // Each rule has a fixture that proves it fails.
@@ -161,6 +162,17 @@ const RLS_EXEMPT: Record<string, string> = {
 const VISIBLE = "space_visible(space_id)";
 
 /**
+ * Tables that hold global rows (space_id null) and space rows alike, and why one table: their one policy is
+ * space_or_global(space_id) (drizzle/0016_approvals_space_rls.sql), so a global row stays visible everywhere and a
+ * space row only in its space's scope. A stale entry fails.
+ */
+const GLOBAL_OR_SPACE: Record<string, string> = {
+  approval_requests: "the approvals inbox pages global and space requests together; a space request is seen only in its space's scope",
+  approval_decisions: "a request's decisions, with its space (null for a global request)",
+};
+const MIXED = "space_or_global(space_id)";
+
+/**
  * Extra policies ("table.policy") a space_id table may have besides its standard one: permissive and FOR SELECT only,
  * so they widen what a space reads and never what it writes (permissive policies OR together per command; INSERT,
  * UPDATE and DELETE see only the standard one). A stale entry fails. None today.
@@ -172,20 +184,22 @@ const EXTRA_READ_POLICIES: Record<string, string> = {};
  * policy for every command with space_visible(space_id) as USING and WITH CHECK (drizzle/0007_space_rls.sql,
  * enable_space_rls) plus only allowlisted permissive FOR SELECT policies.
  */
-function rlsGaps(rows: SpaceTable[], exempt: Record<string, string> = RLS_EXEMPT, extra: Record<string, string> = EXTRA_READ_POLICIES): string[] {
+function rlsGaps(rows: SpaceTable[], exempt: Record<string, string> = RLS_EXEMPT, extra: Record<string, string> = EXTRA_READ_POLICIES, mixed: Record<string, string> = GLOBAL_OR_SPACE): string[] {
   const out: string[] = [];
   for (const r of rows.filter((x) => !(x.table in exempt))) {
     if (!r.rls || !r.force) out.push(`${r.table}: has space_id but row level security is not enabled and forced`);
     const standard = r.policies.filter((p) => !(`${r.table}.${p.name}` in extra));
     const [p, ...more] = standard;
-    if (!p || more.length || p.cmd !== "*" || !p.permissive || p.using !== VISIBLE || p.check !== VISIBLE) {
-      out.push(`${r.table}: needs exactly one policy, for all commands, USING and WITH CHECK ${VISIBLE} (select enable_space_rls('${r.table}'))`);
+    const want = r.table in mixed ? MIXED : VISIBLE;
+    if (!p || more.length || p.cmd !== "*" || !p.permissive || p.using !== want || p.check !== want) {
+      out.push(r.table in mixed ? `${r.table}: needs exactly one policy, for all commands, USING and WITH CHECK ${MIXED}` : `${r.table}: needs exactly one policy, for all commands, USING and WITH CHECK ${VISIBLE} (select enable_space_rls('${r.table}'))`);
     }
     for (const x of r.policies.filter((q) => `${r.table}.${q.name}` in extra && (q.cmd !== "r" || !q.permissive))) {
       out.push(`${r.table}: allowlisted policy ${x.name} must be permissive and FOR SELECT only`);
     }
   }
   for (const t of Object.keys(exempt)) if (!rows.some((r) => r.table === t)) out.push(`${t}: exempt from the RLS rule but no such table has space_id`);
+  for (const t of Object.keys(mixed)) if (!rows.some((r) => r.table === t)) out.push(`${t}: in GLOBAL_OR_SPACE but no such table has space_id`);
   for (const k of Object.keys(extra)) {
     const [t, name] = k.split(".");
     if (!rows.some((r) => r.table === t && r.policies.some((p) => p.name === name))) out.push(`${k}: allowlisted read policy but no such policy`);
@@ -306,9 +320,17 @@ describe("module boundaries: fixtures", () => {
       await tx`create table fx_write (space_id uuid not null)`;
       await tx`select enable_space_rls('fx_write')`;
       await tx`create policy fx_write_more on fx_write for update using (true)`;
+      // a table of global and space rows: only space_or_global passes, and only where GLOBAL_OR_SPACE names it
+      await tx`create table fx_mixed (space_id uuid)`;
+      await tx`alter table fx_mixed enable row level security`;
+      await tx`alter table fx_mixed force row level security`;
+      await tx`create policy fx_mixed_p on fx_mixed using (space_or_global(space_id)) with check (space_or_global(space_id))`;
+      await tx`create table fx_mixed_bad (space_id uuid)`;
+      await tx`select enable_space_rls('fx_mixed_bad')`;
       const q = tx as unknown as Q;
       const extra = { "fx_read.fx_read_more": "fixture", "fx_write.fx_write_more": "fixture", "fx_gone.fx_gone_more": "fixture" };
-      seen = { gaps: rlsGaps((await spaceTables(q)).filter((r) => r.table.startsWith("fx_")), {}, extra), tables: (await dbTables(q)).filter((t) => t.startsWith("fx_")).sort() };
+      const mixed = { fx_mixed: "fixture", fx_mixed_bad: "fixture" };
+      seen = { gaps: rlsGaps((await spaceTables(q)).filter((r) => r.table.startsWith("fx_")), {}, extra, mixed), tables: (await dbTables(q)).filter((t) => t.startsWith("fx_")).sort() };
       throw ROLLBACK;
     }).catch((e: unknown) => {
       if (e !== ROLLBACK) throw e;
@@ -316,12 +338,14 @@ describe("module boundaries: fixtures", () => {
     const policy = (t: string) => `${t}: needs exactly one policy, for all commands, USING and WITH CHECK ${VISIBLE} (select enable_space_rls('${t}'))`;
     expect(seen).toEqual({
       gaps: [
+        "fx_mixed_bad: needs exactly one policy, for all commands, USING and WITH CHECK space_or_global(space_id)",
         "fx_none: has space_id but row level security is not enabled and forced", policy("fx_none"), "fx_soft: has space_id but row level security is not enabled and forced",
         policy("fx_wide"), "fx_write: allowlisted policy fx_write_more must be permissive and FOR SELECT only", "fx_gone.fx_gone_more: allowlisted read policy but no such policy",
       ],
-      tables: ["fx_none", "fx_ok", "fx_plain", "fx_read", "fx_soft", "fx_wide", "fx_write"],
+      tables: ["fx_mixed", "fx_mixed_bad", "fx_none", "fx_ok", "fx_plain", "fx_read", "fx_soft", "fx_wide", "fx_write"],
     });
-    expect(rlsGaps([], { gone: "x" }, {})).toEqual(["gone: exempt from the RLS rule but no such table has space_id"]);
+    expect(rlsGaps([], { gone: "x" }, {}, {})).toEqual(["gone: exempt from the RLS rule but no such table has space_id"]);
+    expect(rlsGaps([], {}, {}, { gone: "x" })).toEqual(["gone: in GLOBAL_OR_SPACE but no such table has space_id"]);
   });
 
   it("fixture: two indexes that import each other load; one that uses the other's export at load fails", () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ChainSpec, DraftChainSpec } from "./contracts/workflows";
-import { groupNeeds, levelLabel, needText } from "./workflows";
+import { groupNeeds, levelLabel, needText, roleLabel, SPACE_ROLE_TOKENS, spaceRoleOf } from "./workflows";
 
 describe("groupNeeds", () => {
   it("any = one, all = every eligible person (at least one), count = n; short when not enough people", () => {
@@ -26,5 +26,14 @@ describe("contracts", () => {
   });
   it("a draft may be unnamed with a group naming nobody yet", () => {
     expect(DraftChainSpec.safeParse({ name: "", levels: [{ name: "", groups: [{ ...group, roles: [] }] }] }).success).toBe(true);
+  });
+});
+
+describe("space roles in a group", () => {
+  it("space:<role> names a space role; anything else is a global role's name", () => {
+    expect(SPACE_ROLE_TOKENS).toEqual(["space:space_admin", "space:maker", "space:checker", "space:viewer"]);
+    expect(spaceRoleOf("space:checker")).toBe("checker");
+    expect([spaceRoleOf("Checker"), spaceRoleOf("space:owner"), spaceRoleOf("Viewer")]).toEqual([null, null, null]);
+    expect([roleLabel("space:checker"), roleLabel("space:space_admin"), roleLabel("Approver")]).toEqual(["Checker in the space", "Space admin in the space", "Approver"]);
   });
 });

@@ -7,11 +7,11 @@ import type { FacetsDto, Page } from "@starterkit/shared/contracts/common";
 import { isSuperadmin } from "@starterkit/shared/permissions";
 import { type Level, type RequestStatus, triggerKey } from "@starterkit/shared/workflows";
 import { and, eq, ilike, inArray, isNull, ne, or, type SQL, sql } from "drizzle-orm";
-import { db, type InTx } from "../../kernel/db";
+import type { InTx } from "../../kernel/db";
 import { countN, facetOf, likeEscape, pageQuery, sortSql } from "../../kernel/pagination";
 import type { Ctx } from "../auth";
 import { allTriggers, triggerOf } from "./registry";
-import { decidable } from "./requests";
+import { decidable, inScope, type Spaces } from "./requests";
 import { approvalRequests as r } from "./schema";
 import { userNames } from "./versions";
 
@@ -19,17 +19,24 @@ import { userNames } from "./versions";
 export const INBOX_REQUESTS_MAX = 500;
 const trigger = sql<string>`${r.module} || '.' || ${r.kind}`;
 
-/** What the caller may see: requests they asked for, or of triggers whose view permission they hold (a Superadmin: all). */
-function visible(ctx: Ctx): SQL | undefined {
+/**
+ * What the caller may see (requests.ts canSee, in SQL): a global request they asked for or of a trigger whose view
+ * permission they hold; a space's request of a space they are a member of (a Superadmin: all).
+ */
+function visible(ctx: Ctx, spaces: Spaces): SQL | undefined {
   if (isSuperadmin(ctx.user.roles)) return undefined;
-  const keys = allTriggers().filter((t) => ctx.perms.has(t.viewPerm)).map((t) => triggerKey(t.module, t.kind));
-  return or(eq(r.requestedBy, ctx.user.id), keys.length ? inArray(trigger, keys) : undefined);
+  const keys = allTriggers().filter((t) => t.viewPerm && ctx.perms.has(t.viewPerm)).map((t) => triggerKey(t.module, t.kind));
+  const member = [...spaces.keys()];
+  return or(
+    and(isNull(r.spaceId), or(eq(r.requestedBy, ctx.user.id), keys.length ? inArray(trigger, keys) : undefined)),
+    member.length ? inArray(r.spaceId, member) : undefined,
+  );
 }
 
 type Filters = Omit<ApprovalListQuery, "page" | "pageSize" | "sort">;
-const filtersOf = (ctx: Ctx, q: Filters): SQL | undefined => {
+const filtersOf = (ctx: Ctx, spaces: Spaces, q: Filters): SQL | undefined => {
   const like = q.q?.trim() ? `%${likeEscape(q.q.trim())}%` : null;
-  return and(visible(ctx), q.status?.length ? inArray(r.status, q.status) : undefined, q.trigger?.length ? inArray(trigger, q.trigger) : undefined, like ? ilike(r.label, like) : undefined);
+  return and(visible(ctx, spaces), q.status?.length ? inArray(r.status, q.status) : undefined, q.trigger?.length ? inArray(trigger, q.trigger) : undefined, like ? ilike(r.label, like) : undefined);
 };
 
 /**
@@ -45,9 +52,9 @@ const among = (ids: string[]) => (ids.length ? inArray(r.id, ids) : sql`false`);
 
 /** GET /approvals: oldest first unless `sort` says otherwise; each row says whether the caller may decide it now. */
 export function approvalPage(ctx: Ctx, q: ApprovalListQuery): Promise<Page<ApprovalRowDto>> {
-  return db.transaction(async (tx) => {
-    const mine = q.mine ? await waitingForMe(tx, ctx, filtersOf(ctx, q)) : null;
-    const where = mine ? and(filtersOf(ctx, q), among(mine.ids)) : filtersOf(ctx, q);
+  return inScope(ctx, async (tx, spaces) => {
+    const mine = q.mine ? await waitingForMe(tx, ctx, filtersOf(ctx, spaces, q)) : null;
+    const where = mine ? and(filtersOf(ctx, spaces, q), among(mine.ids)) : filtersOf(ctx, spaces, q);
     const capped = !!mine?.capped;
     const page = await pageQuery({
       rows: tx.select().from(r).where(where).$dynamic(), count: tx.select({ id: r.id }).from(r).where(where).$dynamic(),
@@ -72,10 +79,10 @@ export function approvalPage(ctx: Ctx, q: ApprovalListQuery): Promise<Page<Appro
 
 /** GET /approvals/facets: per status and per trigger, with the other filters applied. */
 export function approvalFacets(ctx: Ctx, q: ApprovalListQuery): Promise<FacetsDto> {
-  return db.transaction(async (tx) => {
+  return inScope(ctx, async (tx, spaces) => {
     // the caller's to decide is read once, without the two facet filters, then each count adds the other one
-    const mine = q.mine ? await waitingForMe(tx, ctx, filtersOf(ctx, { ...q, status: undefined, trigger: undefined })) : null;
-    const where = (f: Filters) => and(filtersOf(ctx, f), mine ? among(mine.ids) : undefined);
+    const mine = q.mine ? await waitingForMe(tx, ctx, filtersOf(ctx, spaces, { ...q, status: undefined, trigger: undefined })) : null;
+    const where = (f: Filters) => and(filtersOf(ctx, spaces, f), mine ? among(mine.ids) : undefined);
     return {
       status: facetOf(await tx.select({ v: r.status, n: countN }).from(r).where(where({ ...q, status: undefined })).groupBy(r.status)),
       trigger: facetOf(await tx.select({ v: trigger, n: countN }).from(r).where(where({ ...q, trigger: undefined })).groupBy(trigger)),

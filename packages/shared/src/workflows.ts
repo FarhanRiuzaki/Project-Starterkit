@@ -1,7 +1,10 @@
 // Approval workflows (DEC-052, from the product fork), zod-free: the limits, the chain shape and the pure helpers the API
 // and the editors share. A workflow = named chain of levels; a level passes when every group in it has its approvals
 // (any / all / N of its eligible people). Which workflow a module's change takes is its trigger's binding (rules on
-// the fields the trigger describes, conditions.ts). Global: no space owns a workflow.
+// the fields the trigger describes, conditions.ts). No space owns a workflow; a space's request counts only that
+// space's members (a group may name a space role, SPACE_ROLE_TOKENS).
+
+import { ROLE_LABEL, SPACE_ROLES, type SpaceRole } from "./spaces";
 
 export const LEVELS_MAX = 5;
 export const GROUPS_MAX = 4;
@@ -16,6 +19,22 @@ export type Need = { kind: "any" } | { kind: "all" } | { kind: "count"; n: numbe
 export type Group = { roles: string[]; users: string[]; need: Need };
 export type Level = { name: string; groups: Group[] };
 export type Chain = { name: string; levels: Level[] };
+
+/**
+ * A group may name a space role as `space:<role>` ("space:checker"): in a space's request, the members holding that
+ * role in that space; in a global request, nobody. Any other entry is a global role's name.
+ */
+export const SPACE_ROLE_TOKENS = SPACE_ROLES.map((r) => `space:${r}`);
+/** The space role a group entry names, or null for a global role. */
+export const spaceRoleOf = (entry: string): SpaceRole | null => {
+  const r = entry.startsWith("space:") ? entry.slice(6) : null;
+  return r && (SPACE_ROLES as readonly string[]).includes(r) ? (r as SpaceRole) : null;
+};
+/** A group entry in words: a global role's name, or "Checker in the space". */
+export const roleLabel = (entry: string): string => {
+  const r = spaceRoleOf(entry);
+  return r ? `${ROLE_LABEL[r]} in the space` : entry;
+};
 
 /** A trigger's key: `<module>.<kind>` ("projects.archive"). */
 export const TRIGGER_KEY = /^[a-z][a-z0-9_]{0,39}\.[a-z][a-z0-9_]{0,39}$/;

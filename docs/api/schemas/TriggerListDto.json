@@ -14,6 +14,13 @@
           "kind": {
             "type": "string"
           },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "global",
+              "space"
+            ]
+          },
           "label": {
             "type": "string"
           },
@@ -1202,6 +1209,7 @@
         "required": [
           "module",
           "kind",
+          "scope",
           "label",
           "description",
           "fields",

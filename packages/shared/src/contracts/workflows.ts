@@ -55,7 +55,7 @@ export const WorkflowRowDto = z.object({
 });
 export type WorkflowRowDto = z.infer<typeof WorkflowRowDto>;
 /**
- * GET /workflows/{id}: its published and open versions; `roles` the role names a group may pick; `people` the names of
+ * GET /workflows/{id}: its published and open versions; `roles` the role names a group may pick (global roles, then the space roles as `space:<role>`); `people` the names of
  * the users the versions name; `usedBy` the triggers whose binding picks it, with the rules that do ("Otherwise" for
  * the binding's fallback).
  */
@@ -115,7 +115,8 @@ const CatalogFieldDto = z.object({ key: z.string(), label: z.string(), kind: z.e
  * its reviewed change being written or waiting for approval (`open`; the live binding stays until it is published).
  */
 export const TriggerDto = z.object({
-  module: z.string(), kind: z.string(), label: z.string(), description: z.string(), fields: z.array(CatalogFieldDto),
+  /** `space`: a space's change; its requests carry the space and count only that space's members. */
+  module: z.string(), kind: z.string(), scope: z.enum(["global", "space"]), label: z.string(), description: z.string(), fields: z.array(CatalogFieldDto),
   binding: z.object({
     spec: BindingSpec, updatedBy: Person.nullable(), updatedAt: z.string(),
     workflows: z.array(z.object({ id: z.string(), name: z.string(), live: z.boolean(), archived: z.boolean() })),

@@ -1,10 +1,13 @@
 import { sql } from "drizzle-orm";
 import { boolean, check, index, integer, pgTable, primaryKey, smallint, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { jsonb } from "../../kernel/columns";
+import { spaces } from "../spaces/schema";
 
-// The approval workflow engine (DEC-052, from the product fork), global (no space owns a workflow or a request): the
-// library of workflows (named chains of levels, versioned, maker-checker), each registered trigger's binding (which
-// workflow a module's change takes), the requests they route and every decision on them.
+// The approval workflow engine (DEC-052, from the product fork): the library of workflows (named chains of levels,
+// versioned, maker-checker; global), each registered trigger's binding (which workflow a module's change takes), the
+// requests they route and every decision on them. A request (and its decisions) of a space-scoped trigger carries its
+// space: row level security space_or_global(space_id) shows it only in that space's scope, a global one (space_id
+// null) everywhere (drizzle/0015_approvals_space_rls.sql).
 
 /** What every maker-checker version row holds (workflows here, connectors in integrations). */
 const versionColumns = {
@@ -84,6 +87,8 @@ export const approvalBindingVersions = pgTable("approval_binding_versions", {
  */
 export const approvalRequests = pgTable("approval_requests", {
   id: uuid("id").primaryKey(),
+  /** The space of a space-scoped trigger's request; null = a global request. */
+  spaceId: uuid("space_id").references(() => spaces.id),
   module: text("module").notNull(),
   kind: text("kind").notNull(),
   subjectId: text("subject_id").notNull(),
@@ -117,6 +122,8 @@ export const approvalRequests = pgTable("approval_requests", {
 export const approvalDecisions = pgTable("approval_decisions", {
   id: uuid("id").primaryKey(),
   requestId: uuid("request_id").notNull().references(() => approvalRequests.id, { onDelete: "cascade" }),
+  /** The request's space (null for a global request), for the same row level security. */
+  spaceId: uuid("space_id"),
   level: smallint("level").notNull(),
   groupIndex: smallint("group_index"),
   userId: uuid("user_id").notNull(),
