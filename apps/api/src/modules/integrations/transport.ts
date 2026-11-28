@@ -28,7 +28,7 @@ export type SendResult = {
 /** A call that never left: credentials, certificate, network or token, in words. */
 export class NotSent extends Error {}
 
-const TOKEN_TIMEOUT_MS = 8000; // inside the token lock's transaction (idle in transaction ends it at 10 s)
+const TOKEN_TIMEOUT_MS = 8000;
 const TLS_CODES = /CERT|SELF_SIGNED|UNABLE_TO_VERIFY|UNABLE_TO_GET_ISSUER|TLS|SSL/i;
 /** A fetch that failed before an answer, in words; `sent` = the request may have reached the provider. */
 function failure(e: unknown, ms: number): { sent: boolean; message: string } {
@@ -54,11 +54,38 @@ const jsonOf = (text: string): object | null => {
   try { const v: unknown = JSON.parse(text); return v && typeof v === "object" ? v : null; } catch { return null; }
 };
 
+/** How long a caller may ask the provider for a token before another one may ask in its place. */
+const CLAIM_MS = TOKEN_TIMEOUT_MS + 2000;
+/** How often a waiting caller looks whether the token it waits for has come. */
+const WAIT_STEP_MS = 100;
+
+type Cached = { token: string; expiresIn: number };
+/**
+ * Under the token lock, for a moment: the cached token when it holds (`fresh` never takes one cached before `since`),
+ * else "fetch" (this caller asks, its claim written) or "wait" (another one is asking).
+ */
+async function claimToken(connectorId: string, env: Environment, fingerprint: string, fresh: boolean, since: Date): Promise<Cached | "fetch" | "wait"> {
+  return db.transaction(async (tx) => {
+    await connectorTokenLock(tx, `${connectorId}:${env}`);
+    const [c] = await tx.select().from(connectorTokens).where(and(eq(connectorTokens.connectorId, connectorId), eq(connectorTokens.environment, env)));
+    const left = c?.expiresAt ? c.expiresAt.getTime() - Date.now() : 0;
+    const usable = c?.tokenEnc && c.fingerprint === fingerprint && left > 30_000 && (!fresh || (c.refreshedAt ?? new Date(0)) >= since);
+    if (usable) return { token: decryptSecret(c.tokenEnc!, tokenAad(connectorId, env)), expiresIn: Math.round(left / 1000) };
+    if (c?.refreshingUntil && c.refreshingUntil.getTime() > Date.now()) return "wait";
+    const until = new Date(Date.now() + CLAIM_MS);
+    await tx.insert(connectorTokens).values({ connectorId, environment: env, refreshingUntil: until })
+      .onConflictDoUpdate({ target: [connectorTokens.connectorId, connectorTokens.environment], set: { refreshingUntil: until } });
+    return "fetch";
+  });
+}
+
 /**
  * The provider's access token for the environment; a new one when none is cached or it ends within 30 s (`fresh` forces one).
- * A request to the provider is logged (`call`) after the token lock's transaction; a cached token is no call.
+ * Single flight without holding a connection: one caller claims the request under the token lock (a moment), asks the
+ * provider outside any transaction, and stores the token; the others wait outside any transaction and take it. A claim
+ * that outlives CLAIM_MS (its caller died) is taken over. A request to the provider is logged (`call`); a cached token is no call.
  */
-export async function accessToken(connectorId: string, env: Environment, settings: EnvironmentSettings, secrets: Secrets, call: CallMeta, fresh = false): Promise<{ token: string; expiresIn: number }> {
+export async function accessToken(connectorId: string, env: Environment, settings: EnvironmentSettings, secrets: Secrets, call: CallMeta, fresh = false): Promise<Cached> {
   const basic = secrets.clientId && secrets.clientSecret ? Buffer.from(`${secrets.clientId}:${secrets.clientSecret}`).toString("base64") : "";
   const logged = new CallDraft({ connectorId, env, meta: call, operationKey: null, method: "POST", baseUrl: settings.baseUrl, path: settings.tokenPath }).hide(secrets.clientSecret).hide(basic);
   const refuse = (m: string): never => { logged.finish({ outcome: "not_sent", message: m }); throw new NotSent(m); };
@@ -66,48 +93,55 @@ export async function accessToken(connectorId: string, env: Environment, setting
   if (!secrets.clientId || !secrets.clientSecret) refuse("Set the client ID and client secret of this environment first.");
   const blocked = await egressProblem(settings.baseUrl);
   if (blocked) refuse(blocked);
+  const fingerprint = createHash("sha256").update(`${settings.baseUrl}\n${settings.host}\n${secrets.clientId}`).digest("hex");
+  const since = new Date();
+  for (;;) {
+    const step = await claimToken(connectorId, env, fingerprint, fresh, since);
+    if (step === "fetch") break;
+    if (step !== "wait") return step;
+    await Bun.sleep(WAIT_STEP_MS);
+  }
+  const release = () => db.update(connectorTokens).set({ refreshingUntil: null }).where(and(eq(connectorTokens.connectorId, connectorId), eq(connectorTokens.environment, env)));
   const out: { done?: Finish } = {};
   try {
-    return await db.transaction(async (tx) => {
-      await connectorTokenLock(tx, `${connectorId}:${env}`);
-      const fingerprint = createHash("sha256").update(`${settings.baseUrl}\n${settings.host}\n${secrets.clientId}`).digest("hex");
-      const [c] = await tx.select().from(connectorTokens).where(and(eq(connectorTokens.connectorId, connectorId), eq(connectorTokens.environment, env)));
-      if (!fresh && c && c.fingerprint === fingerprint && c.expiresAt.getTime() - Date.now() > 30_000) return { token: decryptSecret(c.tokenEnc, tokenAad(connectorId, env)), expiresIn: Math.round((c.expiresAt.getTime() - Date.now()) / 1000) };
-      const url = `${settings.baseUrl.replace(/\/$/, "")}${settings.tokenPath}`;
-      const headers = { Host: settings.host, "Content-Type": "application/x-www-form-urlencoded", Authorization: `Basic ${basic}` };
-      const full: FullCall = { request: { method: "POST", url, headers: { ...headers, Authorization: "Basic (hidden)" }, json: null, body: TOKEN_BODY }, response: null };
-      const requestMasked = { grant_type: "client_credentials" };
-      let res: Response;
-      logged.send(); // its time and duration count from here, not from the wait for the token lock
-      try {
-        res = await fetch(url, { method: "POST", body: TOKEN_BODY, redirect: "manual", signal: AbortSignal.timeout(TOKEN_TIMEOUT_MS), ...tlsOf(settings, secrets), headers });
-      } catch (e) {
-        const f = failure(e, TOKEN_TIMEOUT_MS);
-        const message = f.message.replace("No answer from the provider", "No token from the provider");
-        out.done = { outcome: f.sent ? "timeout" : "not_sent", message, requestMasked, full };
-        throw new NotSent(message);
-      }
-      const text = await res.text().catch(() => "");
-      const body = jsonOf(text) as { access_token?: unknown; expires_in?: number } | null;
-      const token = typeof body?.access_token === "string" && body.access_token ? body.access_token : null;
-      if (token) logged.hide(token, true);
-      // only the named fields and the token's tail are kept; the provider's own text never (it may spell the token `\/`)
-      const shown = body ? { ...pick(body, TOKEN_KEPT), ...(token ? { access_token: tokenTail(token) } : {}) } : null;
-      full.response = { status: res.status, headers: headersOf(res.headers), raw: shown ? JSON.stringify(shown) : null, json: shown };
-      const answered = (outcome: "ok" | "rejected", message: string): Finish => ({ outcome, httpStatus: res.status, message, requestMasked, responseMasked: shown, full });
-      if (res.status >= 300 && res.status < 400) { out.done = answered("rejected", redirected(res.status)); throw new NotSent(out.done.message); }
-      if (!res.ok) { out.done = answered("rejected", `The provider refused the credentials (HTTP ${res.status}).`); throw new NotSent(out.done.message); }
-      if (!token) { out.done = answered("rejected", "The provider's token answer has no access token."); throw new NotSent(out.done.message); }
-      const life = Math.min(3600, Math.max(1, Number(body?.expires_in) || 300)); // a token that claims longer is asked again within the hour
-      // the call is logged as it went, also when caching the token fails below
-      out.done = answered("ok", `The provider gave a token that lasts ${life} s.`);
-      const enc = encryptSecret(token, tokenAad(connectorId, env)), expiresAt = new Date(Date.now() + life * 1000);
-      await tx.insert(connectorTokens).values({ connectorId, environment: env, tokenEnc: enc, fingerprint, expiresAt })
-        .onConflictDoUpdate({ target: [connectorTokens.connectorId, connectorTokens.environment], set: { tokenEnc: enc, fingerprint, expiresAt } });
-      return { token, expiresIn: life };
-    });
+    const url = `${settings.baseUrl.replace(/\/$/, "")}${settings.tokenPath}`;
+    const headers = { Host: settings.host, "Content-Type": "application/x-www-form-urlencoded", Authorization: `Basic ${basic}` };
+    const full: FullCall = { request: { method: "POST", url, headers: { ...headers, Authorization: "Basic (hidden)" }, json: null, body: TOKEN_BODY }, response: null };
+    const requestMasked = { grant_type: "client_credentials" };
+    let res: Response;
+    logged.send(); // its time and duration count from here, not from the wait for another caller's token
+    try {
+      res = await fetch(url, { method: "POST", body: TOKEN_BODY, redirect: "manual", signal: AbortSignal.timeout(TOKEN_TIMEOUT_MS), ...tlsOf(settings, secrets), headers });
+    } catch (e) {
+      const f = failure(e, TOKEN_TIMEOUT_MS);
+      const message = f.message.replace("No answer from the provider", "No token from the provider");
+      out.done = { outcome: f.sent ? "timeout" : "not_sent", message, requestMasked, full };
+      throw new NotSent(message);
+    }
+    const text = await res.text().catch(() => "");
+    const body = jsonOf(text) as { access_token?: unknown; expires_in?: number } | null;
+    const token = typeof body?.access_token === "string" && body.access_token ? body.access_token : null;
+    if (token) logged.hide(token, true);
+    // only the named fields and the token's tail are kept; the provider's own text never (it may spell the token `\/`)
+    const shown = body ? { ...pick(body, TOKEN_KEPT), ...(token ? { access_token: tokenTail(token) } : {}) } : null;
+    full.response = { status: res.status, headers: headersOf(res.headers), raw: shown ? JSON.stringify(shown) : null, json: shown };
+    const answered = (outcome: "ok" | "rejected", message: string): Finish => ({ outcome, httpStatus: res.status, message, requestMasked, responseMasked: shown, full });
+    if (res.status >= 300 && res.status < 400) { out.done = answered("rejected", redirected(res.status)); throw new NotSent(out.done.message); }
+    if (!res.ok) { out.done = answered("rejected", `The provider refused the credentials (HTTP ${res.status}).`); throw new NotSent(out.done.message); }
+    if (!token) { out.done = answered("rejected", "The provider's token answer has no access token."); throw new NotSent(out.done.message); }
+    const life = Math.min(3600, Math.max(1, Number(body?.expires_in) || 300)); // a token that claims longer is asked again within the hour
+    // the call is logged as it went, also when caching the token fails below
+    out.done = answered("ok", `The provider gave a token that lasts ${life} s.`);
+    const enc = encryptSecret(token, tokenAad(connectorId, env)), expiresAt = new Date(Date.now() + life * 1000), refreshedAt = new Date();
+    await db.insert(connectorTokens).values({ connectorId, environment: env, tokenEnc: enc, fingerprint, expiresAt, refreshedAt, refreshingUntil: null })
+      .onConflictDoUpdate({ target: [connectorTokens.connectorId, connectorTokens.environment], set: { tokenEnc: enc, fingerprint, expiresAt, refreshedAt, refreshingUntil: null } });
+    return { token, expiresIn: life };
+  } catch (e) {
+    // the waiting callers ask themselves rather than wait out the claim
+    await release().catch(() => {});
+    throw e;
   } finally {
-    // after the lock's transaction: the log never holds it, and never fails the token
+    // the log never fails the token
     if (out.done) logged.finish(out.done);
   }
 }

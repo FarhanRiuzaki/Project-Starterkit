@@ -54,14 +54,21 @@ export const connectorSecrets = pgTable("connector_secrets", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [primaryKey({ name: "connector_secrets_pkey", columns: [t.connectorId, t.environment] })]);
 
-/** The provider's access token per environment (encrypted), until `expires_at`, for the settings in `fingerprint`. */
+/**
+ * The provider's access token per environment (encrypted), until `expires_at`, for the settings in `fingerprint`;
+ * none yet (null) while the first one is asked. `refreshing_until` = a caller is asking the provider for one now
+ * (single flight, transport.ts accessToken): the others wait for it, outside any transaction, until then.
+ */
 export const connectorTokens = pgTable("connector_tokens", {
   connectorId: uuid("connector_id").notNull().references(() => connectors.id, { onDelete: "cascade" }),
   environment: text("environment").notNull(),
-  tokenEnc: text("token_enc").notNull(),
+  tokenEnc: text("token_enc"),
   /** sha256 of the address, Host and client ID the token was asked with: another one asks again. */
   fingerprint: text("fingerprint").notNull().default(""),
-  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }),
+  /** When the token was stored: a forced new one (token check) takes none stored before it asked. */
+  refreshedAt: timestamp("refreshed_at", { withTimezone: true }),
+  refreshingUntil: timestamp("refreshing_until", { withTimezone: true }),
 }, (t) => [primaryKey({ name: "connector_tokens_pkey", columns: [t.connectorId, t.environment] })]);
 
 /** The last X-EXTERNAL-ID number given per connector and day (the app time zone); never given twice. */

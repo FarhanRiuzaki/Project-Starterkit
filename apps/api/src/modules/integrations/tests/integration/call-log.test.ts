@@ -123,7 +123,7 @@ describe("the transport writes one row per call", () => {
     await call("POST", `${C}/${id}/try`, { token: t, body: { operation: "post", body: { Amount: "1" } } });
     await call("POST", `${C}/${id}/token-check`, { token: t, body: { environment: "dev" } });
     const [cached] = await db.select().from(connectorTokens).where(eq(connectorTokens.connectorId, id));
-    const whole = decryptSecret(cached!.tokenEnc, tokenAad(id, "dev"));
+    const whole = decryptSecret(cached!.tokenEnc!, tokenAad(id, "dev"));
     const text = await stored() + JSON.stringify(await db.select().from(activity));
     for (const secret of [prov.clientSecret, basic(), whole]) expect(text).not.toContain(secret);
     expect(text).toContain(whole.slice(-8));

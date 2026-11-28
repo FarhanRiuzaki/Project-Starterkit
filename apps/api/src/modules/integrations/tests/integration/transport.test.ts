@@ -5,6 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "bun:test"
 import type { ConnectorDetailDto, TokenCheckDto, TryDto } from "@starterkit/shared/contracts/integrations";
 import { call, platformAdmin, resetData, signIn } from "../../../../../test/helpers/app";
 import { type FakeProvider, fakeProvider } from "../../../../../test/helpers/fake-provider";
+import { sql } from "drizzle-orm";
 import { config } from "../../../../kernel/config";
 import { db } from "../../../../kernel/db";
 import { connectors } from "../../schema";
@@ -152,6 +153,21 @@ describe("Try it against dev", () => {
     const before = prov.tokens;
     const [a, b] = await Promise.all([tryIt(id, "ok"), tryIt(id, "ok")]);
     expect([a.ok, b.ok, prov.tokens - before]).toEqual([true, true, 1]);
+  });
+
+  it("a token request holds no database connection while it waits for the provider: one asks, the others wait outside a transaction", async () => {
+    const slow = fakeProvider({ tokenDelayMs: 1500 });
+    try {
+      const id = await connector({ devUrl: slow.url });
+      await call("PUT", `${C}/${id}/secrets`, { token: t, body: { environment: "dev", clientId: slow.clientId, clientSecret: slow.clientSecret, publicKey: slow.publicKey, caBundle: slow.cert } });
+      const runs = Promise.all(Array.from({ length: 4 }, () => tryIt(id, "ok")));
+      await Bun.sleep(700); // the provider is still thinking
+      const [held] = await db.execute<{ n: number }>(sql`select count(*)::int as n from pg_stat_activity
+        where datname = current_database() and pid <> pg_backend_pid() and (state like 'idle in transaction%' or wait_event_type = 'Lock')`);
+      expect(held!.n).toBe(0);
+      expect((await runs).map((r) => r.ok)).toEqual([true, true, true, true]);
+      expect(slow.tokens).toBe(1);
+    } finally { slow.stop(); }
   });
 
   it("refused credentials: a fixed sentence, the secret never echoed", async () => {
