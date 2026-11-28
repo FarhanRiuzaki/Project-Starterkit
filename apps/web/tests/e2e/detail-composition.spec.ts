@@ -11,11 +11,11 @@ const section = (page: Page, title: string) => page.getByRole("heading", { name:
 test("User detail: empty sections are one line with their action, and come back as a table with a row", async ({ page, browser, baseURL }) => {
   await page.goto("/users");
   const headers = { "x-csrf-token": await csrfOf(page) };
-  const tag = `${test.info().project.name}-${Date.now()}`;
+  const tag = `${test.info().project.name.slice(0, 1)}${Date.now().toString(36)}`;
   const created = await page.request.post("/api/users", { headers, data: { name: `Detail ${tag}`, username: `detail-${tag}`, email: `detail-${tag}@example.test`, roles: ["Viewer"], password: SEED.password } });
   expect(created.ok()).toBe(true);
   const user = await created.json() as { id: string; name: string };
-  const space = await page.request.post("/api/spaces", { headers, data: { code: `detail-${tag}`.slice(0, 32), name: `Detail space ${tag}` } });
+  const space = await page.request.post("/api/spaces", { headers, data: { code: `detail-${tag}`, name: `Detail space ${tag}` } });
   expect(space.status()).toBe(201);
   const spaceName = (await space.json() as { name: string }).name;
 
@@ -75,7 +75,11 @@ test("User detail: empty sections are one line with their action, and come back 
     await expect(sessions.locator("table")).toHaveCount(0);
     await expect(sessions).toContainText("No active sessions.");
     await expect(page.getByRole("heading", { name: "Active sessions", level: 2 })).toBeFocused();
-  } finally { await other?.close(); }
+  } finally {
+    await other?.close();
+    // Leave the shared users list as it was for the specs that measure it.
+    expect((await page.request.delete(`/api/users/${user.id}`, { headers })).ok()).toBe(true);
+  }
 });
 
 test.describe("approval request", () => {
