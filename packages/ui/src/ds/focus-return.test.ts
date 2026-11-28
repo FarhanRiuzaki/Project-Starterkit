@@ -30,6 +30,12 @@ describe("focusBack (dialog close without a Radix trigger)", () => {
     focusBack(d.body as unknown as HTMLElement, d);
     expect(h1.focus).toHaveBeenCalledOnce();
   });
+  it("skips an origin that is on the page but not drawn (a sidebar hidden at this width) for the page h1", () => {
+    const origin = Object.assign(el("A"), { checkVisibility: () => false }); const h1 = el("H1");
+    focusBack(origin as unknown as HTMLElement, doc(h1));
+    expect(origin.focus).not.toHaveBeenCalled();
+    expect(h1.focus).toHaveBeenCalledOnce();
+  });
   it("keeps an h1's own tabindex", () => {
     const h1 = el("H1"); h1.setAttribute("tabindex", "0");
     focusBack(null, doc(h1));
