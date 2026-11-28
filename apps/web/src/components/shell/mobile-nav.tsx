@@ -5,6 +5,7 @@ import { Drawer, DrawerClose, DrawerContent, DrawerTrigger } from "@starterkit/u
 import { Icon } from "@starterkit/ui/ui/icon";
 import { CloseIcon, MenuIcon } from "@starterkit/ui/ui/icons";
 import Link from "next/link";
+import { markNavigation } from "./arrival-focus";
 import { usePathname, useSearchParams } from "next/navigation";
 import type { ReactNode } from "react";
 import { useAuth } from "@/lib/client/auth-context";
@@ -53,7 +54,7 @@ export function MobileNav({ wordmark, space }: { wordmark: ReactNode; space?: Re
                 return (
                   <div key={n.href} className="grid gap-0.5">
                   <DrawerClose asChild>
-                    <Link href={navHref(n.href)} aria-current={active && !child ? "page" : undefined}
+                    <Link href={navHref(n.href)} onNavigate={() => markNavigation(navHref(n.href))} aria-current={active && !child ? "page" : undefined}
                       className={cn("relative flex h-11 items-center gap-3 rounded-md border px-2.5 text-body text-fg-2",
                         active && !child ? "border-line bg-raised text-fg" : active ? "border-transparent text-fg" : "border-transparent hover:bg-tray hover:text-fg")}>
                       <NavGlyph icon={n.icon} className="size-4 shrink-0" />
@@ -64,7 +65,7 @@ export function MobileNav({ wordmark, space }: { wordmark: ReactNode; space?: Re
                     <div className="nav-tree ml-4.5 grid gap-0.5 pl-3">
                       {n.children!.map((c) => (
                         <DrawerClose key={c.href} asChild>
-                          <Link href={c.href} aria-current={c === child ? "page" : undefined}
+                          <Link href={c.href} onNavigate={() => markNavigation(c.href)} aria-current={c === child ? "page" : undefined}
                             className={cn("relative flex h-11 items-center gap-3 rounded-md border px-2.5 text-body text-fg-2",
                               c === child ? "border-line bg-raised text-fg" : "border-transparent hover:bg-tray hover:text-fg")}>
                             <span aria-hidden="true" className="nav-tree-branch" /><NavGlyph icon={c.icon} className="size-4 shrink-0" /><span className="min-w-0 flex-1 truncate">{c.label}</span>

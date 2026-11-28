@@ -279,6 +279,10 @@ test.describe("phone", () => {
 
   test("focus moves into the drawer, the page behind is inert; Escape closes it and focus returns", async ({ page }) => {
     await open(page, "/users");
+    // Inert on purpose before the drawer opens (the list's Bulk actions bar while nothing is selected); the drawer must
+    // leave exactly these behind.
+    const inertBefore = await page.evaluateHandle(() => [...document.querySelectorAll("[inert]")]);
+    expect(await page.locator('fieldset[aria-label="Bulk actions"]').evaluate((el) => el.hasAttribute("inert")), "inactive bulk bar is inert").toBe(true);
     await menuButton(page).click();
     await expect(drawer(page)).toBeVisible();
     await expect.poll(() => page.evaluate(() => !!document.activeElement?.closest('[role="dialog"]'))).toBe(true);
@@ -286,7 +290,11 @@ test.describe("phone", () => {
     await page.keyboard.press("Escape");
     await expect(drawer(page)).toBeHidden();
     await expect(menuButton(page)).toBeFocused();
-    expect(await page.locator("[inert]").count()).toBe(0);
+    expect(await page.locator("#content").evaluate((el) => !!el.closest("[inert]")), "page usable again").toBe(false);
+    expect(await page.evaluate((before) => {
+      const now = [...document.querySelectorAll("[inert]")];
+      return now.length === before.length && now.every((e) => before.includes(e));
+    }, inertBefore), "the inert nodes are the ones there before the drawer opened").toBe(true);
   });
 
   test("a route change closes the drawer (Back) and focus returns to the menu button", async ({ page }) => {

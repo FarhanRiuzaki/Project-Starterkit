@@ -6,7 +6,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { ActionMenu, type Column, ColumnsMenu, DataTable, FilterLayout, FilterSurface, FilterChecks, FilterSearch, Notice, Panel, RelativeTime, StatusChip, Toolbar, Truncate } from "@starterkit/ui/ds";
+import { ActionMenu, type Column, ColumnsMenu, DataTable, FilterLayout, FilterSurface, FilterChecks, Notice, Panel, RelativeTime, StatusChip, Toolbar, Truncate } from "@starterkit/ui/ds";
 import { Button } from "@starterkit/ui/ui/button";
 import { Icon } from "@starterkit/ui/ui/icon";
 import { AddIcon, FolderIcon } from "@starterkit/ui/ui/icons";
@@ -73,9 +73,8 @@ export function ProjectsPage() {
       <FilterSurface>
       {t.staleError && <Notice tone="warn" live>Couldn&apos;t refresh the projects; showing the ones loaded before. {errorText(t.staleError)}</Notice>}
       {t.viewNotRemembered && <Notice>This filter selection works at this URL, but is too long to remember in navigation. Save a named view to reopen it.</Notice>}
-      <FilterLayout<ProjectFilters> busy={t.paging.busy} values={{ q: f.q, status: f.status }} defaults={FILTER_DEFAULTS} fields={FILTER_FIELDS}
+      <FilterLayout<ProjectFilters> search={{ key: "q", label: "Search projects", placeholder: "Project name" }} busy={t.paging.busy} values={{ q: f.q, status: f.status }} defaults={FILTER_DEFAULTS} fields={FILTER_FIELDS}
         onApply={(values, options) => set(values, options)} filters={(draft, patch) => <>
-          <FilterSearch label="Search projects" value={draft.q} onChange={q => patch({ q })} placeholder="Project name" />
           <FilterChecks label="Status" value={draft.status} options={withCounts(STATUSES, t.facets?.status)} onChange={status => patch({ status })} />
         </>}>
       {({ summary }) => <Panel toolbar={<Toolbar end={<><SavedViewsMenu /><ColumnsMenu columns={COLUMNS} hidden={t.hidden} onChange={t.setHidden} /></>}>{null}</Toolbar>}

@@ -161,9 +161,8 @@ type Props<T> = {
  * DataTable (spec §5.7). Put it in a `Panel flush`: the table is the card. Header 40 px on the tray tint (label
  * fg-3, optional icon, sort caret); rows --row-h 44 (compact 36), or --row-h-identity 52 (compact 44) with
  * `rowHeight="identity"`;
- * 1 px dividers, no zebra, no vertical rules; hover tray @ 60 %; `isSelected` tint; row actions (secondary) show on row
- * hover, on keyboard focus anywhere in the row, and while one of their menus is open; on a touch screen (no hover)
- * always; they stay in the tab order.
+ * 1 px dividers, no zebra, no vertical rules; hover tray @ 60 %; `isSelected` tint; row actions (secondary) remain
+ * visible at rest for fine and coarse pointers and stay in the tab order.
  * Footer 48 px (server paging): `Pagination` ("Showing 1–15 of 312" left, first / previous / numbers / next / last right). The body fades in
  * once after loading (never staggered). The table scrolls sideways inside its card when it is wider than the screen
  * (ui/table.tsx).
@@ -340,7 +339,7 @@ export function DataTable<T>({ columns: supplied, rows, rowKey, label, loading, 
                   ))}
                   {rowActions && (
                     <TableCell role="cell" data-mobile="actions" className={cn("w-px text-right", rowHeight === "identity" && "h-(--row-h-identity)", STICK.end, STICK_BODY, CARD_CELL, CARD_PLACE.actions)}>
-                      <TableActionsPending.Provider value={pending}><fieldset disabled={pending} inert={pending} className="contents"><div className="flex justify-end gap-1 opacity-0 transition-opacity duration-(--dur-fast) group-hover/row:opacity-100 group-focus-within/row:opacity-100 has-data-[state=open]:opacity-100 pointer-coarse:opacity-100 max-md:opacity-100">{rowActions(r)}</div></fieldset></TableActionsPending.Provider>
+                      <TableActionsPending.Provider value={pending}><fieldset disabled={pending} inert={pending} className="contents"><div className="flex justify-end gap-1">{rowActions(r)}</div></fieldset></TableActionsPending.Provider>
                     </TableCell>
                   )}
                 </TableRow>

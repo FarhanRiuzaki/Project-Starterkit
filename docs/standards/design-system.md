@@ -662,6 +662,8 @@ wider than its tile")
 
 ### 5.6 Toolbar & filters
 Active direction: **FIL-DES-004 / DEC-019** rail/refresh, **FIL-DES-003 / DEC-018** anchor, DEC-017 live multi.
+List toolbar: pass the record search key, visible label, placeholder and optional length limit as `FilterLayout.search`. The list toolbar renders it against the same debounced URL filter state (beside Filters on phones, in the Panel header from md); the deferred Filters panel holds the remaining fields. Filters shows and announces its applied count from one; at zero it has no badge and is named Filters. Phone list refresh is supplied through `ToolbarProvider`; the header keeps one row on those routes. Row action triggers remain visible at rest. `BulkToolbarState.actions` measures the actual button labels against available header width and moves actions into More bulk actions when they do not fit; the existing header alone sets the height.
+
 Module lists share FilterLayout. From `md`, collapsed rail is48 px wide and **hugs its content**, with py12/gap12:
 sidebar toggle16, filter16, optional CountBadge18, vertical Filters box44 (Inter14/500/line20). Center items with at
 least4 px side clearance. Reference156 px with badge /126 without is derived from content/padding/border, not a fixed

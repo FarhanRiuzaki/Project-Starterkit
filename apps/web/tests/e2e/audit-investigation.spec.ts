@@ -58,7 +58,7 @@ test("invalid exact filters remain 400 through another filter; explicit clear re
   await expect(page.getByText("Couldn't load activity entries", { exact: true })).toBeVisible();
   await expect(page.getByText("Actor ID: Empty value", { exact: true })).toBeVisible();
   await expect(page.getByText("Target: user · Empty ID", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: /Expand filters/ }).click();
+  await page.getByRole("button", { name: /Filters,/ }).click();
   await page.getByRole("textbox", { name: "Search action options", exact: true }).fill("Project created");
   await page.getByRole("checkbox", { name: "Project created", exact: true }).check();
   await page.getByRole("button", { name: "Collapse filters", exact: true }).click();
@@ -136,7 +136,7 @@ for (const code of [403, 404, 500]) test(`controlled cached entry refetch ${code
   response = code;
   // A public refresh control requests this module; invoke its existing handler while the modal is open to probe same-ID cache policy.
   const before = hits;
-  await page.locator('button[aria-label="Refresh now"]').evaluate((button: HTMLButtonElement) => button.click());
+  await page.locator('button[aria-label="Refresh now"]:visible').evaluate((button: HTMLButtonElement) => button.click());
   await expect.poll(() => hits).toBeGreaterThan(before);
   if (code === 500) {
     await expect(dialog).toContainText("Couldn't refresh this activity entry; showing the last loaded details.");

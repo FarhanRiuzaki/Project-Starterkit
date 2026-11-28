@@ -65,7 +65,7 @@ through `next/font`.
    after PageHeader; expanded320 remains nonmodal and adds no result resize. No full-height collapsed track.
    Phone uses a separate launcher row and modal bottom sheet. Category groups are multi-checkbox, auto-apply and
    stay open; search300ms/history replace, Clear all immediate. No Apply/category radio/facet counts. Badge and chips
-   describe applied selections. Saved views, columns and supported export remain in the result toolbar.
+   describe applied selections. Record search stays visible in the result toolbar through its `FilterLayout.search` descriptor; the toolbar also holds refresh on phones. Saved views, columns and supported export remain in the result toolbar.
    Outside focus/action on desktop collapses without stealing target focus; explicit Close/Escape returns to rail.
    See design-system §5.6 and design.md FIL-DES-003/004 for anchor, hug rail, stable first paint and responsive focus;
    FIL-DES-002 retains the live multi/filter recovery contract.
@@ -177,7 +177,7 @@ that needs something else is decided before it is drawn.
   `RelativeTime` (absolute in tooltip; on touch a second line). Long values wrap in their column, never cut (`TableCell`, also over a `Truncate` inside it); `Truncate` with title only outside tables. A `Notice` spins only for a running process (`tone="progress"`); a failure is `warn` (warning icon), a fact `info`. On a phone the rows
   are stacked cards: give every column a `mobile` role (`title` exactly once, `meta`, `hidden`, `lead` for the row
   checkbox); sorting becomes the "Sort by" select and the pagination compact (design-system §0 "Data surfaces"). Put
-  module filters, including search, in `FilterLayout` with the applied count (the phone's "Filters" sheet).
+  module filters in `FilterLayout` with the applied count (the phone's "Filters" sheet); its `search` descriptor renders a visible "Search <records>" control in the list toolbar.
   A row button that a card drops (`max-md:hidden`, `className` + `wrapClassName` on a `BlockedButton`) gets a
   phone/touch item in the row's `ActionMenu` with its reason as the hint.
 - Saved views (Polaris IndexFilters, SAP Fiori variant management): every list page's toolbar ends with
@@ -206,9 +206,7 @@ that needs something else is decided before it is drawn.
   page only"; a bulk action then sends the list's filters (`filter`) instead of ids, and its dialog names the count.
 - Focus after a row goes away (deleted, revoked, moved out by a filter after a change): focus that was in that row moves
   to the row that took its place, else the one before, else the table region; focus the user moved elsewhere stays.
-- Row actions (`DataTable` `rowActions`) are secondary shortcuts: they show on row hover, on keyboard focus anywhere in
-  the row, while one of their menus is open and always on a touch screen (`pointer-coarse:`), and always stay in the DOM and the tab order (opacity only, never
-  `hidden`). Their names say the target ("Revoke the session started …"), so a screen reader hears them in place.
+- Row actions (`DataTable` `rowActions`) are secondary shortcuts: they remain visible at rest for fine and coarse pointers, without changing row height, and stay in the DOM and tab order. Their names say the target ("Revoke the session started …"), so a screen reader hears them in place.
 - Metric formats (same metric → same format): counts `formatNumber` exact in tables and facts, compact
   (`formatCompact` / `compactParts`) in tiles and charts; bytes "16.4 GB / 20 GB" in table cells, "19 GB of 20 GB ·
   95%" in detail tiles and prose, "95% of 20 GB" on cards (percent first where space is short); latency

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { markNavigation } from "./arrival-focus";
 import { cn } from "@starterkit/ui/lib/cn";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@starterkit/ui/ui/dropdown-menu";
 import { Icon } from "@starterkit/ui/ui/icon";
@@ -46,7 +47,7 @@ export function SidebarRailMenu({ item, active, child, collapsed }: { item: NavI
         <DropdownMenuLabel>{item.label}</DropdownMenuLabel>
         {item.children?.map(view => (
           <DropdownMenuItem key={view.href} asChild>
-            <Link href={view.href} aria-current={view === child ? "page" : undefined} className={cn(view === child && "bg-tray text-fg")}>
+            <Link href={view.href} onNavigate={() => markNavigation(view.href)} aria-current={view === child ? "page" : undefined} className={cn(view === child && "bg-tray text-fg")}>
               <NavGlyph icon={view.icon} className="size-4" />{view.label}
             </Link>
           </DropdownMenuItem>

@@ -12,7 +12,7 @@ import { HEALTH } from "@starterkit/ui/lib/status";
 import { Button } from "@starterkit/ui/ui/button";
 import { Icon } from "@starterkit/ui/ui/icon";
 import { Skeleton } from "@starterkit/ui/ui/skeleton";
-import { ActiveUserIcon, AddIcon, ErrorIcon, KeyIcon, UsersIcon, CloseIcon } from "@starterkit/ui/ui/icons";
+import { ActiveUserIcon, AddIcon, ErrorIcon, KeyIcon, UsersIcon } from "@starterkit/ui/ui/icons";
 import { toast } from "@starterkit/ui/ui/toast";
 import { SavedViewsMenu } from "@/components/saved-views-menu";
 import { PageHeader } from "@/components/shell/page-header";
@@ -111,7 +111,7 @@ export function UsersPage() {
       <FilterSurface>
       {t.staleError && <Notice tone="warn" live>Couldn&apos;t refresh the users; showing the ones loaded before. {errorText(t.staleError)}</Notice>}
       {t.viewNotRemembered && <Notice>This filter selection works at this URL, but is too long to remember in navigation. Save a named view to reopen it.</Notice>}
-      <FilterLayout busy={t.paging.busy} values={{ q: f.q, role: f.role, status: f.status }} defaults={FILTER_DEFAULTS} fields={FILTER_FIELDS}
+      <FilterLayout search={{ key: "q", label: "Search users", placeholder: "Name, username or email" }} busy={t.paging.busy} values={{ q: f.q, role: f.role, status: f.status }} defaults={FILTER_DEFAULTS} fields={FILTER_FIELDS}
         onApply={(values, options) => set(values, options)} description="Narrow this list to the people you need."
         filters={(draft, patch) => <UsersFilters draft={draft} patch={patch} facets={t.facets} />}>
       {({ summary }) => <Panel flush icon={UsersIcon} title={VIEW_TITLE[(selectionValues(f.status).length === 1 ? selectionValues(f.status)[0] : "") as keyof typeof VIEW_TITLE]} count={t.count} description="Select rows for bulk actions" legend={LEGEND}
@@ -119,7 +119,7 @@ export function UsersPage() {
             {canAct && rows.length > 0 && <label className="flex items-center gap-2 text-body-sm text-fg-2 md:hidden"><input type="checkbox" disabled={selection.pending} checked={allOn} onChange={selection.togglePage} className="size-4 cursor-pointer accent-primary" />Select page</label>}
           </Toolbar>}
           bulk={canAct ? { active: selection.scope.count > 0, pending: selection.pending, controls: <>
-            <div className="flex min-w-0 flex-1 basis-full items-center gap-1 max-md:min-h-11 md:basis-48">
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
             <label className="flex min-w-0 flex-1 items-center gap-2 text-body-sm text-fg-2">
               <input type="checkbox" className="size-4 shrink-0 cursor-pointer accent-primary" checked={allOn} onChange={selection.togglePage} />
               <span className="truncate" title={everyMatch ? `All ${formatNumber(total)} selected · matching current filters` : `${selection.scope.count} selected · on this page`}>
@@ -132,20 +132,14 @@ export function UsersPage() {
                 ? <Button size="sm" variant="link" className="min-w-0 max-w-40" onClick={selection.selectAll}><span className="truncate">Select all {formatNumber(total)} users</span></Button>
                 : <span className="min-w-0 max-w-40 truncate text-caption text-fg-3" title={`Up to ${formatNumber(BULK_ALL_MAX)} users at a time. Narrow the search or filters to select them all.`}>Up to {formatNumber(BULK_ALL_MAX)} users at a time. Narrow the search or filters to select them all.</span>)}
             </div>
-            <div className="flex shrink-0 items-center gap-1 max-md:min-h-11">
-              {can("user.edit") && <>
-                <Button size="sm" variant="secondary" onClick={() => setPending({ kind: "bulk", action: "activate", ...scope })}><Icon icon={ActiveUserIcon} />Activate</Button>
-                <Button size="sm" variant="caution" onClick={() => setPending({ kind: "bulk", action: "deactivate", ...scope })}><Icon icon={ErrorIcon} />Deactivate</Button>
-                <Button size="sm" variant="secondary" className="max-xl:hidden" onClick={() => { setRole(roles.more ? "" : roles.names[0] ?? ""); setPending({ kind: "bulk", action: "assignRole", ...scope }); }}><Icon icon={KeyIcon} />Assign role</Button>
-              </>}
-              {can("user.delete") && <Button size="sm" variant="destructive" className="max-xl:hidden" onClick={() => setPending({ kind: "bulk", action: "delete", ...scope })}>Delete</Button>}
-              {selection.scope.count > 0 && <div className="xl:hidden"><ActionMenu label="More bulk actions" unavailableReason={selection.pending ? "Wait for the current results." : undefined} actions={[
-                ...(can("user.edit") ? [{ id: "role", label: "Assign role", onSelect: () => { setRole(roles.more ? "" : roles.names[0] ?? ""); setPending({ kind: "bulk", action: "assignRole", ...scope }); } }] : []),
-                ...(can("user.delete") ? [{ id: "delete", label: "Delete", destructive: true, onSelect: () => setPending({ kind: "bulk", action: "delete", ...scope }) }] : []),
-              ]} /></div>}
-              <Button size="icon-sm" variant="ghost" aria-label="Clear selection" title="Clear selection" onClick={selection.clear}><Icon icon={CloseIcon} /></Button>
-            </div>
-          </> } : undefined}>
+          </>, onClear: selection.clear, actions: [
+            ...(can("user.edit") ? [
+              { id: "activate", label: "Activate", icon: <Icon icon={ActiveUserIcon} />, onSelect: () => setPending({ kind: "bulk", action: "activate", ...scope }) },
+              { id: "deactivate", label: "Deactivate", icon: <Icon icon={ErrorIcon} />, variant: "caution" as const, onSelect: () => setPending({ kind: "bulk", action: "deactivate", ...scope }) },
+              { id: "role", label: "Assign role", icon: <Icon icon={KeyIcon} />, onSelect: () => { setRole(roles.more ? "" : roles.names[0] ?? ""); setPending({ kind: "bulk", action: "assignRole", ...scope }); } },
+            ] : []),
+            ...(can("user.delete") ? [{ id: "delete", label: "Delete", variant: "destructive" as const, onSelect: () => setPending({ kind: "bulk", action: "delete", ...scope }) }] : []),
+          ] } : undefined}>
         {summary}
         <DataTable label="Users" rowHeight="identity" columns={columns} hidden={t.hidden} rows={rows} rowKey={(u) => u.id} loading={t.loading}
           selection={canAct ? selection : undefined} rowLabel={(u) => u.name} sort={t.sort} onSortChange={t.onSortChange} paging={t.paging}
