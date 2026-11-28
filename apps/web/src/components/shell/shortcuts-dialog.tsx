@@ -35,7 +35,7 @@ export function ShortcutsDialog({ open, onOpenChange, noSpace }: { open: boolean
           <section className="grid gap-1">
             <h3 className="text-label text-fg-3">General</h3>
             <dl>
-              <Row label="Search pages" keys={["⌘", "K"]} said="Command or Control plus K" />
+              <Row label="Go to a page or task" keys={["⌘", "K"]} said="Command or Control plus K" />
               <Row label="Show keyboard shortcuts" keys={["?"]} said="Question mark" />
               <Row label="Close a dialog or menu" keys={["Esc"]} said="Escape" />
             </dl>

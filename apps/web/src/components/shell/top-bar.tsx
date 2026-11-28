@@ -16,7 +16,7 @@ import { MobileNav } from "./mobile-nav";
 import { CrumbList } from "./crumb-list";
 import { useNavHref } from "./sidebar";
 
-const SEARCH = "Search pages";
+const SEARCH = "Go to a page or task";
 
 /** Keep both placements in the existing shell client boundary, without importing a list implementation. */
 export function ListToolbarProvider({ children }: { children: ReactNode }) {
@@ -45,9 +45,9 @@ export function TopBar({ mark, wordmark, space }: { mark: ReactNode; wordmark: R
         <CrumbList items={[...list, ...(sub ? trail : [])]} sub={sub} navHref={view ? (href) => (href === list[0]!.href ? view : navHref(href)) : navHref} />
       </nav>}
       <div className={cn("md:flex md:h-10 md:w-100 xl:w-128 md:shrink-0 md:items-center md:justify-end", headerTime ? "max-md:order-last max-md:w-full max-md:pb-2" : "max-md:hidden")}><TimeControls /></div>
-      <button type="button" onClick={openPalette} aria-label={SEARCH}
-        className="inline-grid size-8 shrink-0 cursor-pointer place-items-center rounded-md border border-line bg-card text-fg-2 transition-colors duration-(--dur-fast) hover:border-fg-4 xl:flex xl:w-44 xl:justify-start xl:gap-2 xl:px-2.5">
-        <Icon icon={SearchIcon} className="size-4 shrink-0" /><span className="hidden text-body-sm xl:inline">Search pages…</span>
+      <button type="button" onClick={openPalette} aria-label={SEARCH} aria-keyshortcuts="Meta+K Control+K"
+        className="inline-grid size-8 shrink-0 cursor-pointer place-items-center rounded-md border border-line bg-card text-fg-2 transition-colors duration-(--dur-fast) hover:border-fg-4 xl:flex xl:w-auto xl:justify-start xl:gap-2 xl:px-2.5">
+        <Icon icon={SearchIcon} className="size-4 shrink-0" /><span className="hidden whitespace-nowrap text-body-sm xl:inline">{SEARCH}</span>
       </button>
     </div>
   );

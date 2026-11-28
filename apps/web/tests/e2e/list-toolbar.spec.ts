@@ -24,7 +24,7 @@ test("record search is visible, named, URL owned and retained through empty and 
     const input = page.getByRole("textbox", { name: label, exact: true });
     await expect(input).toBeVisible(); await expect(input).toHaveAccessibleName(label!);
     await expect(page.locator('[data-slot="record-search"]:visible label')).toHaveText(label!);
-    await expect(page.getByRole("button", { name: "Search pages", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Go to a page or task", exact: true })).toBeVisible();
     const request = page.waitForRequest(r => r.method() === "GET" && new URL(r.url()).pathname.startsWith("/api/") && new URL(r.url()).searchParams.get(parameter!) === term);
     await input.fill(term!); await request;
     await expect.poll(() => new URL(page.url()).searchParams.get(parameter!)).toBe(term);
