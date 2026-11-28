@@ -29,7 +29,8 @@ const name = z.string().trim().min(1).max(PROJECT_NAME_MAX);
 /** An empty description (after trimming) is stored as none. */
 const description = z.string().trim().max(PROJECT_DESCRIPTION_MAX);
 
-export const CreateProjectBody = z.object({ name, description: description.default(""), status: z.enum(PROJECT_STATUSES).default("active") });
+/** A new project is always active: archiving is a change of its own, which may wait for approval (DEC-052). */
+export const CreateProjectBody = z.strictObject({ name, description: description.default("") });
 export type CreateProjectBody = z.infer<typeof CreateProjectBody>;
 
 /**

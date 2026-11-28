@@ -99,6 +99,18 @@ export async function pendingRequests(tx: InTx, module: string, subjectIds: read
   return new Map(rows.map((r) => [r.subjectId, r.id]));
 }
 
+/**
+ * The subject `subjectId` of `module` went (deleted): its waiting request, if any, is cancelled with `reason` and an
+ * activity entry, in the caller's transaction; the trigger's onDropped doesn't run (nothing is left to undo).
+ */
+export async function cancelPending(tx: InTx, ctx: Ctx, module: string, subjectId: string, reason: string): Promise<void> {
+  const [rq] = await tx.select().from(approvalRequests)
+    .where(and(eq(approvalRequests.module, module), eq(approvalRequests.subjectId, subjectId), eq(approvalRequests.status, "pending"))).for("update");
+  if (!rq) return;
+  await close(tx, ctx, rq, "cancelled", reason);
+  await recordActivity(tx, ctx, { action: "approval.cancel", target: target(rq), after: { level: rq.currentLevel + 1, reason } });
+}
+
 const viewPermOf = (rq: RequestRow): PermissionName | null => triggerOf(rq.module, rq.kind)?.viewPerm ?? null;
 
 /** Where each group of level `level` stands, from the decisions so far and who is eligible now. */

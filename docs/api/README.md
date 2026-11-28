@@ -341,10 +341,10 @@ endpoint adds to the guard's 401/403 and the 400 for an invalid body or query.
 | POST | `/api/permissions` | `permission.create` | [CreatePermissionsBody](schemas/CreatePermissionsBody.json) | [CreatePermissionsResult](schemas/CreatePermissionsResult.json) (names already there are skipped) | `bad_request` (catalog full) |
 | GET | `/api/projects` | `project.view` | [ProjectListQuery](schemas/ProjectListQuery.json) | [ProjectPage](schemas/ProjectPage.json) | none |
 | GET | `/api/projects/facets` | permission `project.view` | the list's filters (paging and `sort` ignored) | [FacetsDto](schemas/FacetsDto.json): per filter (`status`), per value, the rows the list would show with that value, counted with the other filters applied but its own | `bad_request` |
-| POST | `/api/projects` | `project.create` | [CreateProjectBody](schemas/CreateProjectBody.json) | 201 [ProjectDto](schemas/ProjectDto.json) | `duplicate` (a project of that name, any case) |
+| POST | `/api/projects` | `project.create` | [CreateProjectBody](schemas/CreateProjectBody.json) (always active: no status) | 201 [ProjectDto](schemas/ProjectDto.json) | `duplicate` (a project of that name, any case) |
 | GET | `/api/projects/{id}` | `project.view` | none | [ProjectDto](schemas/ProjectDto.json) | `not_found` |
 | PATCH | `/api/projects/{id}` | `project.edit` | [UpdateProjectBody](schemas/UpdateProjectBody.json) (nothing to change = no entry; archiving waits for approval when `projects.archive` is bound: the status stays, `pendingApproval` names the request) | [ProjectDto](schemas/ProjectDto.json) | `not_found`, `duplicate`, `invalid_state` (a request already waits, or the bound workflow can't route it) |
-| DELETE | `/api/projects/{id}` | `project.delete` | none | [OkDto](schemas/OkDto.json) | `not_found` |
+| DELETE | `/api/projects/{id}` | `project.delete` | none (a request waiting to archive it is cancelled, `approval.cancel`) | [OkDto](schemas/OkDto.json) | `not_found` |
 | GET | `/api/approvals` | Signed in (the requests of triggers whose permission the caller holds, and their own) | [ApprovalListQuery](schemas/ApprovalListQuery.json) | [ApprovalPage](schemas/ApprovalPage.json) (`blocked`: why the caller can't decide it now; `mine=1` reads the 500 oldest waiting, `totalCapped` past them) | none |
 | GET | `/api/approvals/facets` | Signed in, as the list | the list's filters (paging and `sort` ignored) | [FacetsDto](schemas/FacetsDto.json): per filter (`status`, `trigger`), per value, counted with the other filters applied but its own | `bad_request` |
 | GET | `/api/approval-requests/{id}` | Signed in: its asker or a holder of its trigger's permission | none | [RequestViewDto](schemas/RequestViewDto.json) | `not_found` (also one the caller can't see) |
@@ -420,7 +420,7 @@ endpoint adds to the guard's 401/403 and the 400 for an invalid body or query.
 ## Seed data
 
 `bun run db:seed` (`apps/api/src/db/seed/system.ts`) writes the permission catalog, the roles Superadmin (every
-permission, locked), Maker and Approver (`user.view`, `audit.view`), the Superadmin named by `SEED_SUPERADMIN_*`, and
+permission, locked), Maker (`user.view`, `audit.view`) and Approver (`user.view`, `audit.view`, `project.view`), the Superadmin named by `SEED_SUPERADMIN_*`, and
 the default `maker` and `approver` users when `SEED_MAKER_PASSWORD` / `SEED_APPROVER_PASSWORD` are set. `bun run
 db:seed:demo` (`apps/api/src/db/seed/demo.ts`, refused in production) adds the roles Admin (all but `role.*` and
 `permission.*`) and Viewer (`user.view`, `audit.view`), the demo users, activity and sign-in log entries; the sign-in

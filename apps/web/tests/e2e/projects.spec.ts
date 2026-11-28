@@ -72,13 +72,12 @@ test("projects: duplicate identifies Name and keeps the other draft fields", asy
   const name = page.getByRole("textbox", { name: "Name", exact: true });
   await name.fill("Apollo");
   await page.getByRole("textbox", { name: "Description" }).fill("Keep this description");
-  await page.getByRole("radio", { name: "Archived", exact: true }).check();
+  await expect(page.getByRole("radio", { name: "Archived", exact: true })).toHaveCount(0); // a new project is always active
   await page.getByRole("button", { name: "Create project", exact: true }).click();
   await expect(name).toHaveAttribute("aria-invalid", "true");
   await expect(name).toBeFocused();
   await expect(page.getByRole("alert").filter({ hasText: "There is a problem" })).toContainText("Name");
   await expect(page.getByRole("textbox", { name: "Description" })).toHaveValue("Keep this description");
-  await expect(page.getByRole("radio", { name: "Archived", exact: true })).toBeChecked();
   await name.fill(`Recovered ${Date.now()}`);
   await expect(name).not.toHaveAttribute("aria-invalid", "true");
 });

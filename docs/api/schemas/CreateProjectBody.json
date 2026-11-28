@@ -12,17 +12,10 @@
       "default": "",
       "type": "string",
       "maxLength": 500
-    },
-    "status": {
-      "default": "active",
-      "type": "string",
-      "enum": [
-        "active",
-        "archived"
-      ]
     }
   },
   "required": [
     "name"
-  ]
+  ],
+  "additionalProperties": false
 }

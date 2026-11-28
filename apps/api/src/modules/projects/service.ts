@@ -7,7 +7,7 @@ import type { CreateProjectBody, ProjectDto, ProjectListQuery, ProjectStatus, Up
 import { db, type InTx, type Tx } from "../../kernel/db";
 import { ApiError, isUniqueViolation, notFound } from "../../kernel/errors";
 import { countN, facetOf, likeEscape, one, pageQuery, sortSql } from "../../kernel/pagination";
-import { pendingRequests, requestApproval, type TriggerDef } from "../approvals";
+import { cancelPending, pendingRequests, requestApproval, type TriggerDef } from "../approvals";
 import { recordActivity } from "../audit";
 import type { Ctx } from "../auth";
 import { projectChanges } from "./rules";
@@ -55,7 +55,7 @@ export async function createProject(ctx: Ctx, b: CreateProjectBody): Promise<Pro
   return db.transaction(async (tx) => {
     let row: Row;
     try {
-      [row] = await tx.insert(projects).values({ id: Bun.randomUUIDv7(), name: b.name, description: b.description || null, status: b.status }).returning() as [Row];
+      [row] = await tx.insert(projects).values({ id: Bun.randomUUIDv7(), name: b.name, description: b.description || null, status: "active" }).returning() as [Row];
     } catch (e) {
       throw isUniqueViolation(e) ? DUPLICATE() : e; // the only unique key a new id can hit is lower(name)
     }
@@ -126,10 +126,11 @@ export const projectTriggers = (): TriggerDef[] => [{
   },
 }];
 
-/** Deletes a project; its entry keeps what it was. */
+/** Deletes a project; its entry keeps what it was. A request waiting to archive it is cancelled (it has nothing left to change). */
 export async function deleteProject(ctx: Ctx, id: string): Promise<void> {
   await db.transaction(async (tx) => {
     const p = dto(await lockProject(tx, id));
+    await cancelPending(tx, ctx, "projects", id, "Its project was deleted.");
     await tx.delete(projects).where(eq(projects.id, id));
     await recordActivity(tx, ctx, { action: "project.delete", target: { type: "project", id, label: p.name }, before: p });
   });

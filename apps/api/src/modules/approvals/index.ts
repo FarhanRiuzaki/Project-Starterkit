@@ -3,6 +3,6 @@
 // integrations shares.
 export { approvalsController } from "./controller";
 export { type ApprovalSubject, registerTriggers, type TriggerDef } from "./registry";
-export { pendingRequests, requestApproval } from "./requests";
+export { cancelPending, pendingRequests, requestApproval } from "./requests";
 export { approvalBindings, approvalDecisions, approvalRequests, workflows, workflowVersions } from "./schema";
 export { assertMaker, reviewCode, reviewRule, userNames, type VersionRow, versionDto, versionPeople } from "./versions";

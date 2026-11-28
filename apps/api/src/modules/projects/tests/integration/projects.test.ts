@@ -27,7 +27,11 @@ const patch = (id: string, body: unknown, token = sa) => call("PATCH", `/v1/proj
 const del = (id: string, token = sa) => call("DELETE", `/v1/projects/${id}`, { token });
 const page = async (qs = "") => (await (await get(`/v1/projects?${qs}`, sa)).json()) as Page<ProjectDto>;
 const names = async (qs = "") => (await page(qs)).items.map((p) => p.name);
-const make = async (name: string, more: Record<string, unknown> = {}) => (await (await create({ name, ...more })).json()) as ProjectDto;
+/** A project; `status: "archived"` archives it after creating it (a new project is always active). */
+const make = async (name: string, { status, ...more }: Record<string, unknown> = {}) => {
+  const p = (await (await create({ name, ...more })).json()) as ProjectDto;
+  return status === "archived" ? (await (await patch(p.id, { status })).json()) as ProjectDto : p;
+};
 
 describe("guard and check order", () => {
   it("needs a session and project.view; Viewer doesn't have it, Admin does", async () => {

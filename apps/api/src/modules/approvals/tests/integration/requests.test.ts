@@ -116,6 +116,25 @@ describe("a bound trigger", () => {
     expect((await json<ProjectDto>(call("GET", `/v1/projects/${p.id}`, { token: t.asker }))).pendingApproval).toBeNull();
   });
 
+  it("deleting the project cancels its waiting archive request, with an activity entry", async () => {
+    await bound([one([ids.a1])]);
+    const p = await project("Krakatau");
+    const rq = (await json<ProjectDto>(archive(p.id))).pendingApproval!;
+    expect((await call("DELETE", `/v1/projects/${p.id}`, { token: t.a1 })).status).toBe(200);
+    expect((await json<RequestViewDto>(view(rq, t.a1))).status).toBe("cancelled");
+    const acts = await db.select({ action: activity.action, after: activity.after }).from(activity).where(eq(activity.targetId, rq)).orderBy(activity.at, activity.id);
+    expect(acts.map((a) => a.action)).toEqual(["approval.request", "approval.cancel"]);
+    expect(acts[1]!.after).toMatchObject({ reason: "Its project was deleted." });
+    expect((await decide(rq, "approve", t.a1)).status).toBe(409);
+  });
+
+  it("a new project is always active: creating one archived would skip the approval", async () => {
+    await bound([one([ids.a1])]);
+    const r = await call("POST", "/v1/projects", { token: t.asker, body: { name: "Lombok", status: "archived" } });
+    expect(r.status).toBe(400);
+    expect(await db.$count(projects)).toBe(0);
+  });
+
   it("a Superadmin overrides with a reason, never their own request", async () => {
     await bound([one([ids.a1]), one([ids.a2])]);
     const p = await project("Dieng");

@@ -63,7 +63,8 @@ function ProjectForm({ project }: { project?: ProjectDto }) {
     setBusy(true);
     setError(null);
     setDuplicate(null);
-    const body = JSON.stringify({ name: v.name.trim(), description: v.description.trim(), status: v.status });
+    // a new project is always active: archiving is a change of its own, which may wait for approval
+    const body = JSON.stringify({ name: v.name.trim(), description: v.description.trim(), ...(project ? { status: v.status } : {}) });
     try {
       const saved = project
         ? await api<ProjectDto>(projectUrl(project.id), { method: "PATCH", body })
@@ -95,10 +96,10 @@ function ProjectForm({ project }: { project?: ProjectDto }) {
         <Field id={f.id("description")} label="Description" optional error={f.error("description")}>
           <Textarea {...f.text("description")} limit={PROJECT_DESCRIPTION_MAX} countValue={f.values.description.trim()} />
         </Field>
-        <RadioGroup name="p-status" legend="Status" required value={f.values.status} onChange={(s) => f.set("status", s)} options={[
+        {project && <RadioGroup name="p-status" legend="Status" required value={f.values.status} onChange={(s) => f.set("status", s)} options={[
           { value: "active", label: "Active", description: "In use." },
           { value: "archived", label: "Archived", description: "Put away. It can be made active again later." },
-        ]} />
+        ]} />}
         {error && <p role="alert" className="text-body-sm text-down-ink">{error}</p>}
         <FormFooter className="md:-mx-6 md:-mb-6 md:px-6"
           primary={<Button type="submit" disabled={busy} aria-busy={busy || undefined}>{busy && <Icon icon={SpinnerIcon} className="motion-safe:animate-spin" />}{project ? "Save project" : "Create project"}</Button>}
