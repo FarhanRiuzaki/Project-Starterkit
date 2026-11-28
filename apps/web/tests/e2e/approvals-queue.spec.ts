@@ -61,7 +61,7 @@ test.beforeAll(async ({ browser }, info) => {
 });
 test.afterEach(() => drop());
 
-test("B1: a filter change still loading never says nothing waits; it says so once the incomplete answer is in", async ({ browser, isMobile }, info) => {
+test("B1: a filter change still loading never says nothing waits; it says so once the incomplete answer is in", async ({ browser }, info) => {
   fillers(TAG, "W18Q capped", 501, "superadmin", "2020-01-01T00:00:00Z"); // Admin sees them; Borobudur is past the window
   const page = await admin(browser, info);
   await page.goto("/approvals?mine=1&q=zzz-no-match");
@@ -72,10 +72,8 @@ test("B1: a filter change still loading never says nothing waits; it says so onc
   await page.route((u) => u.pathname === "/api/approvals" && u.searchParams.get("mine") === "1" && !u.searchParams.has("q"), async (route) => {
     held = true; await released; await route.continue();
   });
-  // the real Filters: clear the search and commit it
-  const filters = page.getByRole("button", { name: /^Expand filters/ });
-  if (isMobile) await filters.tap(); else await filters.click();
-  const box = page.getByRole("textbox", { name: "Search approvals", exact: true });
+  // the list's own search (W1-4: visible in the toolbar at every width, one field per layout): clear it and commit
+  const box = page.getByRole("textbox", { name: "Search approvals", exact: true }).filter({ visible: true });
   await box.fill("");
   await box.press("Enter");
   await expect.poll(() => search(page).q ?? null).toBeNull();

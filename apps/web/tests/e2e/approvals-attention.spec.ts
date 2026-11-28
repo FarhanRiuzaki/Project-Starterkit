@@ -196,7 +196,8 @@ test("capped zero: Home and the queue say more may be waiting, with Narrow and A
   await expect(page.getByText("None of the checked requests waits for you")).toBeVisible();
   await expect(page.getByText("Nothing waits for your decision")).toHaveCount(0);
   await page.getByRole("button", { name: "Narrow the results" }).click();
-  await page.getByRole("textbox", { name: "Search approvals", exact: true }).fill("Borobudur");
+  await expect(page.getByRole("dialog", { name: "Filters" }).or(page.locator("[data-slot=floating-filters]")).first()).toBeVisible();
+  await page.getByRole("textbox", { name: "Search approvals", exact: true }).filter({ visible: true }).fill("Borobudur");
   await expect(rowOf(page, "Borobudur")).toBeVisible();
   await expect(page.getByText("More requests may be waiting for you.")).toHaveCount(0);
   await page.goto("/approvals?mine=1");
