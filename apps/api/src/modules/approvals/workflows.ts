@@ -167,12 +167,13 @@ export async function submitWorkflowDraft(ctx: Ctx, id: string): Promise<Workflo
   return workflowDetail(ctx, id);
 }
 
-/** POST /workflows/{id}/draft/discard: the draft goes; a workflow never published goes with it. Answers null then. */
+/** POST /workflows/{id}/draft/discard (its maker only): the draft goes; a workflow never published goes with it. Answers null then. */
 export async function discardWorkflowDraft(ctx: Ctx, id: string): Promise<WorkflowDetailDto | null> {
   const gone = await db.transaction(async (tx) => {
     const w = await workflowOf(tx, id, true);
     const d = await draftOf(tx, id);
     if (d.status !== "draft") throw new ApiError("invalid_state", "This version waits for approval. Send it back to discard it.");
+    await assertMaker(tx, ctx, d);
     await tx.delete(workflowVersions).where(eq(workflowVersions.id, d.id));
     const last = !(await hasPublished(tx, id));
     if (last) {

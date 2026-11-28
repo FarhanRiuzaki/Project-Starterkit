@@ -81,7 +81,10 @@ export const connectorExternalIds = pgTable("connector_external_ids", {
  */
 export const connectorCalls = pgTable("connector_calls", {
   id: uuid("id").primaryKey(),
-  connectorId: uuid("connector_id").notNull().references(() => connectors.id, { onDelete: "cascade" }),
+  /** No foreign key: the log outlives its connector (a connector that goes keeps its calls, with this id and name). */
+  connectorId: uuid("connector_id").notNull(),
+  /** The connector's name when the call was made. */
+  connectorName: text("connector_name").notNull(),
   connectorVersion: integer("connector_version"),
   environment: text("environment").notNull(),
   operationKey: text("operation_key"),

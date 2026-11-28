@@ -19,12 +19,12 @@ import { countN, facetOf, likeEscape, pageQuery, sortSql } from "../../kernel/pa
 import { userNames } from "../approvals";
 import { recordActivity } from "../audit";
 import type { Ctx } from "../auth";
-import { callAad, connectorCalls, connectors, connectorVersions } from "./schema";
+import { callAad, connectorCalls, connectorVersions } from "./schema";
 
 /** Where a call came from, as its caller names it: `href` = the page of the thing it was for. */
 export type CallOrigin = { module: string; kind: string; refId: string | null; label: string; href: string | null };
 /** What the caller tells the log: origin, who (null = the system), on whose behalf, which attempt, the version used. */
-export type CallMeta = { origin: CallOrigin; actorId: string | null; onBehalfOf?: string | null; attempt?: number; connectorVersion: number | null };
+export type CallMeta = { origin: CallOrigin; actorId: string | null; onBehalfOf?: string | null; attempt?: number; connectorVersion: number | null; connectorName: string };
 /** The full call as stored (encrypted): every header as sent, the plain and the sealed body, the answer. */
 export type FullCall = {
   request: { method: string; url: string; headers: Record<string, string>; json: string | null; body: string | null };
@@ -80,7 +80,7 @@ export class CallDraft {
       const full = r.full ? { ...r.full, response: r.full.response ? { ...r.full.response, raw: r.full.response.raw?.slice(0, RAW_MAX) ?? null } : null } : null;
       const id = Bun.randomUUIDv7();
       recordCall({
-        id, connectorId: this.i.connectorId, connectorVersion: this.i.meta.connectorVersion, environment: this.i.env, operationKey: this.i.operationKey,
+        id, connectorId: this.i.connectorId, connectorName: this.i.meta.connectorName, connectorVersion: this.i.meta.connectorVersion, environment: this.i.env, operationKey: this.i.operationKey,
         method: this.i.method, host: at.host, path: at.path, startedAt: this.started, durationMs: Date.now() - this.started.getTime(), attempt: this.i.meta.attempt ?? 1,
         outcome: r.outcome, httpStatus: r.httpStatus ?? null, code: r.code ?? null, message: scrub(r.message, this.secrets), externalId: r.externalId ?? null,
         requestMasked: scrubJson(r.requestMasked, this.secrets), responseMasked: scrubJson(r.responseMasked, this.secrets),
@@ -129,9 +129,9 @@ function callsWhere(q: CallListQuery): SQL | undefined {
 const ROW = {
   id: c.id, connectorId: c.connectorId, connectorVersion: c.connectorVersion, environment: c.environment, operationKey: c.operationKey, method: c.method, host: c.host, path: c.path,
   startedAt: c.startedAt, durationMs: c.durationMs, attempt: c.attempt, outcome: c.outcome, httpStatus: c.httpStatus, code: c.code, message: c.message, externalId: c.externalId,
-  origin: c.origin, actorId: c.actorId, onBehalfOf: c.onBehalfOf, full: sql<boolean>`${c.fullEnc} is not null`, connector: connectors.name,
+  origin: c.origin, actorId: c.actorId, onBehalfOf: c.onBehalfOf, full: sql<boolean>`${c.fullEnc} is not null`, connector: c.connectorName,
 };
-const rowsOf = (tx: InTx, where: SQL | undefined) => tx.select(ROW).from(c).innerJoin(connectors, eq(connectors.id, c.connectorId)).where(where).$dynamic();
+const rowsOf = (tx: InTx, where: SQL | undefined) => tx.select(ROW).from(c).where(where).$dynamic();
 type Row = Awaited<ReturnType<typeof rowsOf>>[number];
 
 /** The rows as answered: the operation's name from the version used, the people's names. */
@@ -188,7 +188,7 @@ export function callDetail(id: string): Promise<ConnectorCallDto> {
  */
 export function revealCall(ctx: Ctx, id: string): Promise<ConnectorCallFullDto> {
   return db.transaction(async (tx) => {
-    const [r] = await tx.select({ fullEnc: c.fullEnc, connectorId: c.connectorId, operation: c.operationKey, name: connectors.name }).from(c).innerJoin(connectors, eq(connectors.id, c.connectorId)).where(eq(c.id, id));
+    const [r] = await tx.select({ fullEnc: c.fullEnc, connectorId: c.connectorId, operation: c.operationKey, name: c.connectorName }).from(c).where(eq(c.id, id));
     if (!r) throw notFound("call");
     if (!r.fullEnc) throw new ApiError("invalid_state", `The full request and response are kept for ${config().CALL_LOG_FULL_RETENTION_DAYS} days; this call's are no longer kept.`);
     const full = JSON.parse(decryptSecret(r.fullEnc, callAad(id))) as FullCall;

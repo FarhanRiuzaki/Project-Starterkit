@@ -78,6 +78,14 @@ describe("the library", () => {
     expect(back.open).toMatchObject({ status: "draft", reviewComment: "One level" });
   });
 
+  it("only the draft's maker discards it: someone else's draft stays", async () => {
+    const w = await made("Mine to discard");
+    const r = await call("POST", `/v1/workflows/${w.id}/draft/discard`, { token: t.m2 });
+    expect(r.status).toBe(409);
+    expect((await err(r)).message).toContain("This draft is Admin User's");
+    expect((await json<WorkflowDetailDto>(call("GET", `/v1/workflows/${w.id}`, { token: t.m1 }))).open).toMatchObject({ status: "draft" });
+  });
+
   it("a draft may be unnamed or name nobody while written, but is sent for approval only complete", async () => {
     const w = await json<WorkflowDetailDto>(call("POST", "/v1/workflows", { token: t.m1, body: { spec: { name: "", levels: [{ name: "", groups: [{ roles: [], users: [], need: { kind: "any" } }] }] } } }));
     expect(w.name).toStartWith("Untitled workflow");

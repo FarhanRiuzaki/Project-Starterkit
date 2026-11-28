@@ -64,6 +64,14 @@ describe("connectors", () => {
     expect((await err(await call("PATCH", `${C}/${c.id}/draft`, { token: t.m2, body: { spec: spec("Payments API", [op("post"), op("status")]) } }))).code).toBe("invalid_state");
   });
 
+  it("only the draft's maker discards it: someone else's draft stays", async () => {
+    const c = await create(t.m1);
+    const r = await call("POST", `${C}/${c.id}/draft/discard`, { token: t.m2 });
+    expect(r.status).toBe(409);
+    expect((await err(r)).message).toContain("This draft is Admin User's");
+    expect((await json<ConnectorDetailDto>(call("GET", `${C}/${c.id}`, { token: t.m1 }))).open).toMatchObject({ version: 1, status: "draft" });
+  });
+
   it("secrets: replaced per environment, encrypted, never answered or logged", async () => {
     const c = await create(t.m1);
     const r = await call("PUT", `${C}/${c.id}/secrets`, { token: t.m1, body: { environment: "dev", clientSecret: "s3cret-value", clientId: "client-1" } });

@@ -166,12 +166,13 @@ export async function submitDraft(ctx: Ctx, id: string): Promise<ConnectorDetail
   return connectorDetail(ctx, id);
 }
 
-/** POST …/{id}/draft/discard: the draft goes; a connector never published goes with it (null then). */
+/** POST …/{id}/draft/discard (its maker only): the draft goes; a connector never published goes with it (null then). */
 export async function discardDraft(ctx: Ctx, id: string): Promise<ConnectorDetailDto | null> {
   const gone = await db.transaction(async (tx) => {
     const c = await connectorOf(tx, id, true);
     const d = await draftOf(tx, id);
     if (d.status !== "draft") throw new ApiError("invalid_state", "This version waits for approval. Send it back to discard it.");
+    await assertMaker(tx, ctx, d);
     await tx.delete(connectorVersions).where(eq(connectorVersions.id, d.id));
     const last = !(await hasPublished(tx, id));
     if (last) await tx.delete(connectors).where(eq(connectors.id, id));
@@ -273,7 +274,7 @@ export async function tokenCheck(ctx: Ctx, id: string, b: TokenCheckBody): Promi
   if (!w.spec) r = { ok: false, expiresIn: null, message: "Publish the connector first: production uses only its published settings." };
   else {
     try {
-      const call = { origin: { module: "integrations", kind: "token_check", refId: id, label: "Check token", href: connectorHref(id) }, actorId: ctx.user.id, connectorVersion: w.version };
+      const call = { origin: { module: "integrations", kind: "token_check", refId: id, label: "Check token", href: connectorHref(id) }, actorId: ctx.user.id, connectorVersion: w.version, connectorName: w.name };
       const t = await accessToken(id, b.environment, w.spec.environments[b.environment], w.secrets ?? {}, call, true);
       r = { ok: true, expiresIn: t.expiresIn, message: `The provider gave a token that lasts ${t.expiresIn} s.` };
     } catch (e) {
@@ -299,7 +300,7 @@ export async function tryOperation(ctx: Ctx, id: string, b: TryBody): Promise<Tr
     ? { outcome: "not_sent" as const, status: null, externalId: null, ms: 0, json: null, raw: null, message: `This connector is turned off: ${w.disabled}`, filled: {} }
     : await sendOperation({
       connectorId: id, env: "dev", op, settings: w.spec.environments.dev, secrets: w.secrets, body: b.body,
-      call: { origin: { module: "integrations", kind: "try", refId: id, label: op.name, href: connectorHref(id) }, actorId: ctx.user.id, connectorVersion: w.version },
+      call: { origin: { module: "integrations", kind: "try", refId: id, label: op.name, href: connectorHref(id) }, actorId: ctx.user.id, connectorVersion: w.version, connectorName: w.name },
     });
   const success = r.json !== null && op.success ? String(readPath(r.json, op.success.field) ?? "") === op.success.equals : r.json !== null ? true : null;
   const ref = r.json !== null && op.reference ? readPath(r.json, op.reference) : null;
@@ -344,7 +345,7 @@ export async function callOperation(i: { connectorId: string; operationKey: stri
   const env = w.spec.active;
   const r = await sendOperation({
     connectorId: i.connectorId, env, op, settings: w.spec.environments[env], secrets: w.secrets, body: i.body,
-    call: { origin: i.origin, actorId: i.actorId, onBehalfOf: i.onBehalfOf ?? null, connectorVersion: w.version },
+    call: { origin: i.origin, actorId: i.actorId, onBehalfOf: i.onBehalfOf ?? null, connectorVersion: w.version, connectorName: w.c.name },
   });
   const failed = transportFailed(r);
   await db.insert(connectorCircuits).values({ connectorId: i.connectorId, environment: env, failures: failed ? 1 : 0, openUntil: null })

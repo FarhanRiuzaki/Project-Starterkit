@@ -183,6 +183,22 @@ describe("an answer that couldn't be read", () => {
   });
 });
 
+describe("the call log outlives its connector", () => {
+  it("a connector that goes (its only draft discarded) keeps its calls, with its id and name as they were", async () => {
+    const id = await apiConnector();
+    await call("POST", `${C}/${id}/try`, { token: t, body: { operation: "post", body: { Amount: "1" } } });
+    await callsLogged();
+    const [{ name }] = (await db.select({ name: connectors.name }).from(connectors).where(eq(connectors.id, id))) as [{ name: string }];
+    expect((await call("POST", `${C}/${id}/draft/discard`, { token: t })).status).toBe(200);
+    const left = await rows();
+    expect(left).toHaveLength(2);
+    expect(left.every((r) => r.connectorId === id && r.connectorName === name)).toBe(true);
+    const page = await json<{ items: { connector: { id: string; name: string } }[] }>(call("GET", "/v1/integrations/calls", { token: t }));
+    expect(page.items.map((r) => r.connector)).toEqual([{ id, name }, { id, name }]);
+    expect((await call("GET", `/v1/integrations/calls/${left[0]!.id}`, { token: t })).status).toBe(200);
+  });
+});
+
 describe("callOperation: another module's call", () => {
   /** A published connector whose live version's active environment is dev, with its secrets. */
   async function liveConnector(url = prov.url) {
@@ -232,7 +248,7 @@ describe("GET /v1/integrations/calls, its facets and one call; POST …/reveal",
   let A: string, B: string, viewer: string;
   const origin = (kind: string, label: string) => ({ module: kind === "sync" ? "projects" : "integrations", kind, refId: null, label, href: null });
   const row = (o: Partial<Row> = {}, id = o.id ?? Bun.randomUUIDv7()): Row => ({
-    id, connectorId: A, connectorVersion: 1, environment: "dev", operationKey: "post", method: "POST", host: "prov.local", path: "/ok", startedAt: new Date(), durationMs: 120,
+    id, connectorId: A, connectorName: o.connectorId === B ? "Provider B" : "Provider A", connectorVersion: 1, environment: "dev", operationKey: "post", method: "POST", host: "prov.local", path: "/ok", startedAt: new Date(), durationMs: 120,
     outcome: "ok", httpStatus: 200, code: "00", message: "The provider answered.", externalId: null, requestMasked: { Account: "12******90" }, responseMasked: { ResponseCode: "00" },
     fullEnc: encryptSecret(JSON.stringify({ request: { method: "POST", url: "https://prov.local/ok", headers: { Authorization: "Bearer …a1b2c3d4" }, json: "{\"Account\":\"1234567890\"}", body: "c2VhbGVk" }, response: null }), callAad(id)),
     origin: origin("try", "Post to GL"), actorId: adminId, ...o,
@@ -331,7 +347,7 @@ describe("retention (purgeCalls, run by the janitor)", () => {
   it("clears the full call after 30 days and deletes the row after 90", async () => {
     const cid = Bun.randomUUIDv7();
     await db.insert(connectors).values({ id: cid, name: "Provider" });
-    const at = (days: number, id: string) => ({ id, connectorId: cid, environment: "dev", method: "POST", host: "h", path: "/p", startedAt: new Date(Date.now() - days * 86_400_000),
+    const at = (days: number, id: string) => ({ id, connectorId: cid, connectorName: "Provider", environment: "dev", method: "POST", host: "h", path: "/p", startedAt: new Date(Date.now() - days * 86_400_000),
       durationMs: 1, outcome: "ok", fullEnc: encryptSecret("{}", callAad(id)), origin: { module: "integrations", kind: "try", refId: null, label: "x", href: null } });
     const [fresh, month, old] = [Bun.randomUUIDv7(), Bun.randomUUIDv7(), Bun.randomUUIDv7()];
     await db.insert(connectorCalls).values([at(1, fresh), at(31, month), at(91, old)]);
