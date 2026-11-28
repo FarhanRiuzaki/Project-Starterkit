@@ -32,6 +32,8 @@ on Bun and PostgreSQL. A new project copies this repository and changes it; noth
 
 Start with [product context](docs/product.md), [backlog](docs/backlog.md), [design](docs/design.md), [architecture](docs/architecture.md), [decisions](docs/decisions.md), [QA](docs/qa.md) and [team rules / handoff](docs/team.md). Detailed implementation rules remain in AGENTS.md and docs/standards.
 
+Adding a module? Follow the [Projects extension walkthrough](docs/extension-walkthrough.md).
+
 ## What's inside
 
 **Sign-in and security**
@@ -242,7 +244,7 @@ password must be 12 to 128 characters; elsewhere a shorter one is accepted with 
 | `bun run test:changed` | Tests touched by the files changed since the last commit. |
 | `bun run build` | Production build of `apps/web` (`NEXT_DIST_DIR=.next-e2e` builds into `apps/web/.next-e2e`). |
 | `bun run e2e` | Resets and demo-seeds `<database>_e2e`, starts the API on :4123 and a production web build (`apps/web/.next-e2e`) on :3123, and runs Playwright on the desktop (1440 × 900), tablet (834 × 1112) and mobile (390 × 844, touch) projects. `E2E_DATABASE_URL` picks another database (its name must end in `_e2e`); `E2E_REUSE=1` reuses servers already on `E2E_PORT` and `E2E_API_PORT`; artifacts go to `.superpowers/scratch/`. |
-| `bun run budget` | First-load JS per route after a build: at most 250 kB gzip each (`NEXT_DIST_DIR=.next-e2e` reads the E2E build). |
+| `bun run budget` | At most 300 KiB of gzipped first-load JS per reported route, excluding deferred chunks (`NEXT_DIST_DIR=.next-e2e` reads the E2E build). |
 | `bun run api:schemas` | Regenerates `docs/api/schemas/` and the activity action table from the zod contracts. |
 
 Playwright uses the Chromium it already has. The design system screenshot baselines (`ds.spec.ts`) are per project and platform:
