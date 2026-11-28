@@ -12,9 +12,6 @@
 /* While that copy is up it is the only image of the old page: a page the Framer layer is fading out (its content is
    inert while it leaves, motion/framer.tsx Frozen) is hidden, so the two never show doubled. */
 body:has(> [data-frozen-holder]) [data-page-swap]:has(> [inert]) { visibility: hidden; }
-/* In the signed-in shell a route change moves focus to the new page's heading (components/shell/arrival-focus.tsx),
-   which a screen reader reads; Next's route announcer would say the page's name a second time. */
-body:has(.app-shell) next-route-announcer { display: none; }
 
 /* Decorative auth artwork is loaded only for the active theme, using the existing full-bleed composition. */
 .auth-landscape { background: url("/illustrations/auth-landscape.svg") bottom / cover no-repeat; opacity: .85; }

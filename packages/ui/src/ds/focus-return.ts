@@ -8,12 +8,13 @@ export type ReturnOptions = {
   fallbacks?: readonly string[];
 };
 
+/** Still on the page, not the body, not disabled and drawn (a control in a sidebar hidden at this width can't take focus). */
 const usable = (e: HTMLElement | null, doc: Document): e is HTMLElement =>
-  !!e && e.isConnected && e !== doc.body && !(e as HTMLButtonElement).disabled;
+  !!e && e.isConnected && e !== doc.body && !(e as HTMLButtonElement).disabled && !(e.checkVisibility && !e.checkVisibility({ visibilityProperty: true }));
 
 /**
  * Where focus goes when a dialog mounted on click (next/dynamic, no Radix trigger) closes: the control that opened it
- * while it is still there (and `skipOrigin` isn't set), else the first usable fallback, else the page's h1. Never the body.
+ * while it is still there and drawn (and `skipOrigin` isn't set), else the first usable fallback, else the page's h1. Never the body.
  */
 export function returnTarget(origin: HTMLElement | null, doc: Document = document, o: ReturnOptions = {}): HTMLElement | null {
   if (!o.skipOrigin && usable(origin, doc)) return origin;
