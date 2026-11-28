@@ -7,20 +7,21 @@ import { canonicalFilterQuery } from "@starterkit/shared/filter-selection";
  * so it renders without the hidden ones on first paint; keyed per table (`columnsKey`: two tables on one page choose
  * apart) and kept as changes against the table's defaults (`shown` = `defaultHidden` columns turned on, `hidden` = others
  * turned off), so a column added later as `defaultHidden` starts hidden; no entry = the defaults. `keys`: single-key shortcuts ("G then a letter", "?") on or off (WCAG 2.1.4:
- * a character-key shortcut can be turned off); ⌘K has a modifier and stays.
+ * a character-key shortcut can be turned off); ⌘K has a modifier and stays. `space`: the last space opened (per browser).
  */
 export type Prefs = {
   sidebar: "expanded" | "collapsed"; density: "comfortable" | "compact"; views: Partial<Record<ViewPage, string>>;
-  columns: Partial<Record<string, ColumnChoice>>; keys: "on" | "off";
+  columns: Partial<Record<string, ColumnChoice>>; keys: "on" | "off"; space: string | null;
 };
+const isUuid = (v: string | null | undefined) => !!v && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 export const PREFS_COOKIE = "sk_prefs";
-export const DEFAULT_PREFS: Prefs = { sidebar: "expanded", density: "comfortable", views: {}, columns: {}, keys: "on" };
+export const DEFAULT_PREFS: Prefs = { sidebar: "expanded", density: "comfortable", views: {}, columns: {}, keys: "on", space: null };
 
 /**
- * The list pages whose view is remembered (each a `useTableQuery` screen). A `[segment]` would match any one path
- * segment, so a list under a record (`/projects/[id]/members`) keeps one view for every record (`viewPageOf`).
+ * The list pages whose view is remembered (each a `useTableQuery` screen). A `[segment]` matches any one path segment,
+ * so a space's members page keeps one view for every space (`viewPageOf`).
  */
-export const VIEW_PAGES = ["/users", "/roles", "/permissions", "/audit/activity", "/audit/auth", "/projects"] as const;
+export const VIEW_PAGES = ["/users", "/roles", "/permissions", "/audit/activity", "/audit/auth", "/projects", "/spaces/[spaceId]/members"] as const;
 export type ViewPage = (typeof VIEW_PAGES)[number];
 const VIEW_MAX = REMEMBERED_VIEW_QUERY_MAX; // characters per view: the whole cookie stays far under the 4 KB limit
 /** One table's column choice (the shape of ui/ds `ColumnChoice`). */
@@ -42,7 +43,7 @@ export const columnsKey = (page: ViewPage, apiPath: string) => `${page}#${apiPat
 const isColumnsKey = (k: string) => { const i = k.lastIndexOf("#"); return i > 0 && isViewPage(k.slice(0, i)) && /^[a-z][a-z0-9-]{0,39}$/.test(k.slice(i + 1)); };
 const isViewPage = (p: string): p is ViewPage => (VIEW_PAGES as readonly string[]).includes(p);
 const VIEW_PATTERNS = VIEW_PAGES.map((p) => [p, new RegExp(`^${p.replace(/\[\w+\]/g, "[^/]+")}$`)] as const);
-/** The VIEW_PAGES entry a path is (`/projects/<id>/members` → `/projects/[id]/members`), or null. */
+/** The VIEW_PAGES entry a path is (`/spaces/<id>/members` → `/spaces/[spaceId]/members`), or null. */
 export const viewPageOf = (path: string): ViewPage | null => VIEW_PATTERNS.find(([, re]) => re.test(path))?.[0] ?? null;
 
 const viewParams = (path: string, raw: string | URLSearchParams) => { const q = new URLSearchParams(raw); if (path === "/audit/activity") q.delete("entry"); return q; };
@@ -71,11 +72,13 @@ export function parsePrefs(raw: string | undefined): Prefs {
     views,
     columns,
     keys: q.get("keys") === "off" ? "off" : "on",
+    space: isUuid(q.get("space")) ? q.get("space") : null,
   };
 }
 
 export function prefsCookie(p: Prefs, secure: boolean): string {
   const q = new URLSearchParams({ sidebar: p.sidebar, density: p.density, keys: p.keys });
+  if (p.space) q.set("space", p.space); // parsePrefs drops anything but a UUID
   for (const [page, raw] of Object.entries(p.views)) { const v = page === "/audit/activity" ? viewParams(page, raw ?? "").toString() : raw ?? ""; if (v && isViewPage(page) && v.length <= VIEW_MAX) q.set(`view:${page}`, v); }
   for (const [k, c] of Object.entries(p.columns)) { const v = c && isColumnsKey(k) ? choiceOf(choiceValue(c)) : null; if (v) q.set(`columns:${k}`, choiceValue(v)); }
   return `${PREFS_COOKIE}=${encodeURIComponent(q.toString())}; Path=/; Max-Age=31536000; SameSite=Strict${secure ? "; Secure" : ""}`;

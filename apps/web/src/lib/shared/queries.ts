@@ -1,12 +1,12 @@
 // What a screen reads first, as query keys and API URLs: the browser hooks (features/*) and the server prefetch
 // (lib/server/prefetch.tsx) both build their keys here, so a server-prefetched query is exactly the one the hook asks
 // for and the browser never fetches it again. Pure (no React, no zod).
-// Key scheme: the first element is the module that owns the data (users, rbac, me, audit, dashboard, projects), then what
+// Key scheme: the first element is the module that owns the data (users, rbac, me, audit, dashboard, projects, spaces), then what
 // identifies the read (a table's URL, "detail" + id, …), so invalidating a module's key refreshes all of it.
 import { isTimeExpression, resolveTimeRange } from "@starterkit/ui/lib/time-range";
 import { ACTIVITY_ID_PATTERN } from "@starterkit/shared/audit-investigation";
 import { ACTION_OPTIONS, ACTIVITY_SORTS, AUDIT_RANGES, AUTH_LOG_SORTS, presetRange, rangeProblem } from "@starterkit/shared/audit";
-import { PERMISSION_SORTS, PROJECT_SORTS, ROLE_SORTS, SESSION_SORTS, USER_SORTS } from "@starterkit/shared/paging";
+import { PERMISSION_SORTS, PROJECT_SORTS, ROLE_SORTS, SESSION_SORTS, SPACE_MEMBER_SORTS, USER_SORTS } from "@starterkit/shared/paging";
 import { MODULES } from "@starterkit/shared/permissions";
 import { timeRange } from "./time-controls";
 import { type FilterParser, isoDate, multiChoice, oneOf, type TableSpec, type TableState, text } from "./table-state";
@@ -32,6 +32,11 @@ export function dashboardRead(sp: Pick<URLSearchParams, "get">) {
 export const ME_KEY = ["me"] as const;
 export const SESSIONS_SPEC: TableSpec<NoFilters> = { sorts: SESSION_SORTS, defaultSort: "-lastSeenAt", filters: {} };
 export const MY_SESSIONS: TableDef<NoFilters> = { key: ME_KEY[0], path: "/api/me/sessions", spec: SESSIONS_SPEC };
+/**
+ * The signed-in user's trusted devices: at most 5 per user, so one page of 15 holds them all; under "me", so a
+ * password change or 2FA change refreshes it too.
+ */
+export const MY_DEVICES = { key: [...ME_KEY, "devices"] as const, url: "/api/me/devices?pageSize=15" };
 /** The signed-in user's saved views of list page `path` (at most 20, so one page of 25 holds them all). */
 export const savedViews = (path: string) => ({ key: [...ME_KEY, "views", path] as const, url: `/api/me/views?${new URLSearchParams({ path, pageSize: "25" })}` });
 
@@ -39,11 +44,14 @@ export const USERS_KEY = ["users"] as const;
 export const USER_STATUSES = ["", "active", "inactive"] as const;
 export type UserFilters = { q: string; role: string; status: string };
 export const USERS: TableDef<UserFilters> = {
+  facets: true,
   key: USERS_KEY[0], path: "/api/users",
   spec: { sorts: USER_SORTS, defaultSort: "name", search: ["q"], filters: { q: text(200), role: multiChoice(), status: multiChoice() } },
 };
 export const userDetail = (id: string) => ({ key: [...USERS_KEY, "detail", id] as const, url: `/api/users/${encodeURIComponent(id)}` });
 export const userSessions = (id: string): TableDef<NoFilters> => ({ key: USERS_KEY[0], path: `/api/users/${encodeURIComponent(id)}/sessions`, spec: SESSIONS_SPEC });
+/** A user's trusted devices: at most 5, one page of 15. */
+export const userDevices = (id: string) => ({ key: [...USERS_KEY, "devices", id] as const, url: `/api/users/${encodeURIComponent(id)}/devices?pageSize=15` });
 /** Role pickers ask for one page of 100 (name A–Z), or the roles matching `q`. */
 export const roleOptions = (q = "", page = 1) => ({
   key: [...USERS_KEY, "roles", q, ...(page === 1 ? [] : [page])] as const, url: `/api/users/roles?${new URLSearchParams({ pageSize: "100", ...(q ? { q } : {}), ...(page === 1 ? {} : { page: String(page) }) })}`,
@@ -59,6 +67,7 @@ export const ROLES: TableDef<{ q: string }> = {
 };
 export const PERMISSION_MODULES = ["", ...MODULES.map((m) => m.key)];
 export const PERMISSIONS_TABLE: TableDef<{ q: string; module: string }> = {
+  facets: true,
   key: RBAC_KEY[0], path: "/api/permissions",
   spec: { sorts: PERMISSION_SORTS, defaultSort: "module", search: ["q"], filters: { q: text(200), module: multiChoice() } },
 };
@@ -67,10 +76,28 @@ export const PROJECTS_KEY = ["projects"] as const;
 export const PROJECT_STATUSES = ["", "active", "archived"] as const;
 export type ProjectFilters = { q: string; status: string };
 export const PROJECTS: TableDef<ProjectFilters> = {
+  facets: true,
   key: PROJECTS_KEY[0], path: "/api/projects",
   spec: { sorts: PROJECT_SORTS, defaultSort: "name", search: ["q"], filters: { q: text(200), status: multiChoice() } },
 };
 export const projectDetail = (id: string) => ({ key: [...PROJECTS_KEY, "detail", id] as const, url: `/api/projects/${encodeURIComponent(id)}` });
+
+export const SPACES_KEY = ["spaces"] as const;
+/** The switcher's list: all the caller's spaces, not the URL state of any table. */
+export const spaceOptions = () => ({ key: [...SPACES_KEY, "options"] as const, url: "/api/spaces?pageSize=100" });
+export const spaceDetail = (id: string) => ({ key: [...SPACES_KEY, "detail", id] as const, url: `/api/spaces/${encodeURIComponent(id)}` });
+/** One spec object for every space (useTableQuery memoizes on it); `q` matches the name or the username. */
+const SPACE_MEMBERS_SPEC: TableSpec<{ q: string }> = { sorts: SPACE_MEMBER_SORTS, defaultSort: "name", search: ["q"], filters: { q: text(200) } };
+export const SPACE_MEMBERS = (id: string): TableDef<{ q: string }> => ({ key: SPACES_KEY[0], path: `/api/spaces/${encodeURIComponent(id)}/members`, spec: SPACE_MEMBERS_SPEC });
+/** The spaces a user is in, with their roles there (user detail's Spaces panel): one page of 100, name A–Z. */
+export const userSpaces = (userId: string) => ({
+  key: [...SPACES_KEY, "user", userId] as const, url: `/api/users/${encodeURIComponent(userId)}/spaces?pageSize=100`,
+});
+/** Add-member picker: one page of 100 users (name A–Z), or those matching `q`, each flagged when already a member. */
+export const spaceCandidates = (id: string, q = "") => ({
+  key: [...SPACES_KEY, "candidates", id, q] as const,
+  url: `/api/spaces/${encodeURIComponent(id)}/candidates?${new URLSearchParams({ pageSize: "100", ...(q ? { q } : {}) })}`,
+});
 
 export const AUDIT_KEY = ["audit"] as const;
 /** Entry identity is independent of list state; only validated, normalized UUIDs become BFF paths. */
@@ -93,11 +120,13 @@ export type ActivityFilters = AuditFilters & { action: string; actorId: string; 
 const exact: FilterParser<string> = raw => raw ?? "";
 export const ACTIONS = [{ value: "", label: "Any" }, ...ACTION_OPTIONS];
 export const ACTIVITY: TableDef<ActivityFilters> = {
+  facets: true,
   key: AUDIT_KEY[0], path: "/api/audit/activity", params: auditParams, transient: ["entry"], rawFilters: ["actorId", "targetType", "targetId"],
   spec: { sorts: ACTIVITY_SORTS, defaultSort: "-at", search: ["user"], filters: { ...AUDIT_FILTERS, action: multiChoice(), actorId: exact, targetType: exact, targetId: exact } },
 };
 export type AuthLogFilters = AuditFilters & { event: string; method: string };
 export const AUTH_LOG: TableDef<AuthLogFilters> = {
+  facets: true,
   key: AUDIT_KEY[0], path: "/api/audit/auth", params: auditParams,
   spec: {
     sorts: AUTH_LOG_SORTS, defaultSort: "-at", search: ["user"],

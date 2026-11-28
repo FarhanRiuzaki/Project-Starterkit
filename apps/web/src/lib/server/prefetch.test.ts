@@ -16,7 +16,7 @@ vi.mock("next/headers", () => ({
 import type { QueryKey } from "@tanstack/react-query";
 import { UserListQuery } from "@starterkit/shared/contracts/users";
 import { readTable, tableRequest, text } from "@/lib/shared/table-state";
-import { ACTIVITY, AUTH_LOG, DASHBOARD_KEY, ME_KEY, MY_SESSIONS, PERMISSIONS_TABLE, roleKey, roleOptions, ROLES, SUPERADMINS, type TableDef, userDetail, USERS, userSessions } from "@/lib/shared/queries";
+import { ACTIVITY, AUTH_LOG, DASHBOARD_KEY, ME_KEY, MY_DEVICES, MY_SESSIONS, PERMISSIONS_TABLE, roleKey, roleOptions, ROLES, SPACE_MEMBERS, spaceDetail, spaceOptions, SUPERADMINS, type TableDef, userDetail, userDevices, USERS, userSessions, userSpaces } from "@/lib/shared/queries";
 import { fakeApi, pathOf, sealCookie, TEST_TOKEN } from "@/test/session";
 import { Prefetch, prefetchState, reads, type Read, table, toSearch } from "./prefetch";
 
@@ -52,6 +52,11 @@ describe("server prefetch = the API's answer to the browser hook's own URL, unde
     expect(read.key).toEqual(tableKey(USERS, params.toString()).key);
     expect(await dataAt([read], read.key)).toEqual(v1(read.path!));
   });
+  it("a list with filter counts prefetches them too, at <list>/facets with the same filters", () => {
+    const read = reads.users(toSearch({ status: ["active"], page: "2" }));
+    expect(read.also?.map((r) => [r.key, r.path])).toEqual([[["users", "/api/users/facets?status=active"], "/api/users/facets?status=active"]]);
+    expect(reads.roles(toSearch({})).also).toBeUndefined();
+  });
   it("dashboard and profile", async () => {
     const seen = echoApi();
     expect(await dataAt([reads.dashboard()], DASHBOARD_KEY)).toEqual(v1("/api/dashboard"));
@@ -69,12 +74,16 @@ describe("server prefetch = the API's answer to the browser hook's own URL, unde
     expect(await dataAt(rs, SUPERADMINS.key)).toEqual(v1(SUPERADMINS.url));
   });
 
-  it("user detail and that user's sessions; own sessions", async () => {
+  it("user detail, that user's sessions, trusted devices and spaces; own sessions and devices", async () => {
     echoApi();
     const id = "0199f0a0-0000-7000-8000-000000000002";
     const t = tableKey(userSessions(id), "sort=device");
-    const rs = [reads.user(id), reads.userSessions(id, sp("sort=device")), reads.mySessions(sp(""))];
+    expect(reads.userSpaces(id)).toEqual({ key: ["spaces", "user", id], path: `/api/users/${id}/spaces?pageSize=100` });
+    const rs = [reads.user(id), reads.userSessions(id, sp("sort=device")), reads.mySessions(sp("")), reads.userSpaces(id), reads.userDevices(id), reads.myDevices()];
     expect(await dataAt(rs, userDetail(id).key)).toEqual(v1(`/api/users/${id}`));
+    expect(await dataAt(rs, userSpaces(id).key)).toEqual(v1(`/api/users/${id}/spaces?pageSize=100`));
+    expect(await dataAt(rs, userDevices(id).key)).toEqual(v1(`/api/users/${id}/devices?pageSize=15`));
+    expect(await dataAt(rs, MY_DEVICES.key)).toEqual(v1("/api/me/devices?pageSize=15"));
     expect(await dataAt(rs, t.key)).toEqual(v1(t.url));
     expect(await dataAt(rs, tableKey(MY_SESSIONS, "").key)).toEqual(v1(tableKey(MY_SESSIONS, "").url));
   });
@@ -98,6 +107,18 @@ describe("server prefetch = the API's answer to the browser hook's own URL, unde
     const rs = [reads.activity(sp("range=30d&action=user.update")), reads.authLog(sp("event=login_failed"))];
     expect(await dataAt(rs, act.key)).toEqual(v1(act.url));
     expect(await dataAt(rs, auth.key)).toEqual(v1(auth.url));
+  });
+
+  it("spaces: the switcher's list, one space and its members, under the keys useSpaces, useSpace and the members table use", async () => {
+    echoApi();
+    const id = "0199f0a0-0000-7000-8000-00000000000c";
+    const members = tableKey(SPACE_MEMBERS(id), "sort=-name");
+    expect(reads.spaceOptions()).toEqual({ key: ["spaces", "options"], path: "/api/spaces?pageSize=100" });
+    expect(reads.space(id)).toEqual({ key: ["spaces", "detail", id], path: `/api/spaces/${id}` });
+    const rs = [reads.spaceOptions(), reads.space(id), reads.spaceMembers(id, sp("sort=-name"))];
+    expect(await dataAt(rs, spaceOptions().key)).toEqual(v1("/api/spaces?pageSize=100"));
+    expect(await dataAt(rs, spaceDetail(id).key)).toEqual(v1(`/api/spaces/${id}`));
+    expect(await dataAt(rs, members.key)).toEqual(v1(members.url));
   });
 
   it("all reads are sent at once, not one after another", async () => {

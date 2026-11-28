@@ -1,20 +1,29 @@
 import type { PermissionName } from "@starterkit/shared/permissions";
 import { canonicalSelection } from "@starterkit/shared/filter-selection";
 
-export type NavIcon = "dashboard" | "users" | "roles" | "permissions" | "activity" | "signin" | "ds" | "profile" | "projects";
-export type NavGroup = "main" | "access" | "audit" | "personal";
+export type NavIcon = "dashboard" | "users" | "roles" | "permissions" | "activity" | "signin" | "ds" | "profile" | "projects" | "members";
+export type NavGroup = "main" | "space" | "access" | "audit" | "personal";
 /**
  * `shortcut` is "" for an item without one; `perm` null = every signed-in user. `children`, listed under the item in
  * the sidebar while its section is open: views of its own page (same path, a filter in the query) or pages below it
  * (a sub-route: another path), which share the item's permission (`pagePerm`) and breadcrumb.
+ * `space`: a page every space has, at /spaces/<id>/<space>; `href` is its entry, which opens the current space's
+ * (app/(main)/spaces/page.tsx), and the item is active on that page and below it.
  */
-export type NavItem = { href: string; label: string; icon: NavIcon; shortcut: string; group: NavGroup; perm: PermissionName | null; children?: readonly NavChild[] };
+export type NavItem = {
+  href: string; label: string; icon: NavIcon; shortcut: string; group: NavGroup; perm: PermissionName | null; children?: readonly NavChild[];
+  space?: SpacePage;
+};
+/** The pages every space has (/spaces/<id>/<page>). */
+export const SPACE_PAGES = ["members"] as const;
+export type SpacePage = (typeof SPACE_PAGES)[number];
 export type NavChild = { href: string; label: string; icon?: NavIcon };
 export type NavSection = { id: NavGroup; label: string; items: NavItem[] };
 
 export const NAV: readonly NavItem[] = [
   { href: "/", label: "Dashboard", icon: "dashboard", shortcut: "G D", group: "main", perm: null },
   { href: "/projects", label: "Projects", icon: "projects", shortcut: "", group: "main", perm: "project.view" },
+  { href: "/spaces", label: "Members", icon: "members", shortcut: "G E", group: "space", perm: null, space: "members" },
   { href: "/users", label: "Users", icon: "users", shortcut: "G U", group: "access", perm: "user.view" },
   { href: "/roles", label: "Roles", icon: "roles", shortcut: "G R", group: "access", perm: "role.view" },
   { href: "/permissions", label: "Permissions", icon: "permissions", shortcut: "G P", group: "access", perm: "permission.view" },
@@ -29,13 +38,18 @@ export const NAV: readonly NavItem[] = [
 ];
 
 const GROUPS: { id: NavGroup; label: string }[] = [
-  { id: "main", label: "Main" }, { id: "access", label: "Access" }, { id: "audit", label: "Audit" }, { id: "personal", label: "Personal" },
+  { id: "main", label: "Main" }, { id: "space", label: "Space" }, { id: "access", label: "Access" }, { id: "audit", label: "Audit" }, { id: "personal", label: "Personal" },
 ];
 
-/** Sidebar sections for these permissions: items the user cannot open are left out, then empty groups. */
-export function navFor(perms: ReadonlySet<PermissionName>): NavSection[] {
+/**
+ * Sidebar sections for these permissions: items the user cannot open are left out, then empty groups. `noSpace` (the
+ * caller is in no space) drops every page of a space, which all need one, unless they hold space.manage: /spaces is
+ * where they create one.
+ */
+export function navFor(perms: ReadonlySet<PermissionName>, noSpace = false): NavSection[] {
+  const dropSpace = noSpace && !perms.has("space.manage");
   return GROUPS
-    .map((g) => ({ ...g, items: NAV.filter((n) => n.group === g.id && (n.perm === null || perms.has(n.perm))) }))
+    .map((g) => ({ ...g, items: NAV.filter((n) => n.group === g.id && !(dropSpace && n.space) && (n.perm === null || perms.has(n.perm))) }))
     .filter((s) => s.items.length > 0);
 }
 
@@ -43,6 +57,24 @@ export function navFor(perms: ReadonlySet<PermissionName>): NavSection[] {
 export function isActive(pathname: string, href: string, exact = false): boolean {
   const p = pathname.split(/[?#]/)[0] ?? "/";
   return href === "/" || exact ? p === href : p === href || p.startsWith(`${href}/`);
+}
+
+/**
+ * The space page a space entry (/spaces) opens: the space of the page being viewed, else the remembered one (prefs
+ * `space`) while it is in the list, else the first (the list is name A–Z). Null: none. The entry page redirects by it
+ * on the server, and the navigation links straight to it once the switcher's list is in, so a client navigation never
+ * shows the redirect's empty page.
+ */
+export function spaceEntry(page: SpacePage, spaces: readonly { id: string }[], remembered: string | null, current: string | null = null): string | null {
+  const id = (spaces.find((s) => s.id === current) ?? spaces.find((s) => s.id === remembered) ?? spaces[0])?.id;
+  return id ? `/spaces/${encodeURIComponent(id)}/${page}` : null;
+}
+
+/** Whether the path is on nav item `n`'s page: its href or below; a space page only its own entry and /spaces/<id>/<space>[/…]. */
+export function onItem(pathname: string, n: Pick<NavItem, "href" | "space">): boolean {
+  if (!n.space) return isActive(pathname, n.href);
+  const p = clean(pathname);
+  return p === n.href || new RegExp(`^/spaces/[^/]+/${n.space}(/|$)`).test(p);
 }
 
 export type Crumb = { label: string; href?: string; icon?: NavIcon };
@@ -65,19 +97,28 @@ export function activeChild(item: NavItem, pathname: string, sp: URLSearchParams
 
 const clean = (pathname: string) => (pathname.split(/[?#]/)[0] ?? "/").replace(/\/+$/, "") || "/";
 /** The nav page a path belongs to (longest href wins, so /audit/auth is not /audit). */
-const navItemOf = (p: string) => [...NAV].sort((a, b) => b.href.length - a.href.length).find((n) => isActive(p, n.href));
+const navItemOf = (p: string) => [...NAV].sort((a, b) => b.href.length - a.href.length).find((n) => onItem(p, n));
 
 /**
  * Top bar breadcrumb: the nav page the path belongs to, only when the viewer may open it, so a page the role can't
  * open ("Page not found") doesn't name itself in the breadcrumb. A sub-page adds its own crumbs (PageHeader's trail).
  */
 export function crumbs(pathname: string, perms: ReadonlySet<PermissionName>): Crumb[] {
+  if (clean(pathname) === "/spaces") return []; // the no-space screen: "Members" would name a page the caller can't open
   const top = navItemOf(clean(pathname));
   return top && (top.perm === null || perms.has(top.perm)) ? [{ label: top.label, href: top.href, icon: top.icon }] : [];
 }
 
-/** True on a page below its nav page (/users/<id>, /me/security): the nav crumb links back, the page's own trail follows. */
-export const isSubPage = (pathname: string) => { const p = clean(pathname); const top = navItemOf(p); return !!top && top.href !== p; };
+/**
+ * True on a page below its nav page (/users/<id>, /me/security): the nav crumb links back, the page's own trail
+ * follows. A space's page (/spaces/<id>/members) is its nav page itself: the space is named in the switcher, not the
+ * breadcrumb.
+ */
+export const isSubPage = (pathname: string) => {
+  const p = clean(pathname);
+  const top = navItemOf(p);
+  return !!top && top.href !== p && !/^\/spaces\/[^/]+\/[^/]+$/.test(p);
+};
 
 /**
  * The permission a signed-in page needs, by path: its nav page's, with the finer rules of sub-pages (/users/new needs

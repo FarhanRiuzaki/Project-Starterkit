@@ -1,5 +1,6 @@
 import type { CategorySlot, StatusChipProps } from "@starterkit/ui/ds";
 import { type Health, type StatusTone, toStatusTone } from "@starterkit/ui/lib/status";
+import type { SpaceRole } from "@starterkit/shared/spaces";
 
 /**
  * Status chips by meaning: every status, state or result chip takes its colour from this one map, through
@@ -35,10 +36,12 @@ export function statusChips<K extends string>(table: Record<K, readonly [StatusM
  * of values is a CategoryChip whose hue comes from this one map, so the same value has the same colour on every
  * screen. Within a set every value has a hue of its own; the plain or starting member is neutral. Sets that are all
  * neutral need no entry here: pass `slot="neutral"`. Roles keep their chart slots, apart from the green and amber of
- * the status pills beside them (Superadmin violet, Admin blue, Viewer grey: design-system §3.3).
+ * the status pills beside them (Superadmin violet, Admin blue, Viewer grey: design-system §3.3). Space roles take the
+ * category hues, apart from the app roles' chart slots.
  */
 export const CATEGORIES = {
   role: { Superadmin: 4, Admin: 1, Viewer: "neutral" },
+  spaceRole: { space_admin: "violet", maker: "teal", checker: "pink", viewer: "neutral" } satisfies Record<SpaceRole, CategorySlot>,
 } as const satisfies Record<string, Record<string, CategorySlot>>;
 
 export type CategoryDomain = keyof typeof CATEGORIES;

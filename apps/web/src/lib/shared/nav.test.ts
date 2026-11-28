@@ -1,19 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { activeChild, crumbs, isActive, isSubPage, NAV, navFor, pagePerm, type NavItem } from "./nav";
+import { activeChild, crumbs, isActive, isSubPage, NAV, navFor, onItem, pagePerm, spaceEntry, type NavItem } from "./nav";
 import { DEFAULT_PREFS, viewHref } from "./prefs";
 import { PERMISSIONS } from "@starterkit/shared/permissions";
 
 const labels = (perms: Parameters<typeof navFor>[0]) => navFor(perms).flatMap((s) => s.items.map((i) => i.label));
 
 describe("navFor", () => {
-  it("user.view sees Dashboard, Users, Design system, Profile only", () => {
-    expect(labels(new Set(["user.view"]))).toEqual(["Dashboard", "Users", "Design system", "Profile"]);
+  it("user.view sees Dashboard, Members, Users, Design system, Profile only", () => {
+    expect(labels(new Set(["user.view"]))).toEqual(["Dashboard", "Members", "Users", "Design system", "Profile"]);
   });
 
   it("no permissions: items without a permission only; empty groups disappear", () => {
     const sections = navFor(new Set());
-    expect(sections.map((s) => s.id)).toEqual(["main", "personal"]);
-    expect(labels(new Set())).toEqual(["Dashboard", "Design system", "Profile"]);
+    expect(sections.map((s) => s.id)).toEqual(["main", "space", "personal"]);
+    expect(labels(new Set())).toEqual(["Dashboard", "Members", "Design system", "Profile"]);
   });
 
   it("all permissions: every item, the brief's eight keeping their order (a new module's item goes anywhere between)", () => {
@@ -27,6 +27,40 @@ describe("navFor", () => {
   it("shortcuts are unique", () => {
     const keys = NAV.map((n) => n.shortcut).filter(Boolean);
     expect(new Set(keys).size).toBe(keys.length);
+  });
+});
+
+describe("space group", () => {
+  const S = "/spaces/5b0c1f2e-0000-4000-8000-000000000000";
+  it("in no space the Space group is gone, other permitted items stay; a space.manage holder keeps it (Create space on /spaces)", () => {
+    expect(navFor(new Set(), true).map((s) => s.id)).toEqual(["main", "personal"]);
+    expect(navFor(new Set(["space.manage"]), true).map((s) => s.id)).toContain("space");
+    expect(navFor(new Set(), false).map((s) => s.id)).toContain("space");
+  });
+  it("Members (G E) is the entry /spaces, active there and on a space's members page and below", () => {
+    const m = NAV.find((n) => n.space === "members")!;
+    expect([m.label, m.href, m.shortcut, m.group, m.perm]).toEqual(["Members", "/spaces", "G E", "space", null]);
+    for (const p of ["/spaces", `${S}/members`, `${S}/members/x`]) expect(onItem(p, m), p).toBe(true);
+    for (const p of ["/spacesx", `${S}/membersx`, "/users"]) expect(onItem(p, m), p).toBe(false);
+  });
+  it("a space's page is its nav page itself (the space is in the switcher); /spaces names nothing", () => {
+    const all = new Set(PERMISSIONS);
+    expect(crumbs(`${S}/members`, all).map((c) => c.label)).toEqual(["Members"]);
+    expect(crumbs("/spaces", all)).toEqual([]);
+    expect(isSubPage(`${S}/members`)).toBe(false);
+    expect(pagePerm(`${S}/members`)).toBeNull(); // membership: the API decides (page-guard openSpace)
+  });
+});
+
+describe("spaceEntry: where the space entry opens (its redirect and the navigation's link)", () => {
+  const [A, B, C] = [{ id: "a" }, { id: "b" }, { id: "c" }];
+  it("the space being viewed, else the remembered one while it is listed, else the first; none: null", () => {
+    expect(spaceEntry("members", [A, B, C], "b")).toBe("/spaces/b/members");
+    expect(spaceEntry("members", [A, B, C], "b", "c")).toBe("/spaces/c/members");
+    expect(spaceEntry("members", [B, A], "gone")).toBe("/spaces/b/members");
+    expect(spaceEntry("members", [A], "a", "gone")).toBe("/spaces/a/members");
+    expect(spaceEntry("members", [], null)).toBeNull();
+    expect(spaceEntry("members", [{ id: "a/b" }], null)).toBe("/spaces/a%2Fb/members");
   });
 });
 

@@ -47,7 +47,9 @@ function screenFiles(fs: F[], page: F): F[] {
 const renders = (xs: F[], tag: string) => xs.some(({ src }) => new RegExp(`<${tag}\\b`).test(strip(src)));
 
 /** Pages that render no screen of their own, with the reason. */
-const NO_SCREEN: Record<string, string> = {};
+const NO_SCREEN: Record<string, string> = {
+  "/spaces": "an entry: redirects to a space's members; with no space at all, the \"not a member of any space\" card (NoSpace)",
+};
 /** Pages not on the anatomy yet, with the reason; a stale entry fails. */
 const PENDING: Record<string, string> = {};
 /** A form page: create, edit, the profile. */

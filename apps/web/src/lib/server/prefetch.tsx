@@ -9,12 +9,14 @@ import { ActivityQuery, AuthLogQuery } from "@starterkit/shared/contracts/audit"
 import { SessionListQuery } from "@starterkit/shared/contracts/me";
 import { ProjectListQuery } from "@starterkit/shared/contracts/projects";
 import { PermissionListQuery, RoleListQuery } from "@starterkit/shared/contracts/rbac";
+import { SpaceMemberListQuery } from "@starterkit/shared/contracts/spaces";
 import { UserListQuery } from "@starterkit/shared/contracts/users";
 import {
-  ACTIVITY, AUTH_LOG, activityEntry, dashboardRead, ME_KEY, MY_SESSIONS, PERMISSIONS_TABLE, projectDetail, PROJECTS, roleKey, roleOptions, roleUrl, ROLES, SUPERADMINS,
-  type TableDef, userDetail as userDetailQuery, USERS, userSessions as userSessionsTable,
+  ACTIVITY, AUTH_LOG, activityEntry, dashboardRead, ME_KEY, MY_DEVICES, MY_SESSIONS, PERMISSIONS_TABLE, projectDetail, PROJECTS, roleKey, roleOptions, roleUrl, ROLES,
+  SPACE_MEMBERS, spaceDetail, spaceOptions, SUPERADMINS, type TableDef, userDetail as userDetailQuery, userDevices as userDevicesQuery, USERS,
+  userSessions as userSessionsTable, userSpaces as userSpacesQuery,
 } from "@/lib/shared/queries";
-import { readTable, tableRequest } from "@/lib/shared/table-state";
+import { facetsRequest, readTable, tableRequest } from "@/lib/shared/table-state";
 import { backendJson, v1Path } from "./backend";
 import { getSession } from "./session";
 
@@ -22,7 +24,8 @@ import { getSession } from "./session";
  * One first-page read of a screen: the browser hook's query key and the `/api/...` URL the hook fetches (null = the
  * request would be the route's 400: nothing to prefetch).
  */
-export type Read = { key: QueryKey; path: string | null };
+/** `also`: reads that go with it (a list's filter counts), prefetched beside it. */
+export type Read = { key: QueryKey; path: string | null; also?: readonly Read[] };
 
 export type SearchParams = Record<string, string | string[] | undefined>;
 /** Next's `searchParams` prop → URLSearchParams (`get` = the first value, as in the browser). */
@@ -37,9 +40,11 @@ export function toSearch(sp: SearchParams): URLSearchParams {
  * A request the route's schema would reject (400) reads nothing.
  */
 export function table<F extends Record<string, string>, Q>(def: TableDef<F>, sp: URLSearchParams, schema: z.ZodType<Q>): Read {
-  const { url } = tableRequest(def.path, readTable(sp, def.spec), def.spec, def.params, { search: sp, keys: def.rawFilters ?? [] });
+  const { url, filterQuery } = tableRequest(def.path, readTable(sp, def.spec), def.spec, def.params, { search: sp, keys: def.rawFilters ?? [] });
   const ok = schema.safeParse(filterQueryValues(new URL(url, "http://local").searchParams)).success;
-  return { key: [def.key, url], path: ok ? url : null };
+  // its filter counts under the same filters: the screen reads them beside the rows, no request after hydration
+  const facets = def.facets ? facetsRequest(def.path, filterQuery) : null;
+  return { key: [def.key, url], path: ok ? url : null, ...(facets ? { also: [{ key: [def.key, facets], path: ok ? facets : null }] } : {}) };
 }
 
 /** What each screen reads first (app/(main)/** page.tsx lists its own), each the GET its browser hook sends. */
@@ -47,11 +52,14 @@ export const reads = {
   dashboard: (sp = new URLSearchParams()): Read => dashboardRead(sp),
   me: (): Read => ({ key: ME_KEY, path: "/api/me" }),
   mySessions: (sp: URLSearchParams) => table(MY_SESSIONS, sp, SessionListQuery),
+  myDevices: (): Read => ({ key: MY_DEVICES.key, path: MY_DEVICES.url }),
   users: (sp: URLSearchParams) => table(USERS, sp, UserListQuery),
   roleOptions: (): Read => ({ key: roleOptions().key, path: roleOptions().url }),
   superadmins: (): Read => ({ key: SUPERADMINS.key, path: SUPERADMINS.url }),
   user: (id: string): Read => ({ key: userDetailQuery(id).key, path: userDetailQuery(id).url }),
   userSessions: (id: string, sp: URLSearchParams) => table(userSessionsTable(id), sp, SessionListQuery),
+  userDevices: (id: string): Read => ({ key: userDevicesQuery(id).key, path: userDevicesQuery(id).url }),
+  userSpaces: (id: string): Read => ({ key: userSpacesQuery(id).key, path: userSpacesQuery(id).url }),
   roles: (sp: URLSearchParams) => table(ROLES, sp, RoleListQuery),
   role: (id: string): Read => ({ key: roleKey(id), path: roleUrl(id) }),
   permissions: (sp: URLSearchParams) => table(PERMISSIONS_TABLE, sp, PermissionListQuery),
@@ -60,6 +68,9 @@ export const reads = {
   authLog: (sp: URLSearchParams) => table(AUTH_LOG, sp, AuthLogQuery),
   projects: (sp: URLSearchParams) => table(PROJECTS, sp, ProjectListQuery),
   project: (id: string): Read => ({ key: projectDetail(id).key, path: projectDetail(id).url }),
+  spaceOptions: (): Read => ({ key: spaceOptions().key, path: spaceOptions().url }),
+  space: (id: string): Read => ({ key: spaceDetail(id).key, path: spaceDetail(id).url }),
+  spaceMembers: (id: string, sp: URLSearchParams) => table(SPACE_MEMBERS(id), sp, SpaceMemberListQuery),
 };
 
 /**
@@ -85,7 +96,8 @@ export async function prefetchState(token: string, list: readonly Read[], req?: 
  * filled on the first paint and the browser doesn't fetch it again. Without a full session nothing is read (the
  * layout sends the browser to sign-in).
  */
-export async function Prefetch({ reads: list, children }: { reads: readonly Read[]; children: ReactNode }) {
+export async function Prefetch({ reads, children }: { reads: readonly Read[]; children: ReactNode }) {
+  const list = reads.flatMap((r) => [r, ...(r.also ?? [])]);
   const s = await getSession();
   const state = s.token && s.csrf ? await prefetchState(s.token, list, { headers: await headers() }) : undefined;
   return <Hydrate state={state}>{children}</Hydrate>;

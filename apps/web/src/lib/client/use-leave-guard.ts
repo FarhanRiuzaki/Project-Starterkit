@@ -11,7 +11,7 @@ export function holdLeaving(fn: (href: string) => void): () => void {
   return () => { if (holder === fn) holder = null; };
 }
 /**
- * A navigation made in code (the page search, the G shortcuts) asks here first: true when a form
+ * A navigation made in code (the page search, the G shortcuts, the space switcher) asks here first: true when a form
  * with unsaved edits holds it (its Leave question opens), false to go ahead.
  */
 export function leaveHeld(href: string): boolean {

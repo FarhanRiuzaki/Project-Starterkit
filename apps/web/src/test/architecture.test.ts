@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { pagePerm } from "@/lib/shared/nav";
 import { VIEW_PAGES } from "@/lib/shared/prefs";
 import { BRAND } from "@starterkit/shared/brand";
+import { SPACE_ROLES } from "@starterkit/shared/spaces";
 import { INTENTS } from "@starterkit/ui/ds";
 import { importsIn, importsOf, read, REPO, repoRel, scan, SHARED_SRC, strip, UI_SRC, WEB_SRC } from "./scan";
 
@@ -231,7 +232,8 @@ function runtimeViolations(fs: F[]): string[] {
  * and activity entries of every other endpoint live in the API (apps/api/test/architecture/conformance.test.ts).
  */
 const ROUTE_FILES = [
-  "app/api/[...path]/route.ts", "app/api/auth/2fa/route.ts", "app/api/auth/forgot/route.ts", "app/api/auth/login/route.ts",
+  "app/api/[...path]/route.ts", "app/api/auth/2fa/route.ts", "app/api/auth/device/forget/route.ts", "app/api/auth/device/route.ts",
+  "app/api/auth/forgot/route.ts", "app/api/auth/login/route.ts",
   "app/api/auth/logout/route.ts", "app/api/auth/oauth/[provider]/callback/route.ts", "app/api/auth/oauth/[provider]/mock-authorize/route.ts",
   "app/api/auth/oauth/[provider]/route.ts", "app/api/auth/reset/route.ts",
 ].map((r) => WEB + r);
@@ -349,6 +351,22 @@ const NAME = new RegExp(`\\b${BRAND.name}\\b`);
 const brandViolations = (fs: F[]) => fs.filter(({ r, src }) => r !== BRAND_HOME && NAME.test(src)).map(({ r }) => `${r}: write BRAND.name, not the product name`);
 
 /** Each signed-in page.tsx guards with the permission pagePerm gives its path (the layout's 404 check uses pagePerm). */
+/**
+ * A space permission decision reads SPACE_ACTION through `mayDo` (`packages/shared/src/spaces.ts`), the lists the API's
+ * space guards name, never a role literal in feature, component or page code: the web can offer an action only to the
+ * roles the API accepts. A label goes through ROLE_LABEL; the design system's sample data and tests are outside. A
+ * member rule about one role itself (not who may act) is allowlisted per file and role, with its reason.
+ */
+const SPACE_ROLE_LITERAL = new RegExp(`["'\`](${SPACE_ROLES.join("|")})["'\`]`, "g");
+const SPACE_ROLE_LITERAL_ALLOWED: Record<string, string> = {
+  [`${WEB}features/spaces/members-page.tsx space_admin`]: "the last active space admin can't be removed (LAST_SPACE_ADMIN), the API's 409",
+  [`${WEB}components/role-checklist.tsx space_admin`]: "the last space admin's role is locked (LAST_SPACE_ADMIN)",
+};
+const spaceRoleLiteralHits = (fs: F[]) => fs
+  .filter(({ r }) => /\.tsx?$/.test(r) && !/\.test\.tsx?$/.test(r) && [`${WEB}features/`, `${WEB}components/`, `${WEB}app/`].some((p) => r.startsWith(p)) && !r.startsWith(`${WEB}features/ds/`))
+  .flatMap(({ r, src }) => strip(src).split("\n").flatMap((l, i) => [...l.matchAll(SPACE_ROLE_LITERAL)].map((m) => ({ key: `${r} ${m[1]}`, at: `${r}:${i + 1} "${m[1]}"` }))));
+const spaceRoleLiteralViolations = (fs: F[]) => spaceRoleLiteralHits(fs).filter((h) => !(h.key in SPACE_ROLE_LITERAL_ALLOWED)).map((h) => `${h.at}: use mayDo(roles, <SpaceAction>)`);
+
 function pageGuardViolations(fs: F[]): string[] {
   return fs.filter(({ r }) => r.startsWith(`${WEB}app/(main)/`) && r.endsWith("/page.tsx")).flatMap(({ r, src }) => {
     const route = r.slice(`${WEB}app/(main)`.length, -"/page.tsx".length).replace(/\[\w+\]/g, "x") || "/";
@@ -424,6 +442,12 @@ describe("architecture", () => {
 
   it("apps/web writes no UTC offset or zone label (APP_UTC_OFFSET_SEC, APP_TIME_ZONE_LABEL, formatDate…)", () => {
     expect(zoneViolations(files)).toEqual([]);
+  });
+
+  it("a space permission decision reads SPACE_ACTION (mayDo), never a role literal; the allowlist has no stale entry", () => {
+    expect(spaceRoleLiteralViolations(files)).toEqual([]);
+    const hit = new Set(spaceRoleLiteralHits(files).map((h) => h.key));
+    expect(Object.keys(SPACE_ROLE_LITERAL_ALLOWED).filter((k) => !hit.has(k))).toEqual([]);
   });
 
   it("each signed-in page guards with the permission pagePerm gives its path", () => {
@@ -737,6 +761,7 @@ describe("architecture checkers (fixtures)", () => {
       g(`${WEB}lib/server/a.ts`, `import { SQL } from "bun";\nimport { Database } from "bun:sqlite";\nimport { Pool } from "pg";`),
       g(`${WEB}lib/server/b.ts`, `import { createApp } from "@starterkit/api/app";\nimport { sql } from "../../../../api/src/db/client";`),
       g(`${WEB}lib/server/ok.ts`, `import { randomUUID } from "node:crypto";\nimport { z } from "zod";\nimport { BRAND } from "@starterkit/shared/brand";
+import { SPACE_ROLES } from "@starterkit/shared/spaces";
 import { INTENTS } from "@starterkit/ui/ds";\nimport x from "bunyan";`),
       g(`${UI}lib/c.ts`, `import { SQL } from "bun";`),
     ])).toEqual([
@@ -872,6 +897,22 @@ import { INTENTS } from "@starterkit/ui/ds";\nimport x from "bunyan";`),
       f(`${WEB}features/c/page.tsx`, `import { cols } from "./c-columns"; <ColumnsMenu columns={cols} /> <DataTable columns={cols} />`),
       f(`${WEB}features/d/list.tsx`, `const c = [{ key: "at", defaultHidden: false }]; <DataTable columns={c} />`),
     ])).toEqual([`${WEB}features/b/list.tsx: a defaultHidden column without ColumnsMenu`, `${WEB}features/c/list.tsx: a defaultHidden column (${WEB}features/c/c-columns.tsx) without ColumnsMenu`]);
+  });
+
+  it("fixture: a role literal deciding a space permission is caught in features, components and pages; mayDo, labels, ds samples, tests and allowlisted rules pass", () => {
+    expect(spaceRoleLiteralViolations([
+      f(`${WEB}features/x/a.tsx`, `const canEdit = roles.some((r) => r === "space_admin" || r === 'checker');`),
+      f(`${WEB}components/x/b.ts`, "const maker = roles.includes(`maker`);"),
+      f(`${WEB}app/(main)/x/page.tsx`, `const canManage = space.roles.includes("space_admin");`),
+      f(`${WEB}features/x/c.tsx`, `const ok = mayDo(roles, "manageMembers"); const l = ROLE_LABEL[r]; // "checker" in a comment`),
+      f(`${WEB}features/ds/d.tsx`, `const [role] = useState("viewer");`),
+      f(`${WEB}features/x/e.test.ts`, `expect(mayDo(["maker"], "manageMembers")).toBe(false);`),
+      f(`${WEB}features/spaces/members-page.tsx`, `const activeAdmin = (m) => m.active && m.roles.includes("space_admin"); const x = m.roles.includes("maker");`),
+    ])).toEqual([
+      `${WEB}features/x/a.tsx:1 "space_admin": use mayDo(roles, <SpaceAction>)`, `${WEB}features/x/a.tsx:1 "checker": use mayDo(roles, <SpaceAction>)`,
+      `${WEB}components/x/b.ts:1 "maker": use mayDo(roles, <SpaceAction>)`, `${WEB}app/(main)/x/page.tsx:1 "space_admin": use mayDo(roles, <SpaceAction>)`,
+      `${WEB}features/spaces/members-page.tsx:1 "maker": use mayDo(roles, <SpaceAction>)`,
+    ]);
   });
 
   it("fixture: a shared file outside contracts/ importing zod", () => {

@@ -7,13 +7,12 @@ import { ShortcutsIcon } from "@starterkit/ui/ui/icons";
 import { Dialog, DialogContent, DialogTitle } from "@starterkit/ui/ui/dialog";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/lib/client/auth-context";
-import { usePrefs } from "@/lib/client/prefs-context";
 import { navFor } from "@/lib/shared/nav";
-import { viewHref } from "@/lib/shared/prefs";
 import { leaveHeld } from "@/lib/client/use-leave-guard";
 import { goKeys } from "@/lib/shared/shortcuts";
 import { openShortcuts } from "./command-palette";
 import { NavGlyph } from "./nav-icon";
+import { useNavHref } from "./sidebar";
 
 const PLACEHOLDER = "Search pages";
 
@@ -21,11 +20,11 @@ const PLACEHOLDER = "Search pages";
  * The ⌘K dialog (cmdk). Loaded on first open by CommandPalette, so cmdk is not in any route's first load. On a phone it
  * hangs from the top edge (`phone="top"`), its results at most half the screen, so the keyboard doesn't cover them.
  */
-export function PaletteDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
+export function PaletteDialog({ open, onOpenChange, noSpace }: { open: boolean; onOpenChange: (o: boolean) => void; noSpace: boolean }) {
   const router = useRouter();
   const { perms } = useAuth();
-  const { prefs } = usePrefs();
-  const go = (href: string) => { onOpenChange(false); const to = viewHref(href, prefs); if (!leaveHeld(to)) router.push(to); };
+  const navHref = useNavHref();
+  const go = (href: string) => { onOpenChange(false); const to = navHref(href); if (!leaveHeld(to)) router.push(to); };
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent phone="top" showCloseButton={false} className="top-24 translate-y-0 p-0 md:max-w-xl">
@@ -36,7 +35,7 @@ export function PaletteDialog({ open, onOpenChange }: { open: boolean; onOpenCha
             <CommandEmpty>No pages match.</CommandEmpty>
             <CommandGroup heading="Pages">
               {/* A submenu's pages follow their item ("Design system / Forms"); a child on the item's own path is the item. */}
-              {navFor(perms).flatMap((s) => s.items).flatMap((n) => [n, ...(n.children ?? []).filter((c) => c.href !== n.href)
+              {navFor(perms, noSpace).flatMap((s) => s.items).flatMap((n) => [n, ...(n.children ?? []).filter((c) => c.href !== n.href)
                 .map((c) => ({ href: c.href, label: `${n.label} / ${c.label}`, icon: n.icon, shortcut: "" }))]).map((n) => (
                 <CommandItem key={n.href} value={`${n.label} ${n.href}`} onSelect={() => go(n.href)}>
                   <NavGlyph icon={n.icon} />{n.label}{n.shortcut && <span className="ml-auto"><Kbd keys={goKeys(n.shortcut)} /></span>}

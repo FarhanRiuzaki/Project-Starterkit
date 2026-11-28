@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { SPACE_ROLES } from "@starterkit/shared/spaces";
 import { CATEGORIES, categoryChip, STATUS_TONE, statusChip, statusChips, statusTone } from "./categories";
 
 describe("status tones: one map from a status's meaning to its chip colour", () => {
@@ -23,6 +24,11 @@ describe("categories (design-system §5.8): one slot per categorical value, neve
   it("roles: Superadmin violet, Admin blue, Viewer neutral; another role the caller's fallback", () => {
     expect(["Superadmin", "Admin", "Viewer"].map((r) => categoryChip("role", r))).toEqual([4, 1, "neutral"]);
     expect(categoryChip("role", "Auditor", 3)).toBe(3);
+  });
+  it("space roles: each role its own hue, Viewer neutral; every space role is in the map", () => {
+    expect(SPACE_ROLES.map((r) => categoryChip("spaceRole", r))).toEqual(["violet", "teal", "pink", "neutral"]);
+    expect(Object.keys(CATEGORIES.spaceRole).sort()).toEqual([...SPACE_ROLES].sort());
+    expect(categoryChip("spaceRole", "owner")).toBe("neutral");
   });
   it("within a set every value but the neutral one has a slot of its own", () => {
     for (const [domain, map] of Object.entries(CATEGORIES)) {
