@@ -376,6 +376,7 @@ the same size and line height. Keep helper copy concise enough to preserve its l
 the New user username hint lists the same allowed characters in a shorter sentence. Preserve the full behavior
 when shortening copy; the showcase pricing note may wrap to retain when taxes are calculated.
 Audit time cells use the sans caption so the 12 px absolute time does not add a line to narrow Comfortable rows.
+RelativeTime's short absolute date stays on one line under a coarse pointer for the same reason.
 The source guard in `tokens.test.ts` checks px, rem and font shorthand; it also rejects em shrinking because a
 12 px caption parent would fall below the floor. Use a shared role instead of a relative font-size override.
 The only first-party 11 px exceptions are chart axis ticks (`charts/chart-theme.ts`, shared by the bar and

@@ -96,6 +96,21 @@ for (const log of ["auth", "activity"]) {
   });
 }
 
+test("coarse 768 px Users and Projects keep Comfortable rows when absolute dates are visible", async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, storageState: AUTH_STATE, viewport: { width: 768, height: 900 }, hasTouch: true, reducedMotion: "reduce" });
+  const page = await context.newPage();
+  try {
+    for (const route of ["users", "projects"]) {
+      await page.goto(`/${route}`);
+      const rows = page.locator("table tbody tr");
+      await expect(rows).toHaveCount(15);
+      await page.evaluate(() => document.fonts.ready);
+      expect(await rows.evaluateAll(nodes => nodes.map(e => e.getBoundingClientRect().height))).toEqual(Array(15).fill(52));
+      await expectNoHorizontalScroll(page);
+    }
+  } finally { await context.close(); }
+});
+
 test("showcase helper copy stays readable and spring values retain their phone line counts", async ({ page, isMobile }) => {
   test.skip(!isMobile, "the narrow reference where larger captions can wrap");
   await page.goto("/ds/forms");
