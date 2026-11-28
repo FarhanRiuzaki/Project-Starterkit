@@ -46,14 +46,12 @@ describe("PageHeader destination scope", () => {
 });
 
 describe("PageHeader on phone", () => {
-  it("the scope and description wrap at every width and come before the actions: the title row takes the phone row", () => {
+  it("the scope and description wrap at every width, never truncated; on phone the actions share the title row and the paragraph follows", () => {
     route.path = "/users";
     const out = renderToStaticMarkup(h(TooltipProvider, null, h(PageHeader, { title: "Users", description: "Accounts that can sign in.", actions: h("button", null, "Create user") })));
     expect(out).not.toContain("truncate");
-    expect(out).not.toContain("order-last");
-    expect(out).toMatch(/<div class="[^"]*max-md:basis-full[^"]*"><h1/);
-    expect(out).toMatch(/<p class="[^"]*max-md:grow max-md:basis-48[^"]*"><span data-slot="page-scope">/);
-    expect(out.indexOf("Accounts that can sign in.")).toBeLessThan(out.indexOf("Create user"));
+    expect(out).not.toMatch(/md:flex/);
+    expect(out).toMatch(/<p class="[^"]*max-md:order-last max-md:basis-full[^"]*"><span data-slot="page-scope">Organization-wide<\/span> <span>· Accounts that can sign in.<\/span><\/p>/);
     route.path = "/";
   });
 });

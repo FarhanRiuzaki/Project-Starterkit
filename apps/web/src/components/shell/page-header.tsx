@@ -86,7 +86,7 @@ function MoreMenu({ actions, onConfirm }: { actions: HeaderAction[]; onConfirm: 
  * one sentence of scope under the title. On a sub-page the title is also the top bar breadcrumb's last crumb, after the
  * nav page and any parents in `trail` ("Users / Rina Wulandari / Edit user"). The title wraps. Known scope shares the
  * subtitle with the description (one paragraph that wraps at every width, never truncated), or the title row when there
- * is no description. On phone the subtitle comes before the actions, in reading and visual order (ui-standard §1).
+ * is no description. On phone the actions share the title row and the subtitle follows underneath (ui-standard §1).
  * `actions` stay visible at every width; `more`
  * (secondary actions) follow them as buttons from 768 px and fold into a "More actions" menu below, both in the server
  * HTML and switched by CSS. A destructive `more` action is in that menu at every width and opens its confirmation.
@@ -103,18 +103,18 @@ export function PageHeader({ title, crumb, status, actions, more, description, t
   const extra = more?.length ? more : null;
   const [asking, setAsking] = useState<Confirmed | null>(null);
   return (
-    <header data-slot="page-header" className={description ? "flex flex-wrap items-start gap-x-3 gap-y-3 max-md:gap-y-1" : "flex flex-wrap items-start gap-x-3 gap-y-3"}>
-      {/* Phone, with a description: the title row takes the whole row; the description follows, and the actions sit
-          beside its first line while they fit (it wraps from 12rem first), else on a row of their own after it. */}
-      <div className={(scope ? "grid min-w-0 max-w-full flex-1 gap-1" : "grid min-w-0 gap-1") + (description ? " max-md:contents" : "")}>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 max-md:basis-full">
+    <header data-slot="page-header" className={scope && description ? "flex flex-wrap items-start gap-x-3 gap-y-3 max-md:gap-y-1" : "flex flex-wrap items-start gap-x-3 gap-y-3"}>
+      {/* Phone, with scope and description: the actions share the title row (under the title when it is too long to
+          share it) and the scope paragraph takes the full row underneath. From 768 px it wraps beside the actions. */}
+      <div className={scope ? "grid min-w-0 max-w-full flex-1 gap-1" + (description ? " max-md:contents" : "") : "grid min-w-0 gap-1"}>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <h1 tabIndex={-1} className="min-w-0 text-title-1 wrap-anywhere text-fg">{title}</h1>
           {status}
           {!description && scopeLabel}
         </div>
-        {description && (scope ? <p className="min-w-0 max-w-[72ch] text-body-sm wrap-anywhere text-fg-3 max-md:grow max-md:basis-48">
+        {description && (scope ? <p className="min-w-0 max-w-[72ch] text-body-sm wrap-anywhere text-fg-3 max-md:order-last max-md:basis-full">
           <span data-slot="page-scope">{scope}</span> <span>· {description}</span>
-        </p> : <div className="min-w-0 max-w-[72ch] text-body-sm wrap-anywhere text-fg-3 max-md:grow max-md:basis-48">{description}</div>)}
+        </p> : <div className="max-w-[72ch] text-body-sm wrap-anywhere text-fg-3">{description}</div>)}
       </div>
       {(actions || extra) && (
         <div className="ml-auto flex flex-wrap items-center gap-2">
