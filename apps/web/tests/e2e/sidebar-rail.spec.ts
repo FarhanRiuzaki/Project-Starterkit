@@ -94,7 +94,21 @@ test("1440 sidebar and 390 drawer: Main, Space, Access, Configuration, Audit, Pe
   expect(await groupsOf(nav)).toEqual(expected);
   for (const g of GROUPS) await expect(nav.getByText(g, { exact: true })).toBeVisible();
   await expect(nav.getByText("Open API", { exact: true })).toHaveCount(0);
-  // The account menu stays on screen under the longer list (the list scrolls inside the sidebar, 900 px high window).
+  // 1440 x 900, every permission, the catalog on: with no submenu open the whole list fits, so the sidebar doesn't scroll
+  // and nothing is cut at its bottom edge. Closed, Approvals lists only Waiting for me (D5); All requests, at
+  // /approvals itself, waits until Approvals is open (nav.ts listedChildren).
+  const box = nav.locator('[class*="overflow-y"]').first();
+  for (const path of ["/", "/users", "/projects"]) {
+    await page.goto(path);
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await expect(nav.getByRole("link", { name: "Waiting for me", exact: true })).toBeVisible();
+    await expect(nav.getByRole("link", { name: "All requests", exact: true })).toHaveCount(0);
+    expect(await box.evaluate((b) => b.scrollHeight - b.clientHeight), path).toBeLessThanOrEqual(1);
+    for (const el of await nav.locator('a:visible, [id^="nav-section-"]:visible').all()) await expect(el, path).toBeInViewport({ ratio: 1 });
+  }
+  await page.goto("/approvals");
+  await expect(nav.getByRole("link", { name: "All requests", exact: true })).toBeVisible();
+  // A submenu open may make the list scroll inside the sidebar; the account menu stays on screen.
   await page.goto("/integrations");
   await expect(page.getByRole("button", { name: /, account menu$/ })).toBeInViewport({ ratio: 1 });
 
@@ -106,6 +120,8 @@ test("1440 sidebar and 390 drawer: Main, Space, Access, Configuration, Audit, Pe
     const drawer = p.locator('[data-slot="drawer-content"]').getByRole("navigation", { name: "Menu", exact: true });
     await expect(drawer.getByRole("link", { name: "Integrations", exact: true })).toBeAttached();
     expect(await groupsOf(drawer)).toEqual(expected);
+    await expect(drawer.getByRole("link", { name: "Waiting for me", exact: true })).toBeAttached();
+    await expect(drawer.getByRole("link", { name: "All requests", exact: true })).toHaveCount(0);
   } finally { await phone.close(); }
 
 });

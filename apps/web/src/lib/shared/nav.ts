@@ -7,7 +7,7 @@ export type NavGroup = "main" | "space" | "access" | "configuration" | "audit" |
  * `shortcut` is "" for an item without one; `perm` null = every signed-in user. `children`, listed under the item in
  * the sidebar while its section is open: views of its own page (same path, a filter in the query) or pages below it
  * (a sub-route: another path), which share the item's permission (`pagePerm`) and breadcrumb. Children that are all
- * views of the item's own page are listed at all times (`listsViews`: Approvals' Waiting for me).
+ * views of the item's own page, at an address of their own, are listed at all times (`listedChildren`: Approvals' Waiting for me).
  * `space`: a page every space has, at /spaces/<id>/<space>; `href` is its entry, which opens the current space's
  * (app/(main)/spaces/page.tsx), and the item is active on that page and below it.
  * `actions`: tasks the page search offers under "Actions", each only a link to a page below the item ("Create user" →
@@ -114,10 +114,17 @@ export type Crumb = { label: string; href?: string; icon?: NavIcon };
  * without the key matches its absence).
  */
 /**
- * An item whose children are only views of its own page (Approvals: Waiting for me, All requests) lists them in the
- * sidebar and the drawer at all times, not only while it is open: each view is a destination of its own (D5).
+ * The children the sidebar and the drawer list under item `n`: all of them while its page is open (`active`). Closed,
+ * an item whose children are only views of its own page (Approvals: Waiting for me, All requests) still lists each view
+ * with an address of its own, a destination of its own (D5: Waiting for me); a view at the item's own address (All
+ * requests, /approvals) adds nothing beside the item's link, so it waits until the item is open. Any other item lists
+ * none while closed. The rail lists children in the item's menu, all of them.
  */
-export const listsViews = (n: NavItem): boolean => !!n.children?.length && n.children.every((c) => c.href.split("?")[0] === n.href);
+export function listedChildren(n: NavItem, active: boolean): readonly NavChild[] {
+  const children = n.children ?? [];
+  if (active) return children;
+  return children.every((c) => c.href.split("?")[0] === n.href) ? children.filter((c) => c.href !== n.href) : [];
+}
 
 export function activeChild(item: NavItem, pathname: string, sp: URLSearchParams): NavChild | null {
   const p = clean(pathname);

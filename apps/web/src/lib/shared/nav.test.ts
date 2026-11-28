@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { actionsFor, activeChild, crumbs, isActive, isShowcasePath, isSubPage, listsViews, NAV, navFor, onItem, pagePerm, spaceEntry, type NavItem } from "./nav";
+import { actionsFor, activeChild, crumbs, isActive, isShowcasePath, isSubPage, listedChildren, NAV, navFor, onItem, pagePerm, spaceEntry, type NavItem } from "./nav";
 import { DEFAULT_PREFS, viewHref } from "./prefs";
 import { PERMISSIONS } from "@starterkit/shared/permissions";
 
@@ -256,8 +256,20 @@ describe("palette actions (actionsFor)", () => {
   });
 });
 
-describe("listsViews: children listed at all times", () => {
-  it("only Approvals, whose children are views of its own page (Waiting for me is always in the navigation, D5)", () => {
-    expect(NAV.filter(listsViews).map((n) => n.label)).toEqual(["Approvals"]);
+describe("listedChildren: the children under an item in the sidebar and the drawer", () => {
+  const listed = (active: boolean) => NAV.map((n) => [n.label, listedChildren(n, active).map((c) => c.label)] as const).filter(([, cs]) => cs.length);
+  it("closed: only Approvals' Waiting for me (D5); All requests, at the item's own address, adds nothing beside the Approvals link", () => {
+    expect(listed(false)).toEqual([["Approvals", ["Waiting for me"]]]);
+  });
+  it("open: every child of the item, Approvals' All requests included", () => {
+    expect(listed(true)).toEqual(NAV.filter((n) => n.children?.length).map((n) => [n.label, n.children!.map((c) => c.label)]));
+    expect(listedChildren(NAV.find((n) => n.href === "/approvals")!, true).map((c) => c.label)).toEqual(["Waiting for me", "All requests"]);
+  });
+  it("the rule is the address, not the label: a closed item of views lists each view whose address differs from its own", () => {
+    const item: NavItem = { href: "/things", label: "Things", icon: "ds", shortcut: "", group: "main", perm: null, children: [
+      { href: "/things?state=open", label: "Open things" }, { href: "/things", label: "All things" }, { href: "/things?mine=1", label: "My things" },
+    ] };
+    expect(listedChildren(item, false).map((c) => c.label)).toEqual(["Open things", "My things"]);
+    expect(listedChildren({ ...item, children: [{ href: "/things/sub", label: "Sub" }, { href: "/things?x=1", label: "X" }] }, false)).toEqual([]);
   });
 });
