@@ -64,7 +64,7 @@ for (const colorScheme of ["light", "dark"] as const) test(`populated ${colorSch
   if (testInfo.project.use.hasTouch) expect(await smallTouchTargets(page)).toEqual([]);
 });
 
-for (const failure of ["network", "conflict", "validation"] as const) test(`${failure}: failed submit keeps note, scroll and focus; retry stays at the controls`, async ({ page }, testInfo) => {
+for (const failure of ["network", "conflict", "validation"] as const) test(`${failure}: failed submit keeps note and focus and brings its alert into view; retry stays at the controls`, async ({ page }, testInfo) => {
   const note = page.getByRole("textbox", { name: "Note", exact: true });
   const text = failure === "validation" ? "x".repeat(NOTE_MAX + 1) : "Checked all material inputs. Keep this note.";
   await note.fill(text);
@@ -83,7 +83,6 @@ for (const failure of ["network", "conflict", "validation"] as const) test(`${fa
   await approve.scrollIntoViewIfNeeded();
   await approve.focus();
   const before = await scroll(page);
-  const position = await approve.boundingBox();
   if (testInfo.project.use.hasTouch) await approve.tap(); else await page.keyboard.press("Enter");
   await expect(approve).toHaveAttribute("aria-busy", "true");
   await expect(approve).toBeFocused();
@@ -104,10 +103,13 @@ for (const failure of ["network", "conflict", "validation"] as const) test(`${fa
   await expect(approve).toBeFocused();
   await expect(approve).toHaveCSS("opacity", "1");
   await expect(reject).toHaveCSS("opacity", "1");
-  expect(await scroll(page)).toEqual(before);
-  expect(await approve.boundingBox()).toEqual(position);
+  // The user's place is kept: never scrolled back up, the button still in view; the page moved down only if the alert
+  // needed it (W2-9 P8: W1-9 kept the scroll fixed, which could leave the alert below the fold).
+  const after = await scroll(page);
+  expect(after.x).toBe(before.x);
+  expect(after.y).toBeGreaterThanOrEqual(before.y);
   await unobscured(approve);
-  await expect(alert).toBeInViewport();
+  await expect(alert).toBeInViewport({ ratio: 1 });
   await page.screenshot({ path: testInfo.outputPath(`failed-${failure}.png`), animations: "disabled", scale: "css" });
   if (failure !== "validation") {
     // A second failure exercises recovery without deciding the shared demo request.
@@ -115,9 +117,43 @@ for (const failure of ["network", "conflict", "validation"] as const) test(`${fa
     await expect.poll(() => attempts).toBe(2);
     await expect(alert).toBeVisible();
     await expect(note).toHaveValue(text);
-    expect(await scroll(page)).toEqual(before);
+    expect(await scroll(page)).toEqual(after);
+    await expect(alert).toBeInViewport({ ratio: 1 });
   }
 });
+
+/**
+ * W2-9 P8 (WCAG 3.3.1, 4.1.3): with Approve ending 5 px above the bottom edge (or as near as the page scrolls), a failed
+ * submit's alert (12 px under the buttons) started below the fold while focus stayed on Approve. Now it comes fully into view, the page scrolled down
+ * only by what it needs; the note and focus stay.
+ */
+for (const [width, height] of [[390, 900], [390, 844], [360, 740], [1024, 768]] as const) for (const failure of ["network", "conflict", "validation"] as const) {
+  test(`${failure} at ${width} × ${height} with Approve at the bottom edge: the alert comes fully into view`, async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name !== "desktop", "sizes are set here; the desktop project runs them");
+    await page.setViewportSize({ width, height });
+    const note = page.getByRole("textbox", { name: "Note", exact: true });
+    const text = failure === "validation" ? "x".repeat(NOTE_MAX + 1) : "Checked all material inputs. Keep this note.";
+    await note.fill(text);
+    await page.route(`**/api/approval-requests/${request.id}/approve`, (route) => failure === "validation" ? route.continue()
+      : failure === "network" ? route.abort("failed") : route.fulfill({ status: 409, json: { error: { code: "invalid_state", message: "This request changed. Review it and try again." } } }));
+    const approve = page.getByRole("button", { name: "Approve", exact: true });
+    await approve.focus();
+    await approve.evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().bottom - (innerHeight - 5)));
+    // 5 px from the edge, or as near as the page scrolls (1024 × 768 ends 43 px short)
+    expect(await approve.evaluate((el) => innerHeight - el.getBoundingClientRect().bottom)).toBeLessThanOrEqual(48);
+    const before = await scroll(page);
+    await page.keyboard.press("Enter");
+    const alert = panel(page, "Your decision").getByRole("alert");
+    await expect(alert).toBeVisible();
+    await expect(alert).toBeInViewport({ ratio: 1 });
+    await expect(approve).toBeFocused();
+    await expect(note).toHaveValue(text);
+    const after = await scroll(page);
+    expect(after.y, "scrolled down, never back up").toBeGreaterThanOrEqual(before.y);
+    expect(after.y - before.y, "only as far as the alert needs").toBeLessThanOrEqual(100);
+    await unobscured(approve);
+  });
+}
 
 test("long rule list stays readable before reachable controls, including a reduced phone viewport", async ({ page }, testInfo) => {
   const context = Array.from({ length: 50 }, (_, i) => ({ label: `Rule input ${i + 1}`, value: `Material value ${i + 1}: ${"review this value ".repeat(4)}` }));

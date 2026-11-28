@@ -3,7 +3,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { BlockedButton, Facts, Failure, Field, Notice, Panel, RelativeTime, StatusChip } from "@starterkit/ui/ds";
 import { useDelayedFlag } from "@starterkit/ui/motion";
 import { Button } from "@starterkit/ui/ui/button";
@@ -41,7 +41,11 @@ export function RequestPage({ id }: { id: string }) {
   const [busy, setBusy] = useState<How | "cancel" | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const page = useRef<HTMLDivElement>(null);
+  const alert = useRef<HTMLParagraphElement>(null);
   const submitting = useRef(false);
+  // A failed decision (WCAG 3.3.1, 4.1.3): its alert comes into view without the user scrolling, the page scrolled
+  // only as far as it needs (never back to the top); focus stays on the button and the note is kept.
+  useEffect(() => { if (problem) alert.current?.scrollIntoView({ block: "nearest" }); }, [problem]);
   const router = useRouter();
   // opened from the queue: the breadcrumb names that view and links back to it, and a decision returns there (D4)
   const from = useQueueReturnFor(id);
@@ -123,7 +127,7 @@ export function RequestPage({ id }: { id: string }) {
                       {r.canOverride && <BlockedButton type="button" variant="secondary" reason={note.trim() ? null : "Write the reason for the override in the note."} aria-disabled={!!busy || undefined} aria-busy={busy === "override" || undefined} onClick={() => void decide("override")}>{spin("override")}Override and approve</BlockedButton>}
                     </>}
                   </span>
-                  {problem && <p role="alert" className="text-body-sm text-down-ink">{problem}</p>}
+                  {problem && <p ref={alert} role="alert" className="scroll-mb-4 text-body-sm text-down-ink">{problem}</p>}
                 </div>
               )}
             </Panel>
