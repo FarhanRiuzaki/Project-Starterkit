@@ -439,7 +439,7 @@ Batas yang diketahui:
 
 (from recon-system)
 
-19 November 2026 — arahan pemilik: budget di atas 250 kB tidak masalah selama UI/UX bagus dan library interaktif yang tepat dipakai. Budget menjadi pagar terhadap pembengkakan yang tidak disengaja, bukan target. Produk turunan menaikkan angkanya lewat `--budget N` atau `BUNDLE_BUDGET_KB` (produk asal keputusan ini memakai 300 kB gzip per route). Starterkit sendiri tetap 250 kB: `apps/web/scripts/bundle-budget.mjs` memakai default 250 bila keduanya tidak diisi, dan AGENTS.md §9 mencatat angka yang sama. Pemeriksaan `next/dynamic` harus `ssr: false` tetap berlaku supaya angka budget jujur.
+19 November 2026 — arahan pemilik: budget di atas 250 kB tidak masalah selama UI/UX bagus dan library interaktif yang tepat dipakai. Budget menjadi pagar terhadap pembengkakan yang tidak disengaja, bukan target. Produk turunan menaikkan angkanya lewat `--budget N` atau `BUNDLE_BUDGET_KB` (produk asal keputusan ini memakai 300 kB gzip per route). Amandemen 28 November 2026 (pemilik, port core dari recon-system): Starterkit ikut 300 kB, karena design system yang sama (intent, status tone, komponen baru) menambah sekitar 7 kB di setiap halaman; `apps/web/scripts/bundle-budget.mjs` memakai default 300 bila keduanya tidak diisi, dan AGENTS.md §9 mencatat angka yang sama. Pemeriksaan `next/dynamic` harus `ssr: false` tetap berlaku supaya angka budget jujur.
 
 ## DEC-051 — Superadmin melakukan dan membuka semuanya, termasuk melewati maker-checker
 
