@@ -140,19 +140,22 @@ test.describe("desktop: persistent sidebar", () => {
   });
 
   test("a Tab while the next page is still loading keeps that control focused when the page arrives", async ({ page }) => {
-    await load(page, "/", "Dashboard");
     let release!: () => void;
     const held = new Promise<void>((r) => (release = r));
     let sent!: () => void;
     const requested = new Promise<void>((r) => (sent = r));
+    // No prefetch of Users (so no loading shape to commit early): the address stays on / until its answer arrives.
     await page.route((url) => url.pathname === "/users", async (route) => {
       const h = route.request().headers();
-      if (h.rsc === "1" && !h["next-router-prefetch"]) { sent(); await held; }
+      if (h.rsc === "1" && h["next-router-prefetch"]) return route.abort();
+      if (h.rsc === "1") { sent(); await held; }
       await route.continue();
     });
+    await load(page, "/", "Dashboard");
     await nav(page).getByRole("link", { name: "Users", exact: true }).focus();
     await page.keyboard.press("Enter");
     await requested;
+    await expect(page).toHaveURL(/\/$/);
     await page.keyboard.press("Tab");
     const roles = nav(page).getByRole("link", { name: "Roles", exact: true });
     await expect(roles).toBeFocused();
