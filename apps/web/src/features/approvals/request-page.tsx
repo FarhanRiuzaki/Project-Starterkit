@@ -2,7 +2,7 @@
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { BlockedButton, Facts, Failure, Field, Notice, Panel, RelativeTime, StatusChip } from "@starterkit/ui/ds";
 import { useDelayedFlag } from "@starterkit/ui/motion";
 import { Button } from "@starterkit/ui/ui/button";
@@ -38,20 +38,32 @@ export function RequestPage({ id }: { id: string }) {
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState<How | "cancel" | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const page = useRef<HTMLDivElement>(null);
+  const submitting = useRef(false);
 
   async function decide(how: How | "cancel") {
+    // aria-disabled keeps the trigger focused during a request; this guard also rejects repeated presses.
+    if (submitting.current) return;
+    submitting.current = true;
+    const trigger = document.activeElement;
+    const decision = trigger?.closest("section");
     setBusy(how); setProblem(null);
     try {
       const n = note.trim();
       const body = how === "override" ? { reason: n } : how === "cancel" ? undefined : n ? { note: n } : {};
-      await api<DecisionDto>(`/api/approval-requests/${encodeURIComponent(id)}/${how}`, { method: "POST", ...(body ? { body: JSON.stringify(body) } : {}) });
+      const result = await api<DecisionDto>(`/api/approval-requests/${encodeURIComponent(id)}/${how}`, { method: "POST", ...(body ? { body: JSON.stringify(body) } : {}) });
       toast(DONE[how]);
+      // The completed request removes this form. Move focus before clearing its note or refetching; leave a user
+      // who moved outside the decision alone. The heading stays visible after the completed form disappears.
+      if (how !== "cancel" && result.status !== "pending" && decision?.contains(document.activeElement)) {
+        page.current?.querySelector("h1")?.focus();
+      }
       setNote("");
       await qc.invalidateQueries({ queryKey: APPROVALS_KEY });
     } catch (e) {
       if (how === "cancel") throw e; // the confirm dialog shows it
       setProblem(errorText(e));
-    } finally { setBusy(null); }
+    } finally { submitting.current = false; setBusy(null); }
   }
 
   if (isNotFound(q.error)) return <DetailNotFound title="Approval request" noun="request" list={LIST} />;
@@ -64,7 +76,7 @@ export function RequestPage({ id }: { id: string }) {
   const spin = (how: How) => busy === how && <Icon icon={SpinnerIcon} className="motion-safe:animate-spin" />;
 
   return (
-    <div className="grid gap-section">
+    <div ref={page} className="grid gap-section">
       <PageHeader title={r.subject.label} status={<StatusChip health={chip.health} label={chip.label} />} description={`${r.trigger} · ${r.workflowName}`}
         actions={r.subject.href ? <Button asChild variant="link"><Link href={r.subject.href}>Open what it changes<Icon icon={ArrowRightIcon} /></Link></Button> : undefined}
         more={r.canCancel ? [{ label: "Cancel request", destructive: true, confirm: {
@@ -73,7 +85,17 @@ export function RequestPage({ id }: { id: string }) {
         } }] : []} />
       {q.error && <Notice tone="warn" live>Couldn&apos;t refresh this request; showing the last loaded one.</Notice>}
       <div className="grid items-start gap-section xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-        <div className="grid min-w-0 gap-section">
+        <Panel className="xl:col-start-2 xl:row-start-1" title="Request" description={<>
+          <span className={pending ? "hidden xl:inline" : undefined}>What it changes and the values its rule was checked on</span>
+          {pending && <span className="wrap-anywhere xl:hidden">Current step: {r.currentLevel + 1} of {r.levels.length}{r.levels[r.currentLevel]?.name ? ` · ${r.levels[r.currentLevel]!.name}` : ""}</span>}
+        </>}>
+          <Facts items={[
+            ["Change", r.trigger], ["Subject", r.subject.label], ["Workflow", r.workflowName], ["Picked by", r.ruleName === "Otherwise" ? "Every other change" : `Rule “${r.ruleName}”`],
+            ["Asked by", r.requester?.name ?? "A removed user"], ["Asked", <RelativeTime key="at" at={Date.parse(r.requestedAt)} />],
+            ...r.context.map((c) => [c.label, c.value] as [string, string]),
+          ]} />
+        </Panel>
+        <div className="grid min-w-0 gap-section xl:col-start-1 xl:row-start-1">
           {pending && (
             <Panel icon={SuccessIcon} title="Your decision" description={r.blocked && !r.canOverride ? "You can't decide this request now." : "Each person decides one level; the one who asked never decides."}>
               {!mayDecide ? <BlockedButton type="button" reason={r.blocked}>Approve</BlockedButton> : (
@@ -83,16 +105,16 @@ export function RequestPage({ id }: { id: string }) {
                       placeholder={r.blocked ? "Why you approve what is left" : "What you checked"} />
                   </Field>
                   {r.blocked && <Notice>{r.blocked} As Superadmin you can approve what is left by override, with a reason; it is recorded.</Notice>}
-                  {problem && <p role="alert" className="text-body-sm text-down-ink">{problem}</p>}
-                  <span className="flex flex-wrap gap-2">
+                  <span className={busy ? "flex flex-wrap gap-2 [&_button[aria-disabled=true]]:opacity-40" : "flex flex-wrap gap-2"}>
                     {r.blocked ? (
-                      <BlockedButton type="button" variant="secondary" reason={note.trim() ? null : "Give the reason for the override."} disabled={!!busy} aria-busy={busy === "override" || undefined} onClick={() => void decide("override")}>{spin("override")}Override and approve</BlockedButton>
+                      <BlockedButton type="button" variant="secondary" reason={note.trim() ? null : "Give the reason for the override."} aria-disabled={!!busy || undefined} aria-busy={busy === "override" || undefined} onClick={() => void decide("override")}>{spin("override")}Override and approve</BlockedButton>
                     ) : <>
-                      <Button type="button" disabled={!!busy} aria-busy={busy === "approve" || undefined} onClick={() => void decide("approve")}>{spin("approve")}Approve</Button>
-                      <BlockedButton type="button" variant="caution" reason={note.trim() ? null : "Write in the note why it is rejected."} disabled={!!busy} aria-busy={busy === "reject" || undefined} onClick={() => void decide("reject")}>{spin("reject")}Reject</BlockedButton>
-                      {r.canOverride && <BlockedButton type="button" variant="secondary" reason={note.trim() ? null : "Write the reason for the override in the note."} disabled={!!busy} aria-busy={busy === "override" || undefined} onClick={() => void decide("override")}>{spin("override")}Override and approve</BlockedButton>}
+                      <Button type="button" aria-disabled={!!busy || undefined} aria-busy={busy === "approve" || undefined} onClick={() => void decide("approve")}>{spin("approve")}Approve</Button>
+                      <BlockedButton type="button" variant="caution" reason={note.trim() ? null : "Write in the note why it is rejected."} aria-disabled={!!busy || undefined} aria-busy={busy === "reject" || undefined} onClick={() => void decide("reject")}>{spin("reject")}Reject</BlockedButton>
+                      {r.canOverride && <BlockedButton type="button" variant="secondary" reason={note.trim() ? null : "Write the reason for the override in the note."} aria-disabled={!!busy || undefined} aria-busy={busy === "override" || undefined} onClick={() => void decide("override")}>{spin("override")}Override and approve</BlockedButton>}
                     </>}
                   </span>
+                  {problem && <p role="alert" className="text-body-sm text-down-ink">{problem}</p>}
                 </div>
               )}
             </Panel>
@@ -101,13 +123,6 @@ export function RequestPage({ id }: { id: string }) {
             <RequestChain r={r} />
           </Panel>
         </div>
-        <Panel title="Request" description="What it changes and the values its rule was checked on">
-          <Facts items={[
-            ["Change", r.trigger], ["Subject", r.subject.label], ["Workflow", r.workflowName], ["Picked by", r.ruleName === "Otherwise" ? "Every other change" : `Rule “${r.ruleName}”`],
-            ["Asked by", r.requester?.name ?? "A removed user"], ["Asked", <RelativeTime key="at" at={Date.parse(r.requestedAt)} />],
-            ...r.context.map((c) => [c.label, c.value] as [string, string]),
-          ]} />
-        </Panel>
       </div>
     </div>
   );

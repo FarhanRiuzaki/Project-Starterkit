@@ -71,5 +71,13 @@ and its existing decisions' `at` to one day before the reference. Use `withSpace
 Query the resulting rows to verify the dates, and retain the rendered timestamp-window checks in the capture.
 Only then add the matrix entry and produce the W1-9 baselines. A matrix entry alone does not make service data stable.
 
+The approval decision is now in the matrix. Its guarded seed creates and publishes a two-level project archive
+workflow and binding with different makers and checkers, asks as Admin User, and records Alya Pratama's first-level
+approval through the services. Super Admin is explicitly named for the remaining level, so the capture shows the
+note, Approve, Reject and override controls. The seed pins and checks the request, decision and version dates;
+its service audit rows are recreated with fixed dates older than the existing dashboard's recent entries.
+The original twelve baselines remain unchanged. Additional review screenshots at 1024 and 1280 px in both themes
+are saved in the test output; the phone project skips these extra sizes because it has its own 390 px baselines.
+
 The sidebar investigation is complete: its entrance fade lasts 220 ms and settled labels are opaque. The permanent
 suite retains animation/opacity settlement checks; the three-second diagnostic probe is not run on every capture.
