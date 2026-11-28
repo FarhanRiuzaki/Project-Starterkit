@@ -6,7 +6,6 @@ import { cn } from "@starterkit/ui/lib/cn";
 import { Icon } from "@starterkit/ui/ui/icon";
 import { SidebarCollapseIcon, SidebarExpandIcon } from "@starterkit/ui/ui/icons";
 import { ScrollArea } from "@starterkit/ui/ui/scroll-area";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@starterkit/ui/ui/tooltip";
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
@@ -22,7 +21,7 @@ import { goKeys } from "@/lib/shared/shortcuts";
 import { markNavigation } from "./arrival-focus";
 import { NavGlyph } from "./nav-icon";
 import { AccountMenu } from "./account-menu";
-import { SidebarRailMenu } from "./sidebar-rail-menu";
+import { RailTooltip, SidebarRailMenu } from "./sidebar-rail-menu";
 
 /** The caller's spaces (the switcher's list, prefetched by the (main) layout; useSpaces reads the same key). */
 function useSpaceList() {
@@ -115,8 +114,8 @@ export function Sidebar({ mark, wordmark, space }: { mark: ReactNode; wordmark: 
               return (
                 <div key={n.href} className="grid gap-0.5">
                 {n.children?.length ? <SidebarRailMenu item={n} active={active} child={child} collapsed={collapsed} /> : null}
-                {(!n.children?.length || !collapsed) && <Tooltip>
-                  <TooltipTrigger asChild>
+                {(!n.children?.length || !collapsed) && (
+                  <RailTooltip label={<>{n.label}{n.shortcut && <Kbd keys={goKeys(n.shortcut)} />}</>} className={cn(!collapsed && "xl:hidden")}>
                     {/* aria-label: the text label is hidden in the rail; the link keeps its name. */}
                     {/* With a child view open (expanded sidebar), the child carries the highlight and the item just reads fg. */}
                     <Link href={navHref(n.href)} onNavigate={() => markNavigation(navHref(n.href))} aria-label={n.label} aria-current={active && !(child && !collapsed) ? "page" : undefined}
@@ -128,9 +127,8 @@ export function Sidebar({ mark, wordmark, space }: { mark: ReactNode; wordmark: 
                       <NavGlyph icon={n.icon} className="size-4 shrink-0" />
                       <span key={`label-${collapsed}`} className={cn("hidden min-w-0 flex-1 truncate", label("xl:inline"))}>{n.label}</span>
                     </Link>
-                  </TooltipTrigger>
-                  <TooltipContent side="right" className={cn(!collapsed && "xl:hidden")}>{n.label}{n.shortcut && <Kbd keys={goKeys(n.shortcut)} />}</TooltipContent>
-                </Tooltip>}
+                  </RailTooltip>
+                )}
                 {listedChildren(n, active).length > 0 && !collapsed && (
                   <div className="nav-tree ml-4.5 hidden gap-0.5 pl-3 xl:grid">
                     {listedChildren(n, active).map((c) => (
