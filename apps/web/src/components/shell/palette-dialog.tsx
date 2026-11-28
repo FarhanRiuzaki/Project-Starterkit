@@ -17,7 +17,7 @@ import { NavGlyph } from "./nav-icon";
 import { useNavHref } from "./sidebar";
 
 const PLACEHOLDER = "Search pages";
-const SEARCH_BUTTON = `[data-shell-header] button[aria-label="${PLACEHOLDER}"]`;
+const SEARCH_BUTTON = '[data-shell-header] button[aria-label="Go to a page or task"]';
 
 /**
  * The ⌘K dialog (cmdk). Loaded on first open by CommandPalette, so cmdk is not in any route's first load. On a phone it

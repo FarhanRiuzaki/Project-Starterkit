@@ -10,6 +10,8 @@ import { usePathname } from "next/navigation";
 import { type ReactNode, useState } from "react";
 import { LazyConfirmActionDialog } from "@/components/lazy-confirm";
 import { type TrailCrumb, usePublishTrail } from "@/lib/client/crumb-trail";
+import { destinationScope } from "@/lib/shared/page-scope";
+import { useSpaceScope } from "@/lib/client/page-scope";
 
 /**
  * What a destructive header action asks before it runs (copy guide "Confirmations"): the title names the action and
@@ -82,8 +84,9 @@ function MoreMenu({ actions, onConfirm }: { actions: HeaderAction[]; onConfirm: 
 /**
  * Page header (ui-standard §1): `title-1` title, optional status next to it, actions right (one primary action),
  * one sentence of scope under the title. On a sub-page the title is also the top bar breadcrumb's last crumb, after the
- * nav page and any parents in `trail` ("Users / Rina Wulandari / Edit user"). Title and description wrap (a long
- * name or email breaks anywhere rather than widening the page). `actions` stay visible at every width; `more`
+ * nav page and any parents in `trail` ("Users / Rina Wulandari / Edit user"). The title wraps. Known scope shares the
+ * subtitle with the description (truncated, full text retained), or the title row when there is no description.
+ * `actions` stay visible at every width; `more`
  * (secondary actions) follow them as buttons from 768 px and fold into a "More actions" menu below, both in the server
  * HTML and switched by CSS. A destructive `more` action is in that menu at every width and opens its confirmation.
  */
@@ -92,17 +95,24 @@ export function PageHeader({ title, crumb, status, actions, more, description, t
   /** The breadcrumb's last crumb when it differs from the title (a version page: "Version 2" under "{name} · version 2"). */
   crumb?: string; status?: ReactNode; actions?: ReactNode; more?: HeaderAction[]; description?: ReactNode; trail?: TrailCrumb[];
 }) {
-  usePublishTrail(usePathname(), [...trail, { label: crumb ?? title }]);
+  const path = usePathname();
+  usePublishTrail(path, [...trail, { label: crumb ?? title }]);
+  const scope = destinationScope(path, useSpaceScope());
+  const scopeLabel = scope && <span data-slot="page-scope" title={scope} className="min-w-0 truncate text-body-sm text-fg-3">{scope}</span>;
   const extra = more?.length ? more : null;
   const [asking, setAsking] = useState<Confirmed | null>(null);
   return (
     <header data-slot="page-header" className="flex flex-wrap items-start gap-x-3 gap-y-3">
-      <div className="grid min-w-0 gap-1">
+      <div className={scope ? "grid min-w-0 max-w-full flex-1 gap-1" : "grid min-w-0 gap-1"}>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <h1 tabIndex={-1} className="min-w-0 text-title-1 wrap-anywhere text-fg">{title}</h1>
           {status}
+          {!description && scopeLabel}
         </div>
-        {description && <div className="max-w-[72ch] text-body-sm wrap-anywhere text-fg-3">{description}</div>}
+        {description && (scope ? <div className="flex min-w-0 max-w-[72ch] items-baseline gap-2 text-body-sm text-fg-3">
+          <span className="min-w-0 max-w-full shrink-0 truncate" title={scope} data-slot="page-scope">{scope}</span>
+          <span className="min-w-0 truncate" title={typeof description === "string" ? description : undefined}>· {description}</span>
+        </div> : <div className="max-w-[72ch] text-body-sm wrap-anywhere text-fg-3">{description}</div>)}
       </div>
       {(actions || extra) && (
         <div className="ml-auto flex flex-wrap items-center gap-2">

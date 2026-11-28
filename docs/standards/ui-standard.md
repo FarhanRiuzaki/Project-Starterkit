@@ -50,9 +50,15 @@ through `next/font`.
    `StatusChip` if the page has a health concept, `actions` slot right-aligned in this order: `TimeRangePicker` (if the
    page is time-scoped) → one primary action or `ActionMenu`. Secondary actions go in `more` (`HeaderAction[]`: label,
    `href` or `onSelect`, `reason` when blocked, `destructive`, `busy`): buttons after the primary from 768 px, one
-   "More actions" menu below. Title and description wrap. Description = one sentence: scope + freshness. No status
+   "More actions" menu below. Titles wrap. `PageHeader` derives "Organisation-wide" from the current organisation
+   navigation destination; space destinations use "Space: <name>" from the space layout's existing guard and page
+   query. New navigation entries and their subpages inherit this without per-page copy. Personal, mixed-scope
+   (Approvals), unknown and no-space destinations show no scope label. Scope and description share the existing
+   subtitle line and truncate when needed, retaining their full text in the DOM and title; without a description,
+   scope sits alongside the title. Description = one sentence: scope + freshness. No status
    legend here: legends belong to the card that shows the statuses (item 5). A list's panel names its view ("All users
-   50"), not the page again. Search is in the sidebar (⌘K), the theme in the account menu.
+   50"), not the page again. The top-bar palette trigger says "Go to a page or task" (⌘/Ctrl+K); on phone its full
+   label and shortcut appear in the navigation drawer. Record search stays in each list's toolbar; the theme is in the account menu.
 2. **Page-level banners** — stale/partial-source `Notice` (one per page, aggregated), never inside panels.
 3. **StatTiles** — one KPI tray of 4 (or 3) tiles, the page's headline numbers; same order and units everywhere the
    same metric appears (e.g. "Active users" is always first). **Label = the metric only** ("Users",

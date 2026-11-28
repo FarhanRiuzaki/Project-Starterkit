@@ -2,9 +2,12 @@ import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@starterkit/ui/ui/tooltip";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { PageHeader } from "./page-header";
+import { SpaceScopeProvider } from "@/lib/client/page-scope";
 
-vi.mock("next/navigation", () => ({ usePathname: () => "/" }));
+const route = vi.hoisted(() => ({ path: "/" }));
+vi.mock("next/navigation", () => ({ usePathname: () => route.path }));
 
 const html = (more: Parameters<typeof PageHeader>[0]["more"]) => renderToStaticMarkup(h(TooltipProvider, null, h(PageHeader, { title: "Website redesign", more })));
 
@@ -16,5 +19,27 @@ describe("PageHeader more actions", () => {
     expect([...out.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map((m) => m[1]!.replace(/<[^>]*>/g, ""))).toEqual(["Restore project", ""]);
     // the menu trigger shows at every width once a destructive action is in it
     expect(out).toMatch(/<button[^>]*aria-label="More actions"(?![^>]*md:hidden)[^>]*>/);
+  });
+});
+
+describe("PageHeader destination scope", () => {
+  it("adds scope through the shared header, preserving the description and title's accessible text", () => {
+    route.path = "/users/new";
+    const out = renderToStaticMarkup(h(PageHeader, { title: "New user", description: "Create an account." }));
+    expect(out).toContain('data-slot="page-scope">Organisation-wide</span>');
+    expect(out).toContain("Create an account.");
+    expect(out).toMatch(/<h1[^>]*>New user<\/h1>/);
+    expect(out).not.toContain('aria-hidden="true"');
+  });
+  it("a guarded space name is ordinary readable text, including when clipped; no extra subtitle without a description", () => {
+    route.path = "/spaces/one/members";
+    const out = renderToStaticMarkup(h(QueryClientProvider, { client: new QueryClient() }, h(SpaceScopeProvider, { space: { id: "one", name: "One & only space" }, children: h(PageHeader, { title: "Members" }) })));
+    expect(out).toContain("Space: One &amp; only space</span>");
+    expect(out).toMatch(/data-slot="page-scope"[^>]*class="[^"]*truncate/);
+    expect(out).not.toContain('aria-hidden="true"');
+    expect(out).not.toContain("max-w-[72ch]");
+    route.path = "/unknown";
+    expect(renderToStaticMarkup(h(PageHeader, { title: "Unknown" }))).not.toContain('data-slot="page-scope"');
+    route.path = "/";
   });
 });

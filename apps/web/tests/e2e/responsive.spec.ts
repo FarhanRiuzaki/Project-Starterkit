@@ -142,7 +142,7 @@ test.describe("design system submenu", () => {
 
   test("the page search finds a design system page by its name and opens it", async ({ page, isMobile }) => {
     await open(page, "/me");
-    const search = page.getByRole("button", { name: "Search pages" });
+    const search = page.getByRole("button", { name: "Go to a page or task" });
     await (isMobile ? search.tap() : search.click());
     const palette = page.getByRole("dialog", { name: "Search pages" });
     await palette.getByRole("combobox").fill("Forms");
@@ -216,7 +216,7 @@ test.describe("phone", () => {
     await expect(menuButton(page)).toBeVisible();
     await expect(page.getByRole("img", { name: BRAND.name }).first()).toBeVisible();
     await expect(page.getByRole("navigation", { name: "Breadcrumb" })).toContainText("Users");
-    await expect(page.getByRole("button", { name: "Search pages" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Go to a page or task" })).toBeVisible();
     await expect(page.getByRole("button", { name: /account menu/ })).toBeHidden();
     await menuButton(page).click();
     await expect(drawer(page).getByRole("button", { name: /account menu/ })).toBeVisible();
@@ -327,7 +327,7 @@ test.describe("phone", () => {
 
   test("the command palette hangs from the top edge, full width, its results at most half the screen", async ({ page }) => {
     await open(page, "/users");
-    await page.getByRole("button", { name: "Search pages" }).click();
+    await page.getByRole("button", { name: "Go to a page or task" }).click();
     const palette = page.getByRole("dialog", { name: "Search pages" });
     await expect(palette).toBeVisible();
     await settleAnimations(page);
