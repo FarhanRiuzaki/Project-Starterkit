@@ -1,6 +1,13 @@
 /** Gate 6 confirmed defects, removed by W2-9 when fixed. No whole-test expected failures.
  * P3b: palette/menu rows are 36px on the baseline; low-priority project touch rule only, not a failure here.
  * Triage note: document title "Create user" differs from h1 "New user"; not a failure here.
+ * P5b's independent held-request probe also observed BODY at 600/1200ms in 33 confirmation variants:
+ * all four bulk actions; list/detail user, role and project deletion; role creation/rename/permissions;
+ * permission creation; member/session/trusted-device removal; rules/workflow/connector/credentials draft
+ * discard; rules removal; workflow/space archive; saved view; password reset; user deactivation;
+ * request cancellation; 2FA removal; Google disconnect; forgotten trusted login.
+ * Approve and Reject both retained BUTTON focus (aria-disabled/aria-busy, no native disabled).
+ * Full per-call observations and screenshots: evidence/impl/W2-7/rework/pending-final-observations.json.
  * Every observation is an exact element key. Extra AND missing observations fail (including partial fixes).
  */
 export const defects = {

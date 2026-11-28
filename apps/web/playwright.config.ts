@@ -39,8 +39,11 @@ function e2eDatabaseUrl(): string {
   return u.href;
 }
 
-/** One random internal token and encryption key per run, shared by both servers. */
-const INTERNAL_API_TOKEN = randomBytes(32).toString("base64url");
+/**
+ * One random internal token and encryption key per run, shared by both servers; the token through the environment, so
+ * the workers read the same one (showcase-off.spec.ts starts its own web server against this API).
+ */
+const INTERNAL_API_TOKEN = (process.env.E2E_INTERNAL_API_TOKEN ??= randomBytes(32).toString("base64url"));
 const DB = e2eDatabaseUrl();
 /** For the specs that move the database clock's view of a row (helpers.ts `ageReauth`); never another database. */
 process.env.E2E_DB = DB;
@@ -55,8 +58,8 @@ export default defineConfig({
   use: { baseURL: `http://localhost:${PORT}`, trace: "retain-on-failure" },
   projects: [
     { name: "desktop", use: { viewport: { width: 1440, height: 900 } } },
-    { name: "tablet", testMatch: /(?:^|\/)(responsive|responsive-data|a11y|palette-keyboard|approval-decision|list-toolbar|scope-labels|approvals-queue|wave1-a11y)\.spec\.ts/, use: { viewport: { width: 834, height: 1112 } } },
-    { name: "mobile", testMatch: /(?:^|\/)(responsive|responsive-data|a11y|palette-keyboard|no-flicker|ds|reauth|approval-decision|list-toolbar|scope-labels|approvals-queue|wave1-a11y)\.spec\.ts/, use: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 3 } },
+    { name: "tablet", testMatch: /(?:^|\/)(responsive|responsive-data|a11y|palette-keyboard|approval-decision|list-toolbar|scope-labels|approvals-queue|density-text|wave1-a11y)\.spec\.ts/, use: { viewport: { width: 834, height: 1112 } } },
+    { name: "mobile", testMatch: /(?:^|\/)(responsive|responsive-data|a11y|palette-keyboard|no-flicker|ds|reauth|approval-decision|list-toolbar|scope-labels|approvals-queue|density-text|wave1-a11y)\.spec\.ts/, use: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 3 } },
   ],
   webServer: [
     {
@@ -82,6 +85,8 @@ export default defineConfig({
       env: {
         NEXT_DIST_DIR: DIST, SESSION_SECRET: randomBytes(32).toString("base64url"),
         API_BASE_URL: `http://127.0.0.1:${API_PORT}`, APP_URL: `http://localhost:${PORT}`, INTERNAL_API_TOKEN, OAUTH_MOCK: "true",
+        // A production build hides the design-system catalog unless told; the /ds specs and baselines need it.
+        DESIGN_SYSTEM_PAGES: "true",
       },
     },
   ],

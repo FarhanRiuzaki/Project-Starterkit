@@ -50,10 +50,11 @@ export async function audit(page: Page, state: string, sweep = false) {
     // Gate 6 P2: Radix hides modal-menu siblings; axe's aria-hidden-focus is not a keyboard leak.
     if (menuOpen && violation.id === "aria-hidden-focus") {
       await test.info().attach("P2-Radix-rule-result", { body: JSON.stringify(violation), contentType: "application/json" });
-      continue;
     }
     for (const node of violation.nodes) {
       const selector = node.target.join(" ");
+      if (menuOpen && violation.id === "aria-hidden-focus" && await page.locator(selector).evaluate(el =>
+        el.getAttribute("data-aria-hidden") === "true" && !el.closest('[role="menu"]') && !el.querySelector('[role="menu"]'))) continue;
       const element = state === "users-pending" && violation.id === "color-contrast"
         ? await page.locator(selector).evaluate(el => {
           if (!el.closest("tbody")) return el.outerHTML;

@@ -22,9 +22,9 @@ const EntryDialog = dynamic(() => import("./entry-dialog").then((m) => m.EntryDi
 /** Filters that set the time range, not the match: "Clear filters" leaves them. */
 const RANGE_KEYS = new Set(["range", "from", "to", "start", "end"]);
 
-/** Time column cell: relative, with the absolute time under it. */
+/** Time column cell: sans captions keep the absolute time legible without adding a line in narrow columns. */
 export const timeCell = (at: string) => (
-  <span className="grid"><RelativeTime at={Date.parse(at)} touchDate={false} /><span className="font-mono text-caption text-fg-3">{formatDateTimeLong(Date.parse(at))}</span></span>
+  <span className="grid"><RelativeTime at={Date.parse(at)} touchDate={false} /><span className="text-caption text-fg-3">{formatDateTimeLong(Date.parse(at))}</span></span>
 );
 
 const day = (d: string) => formatDate(appDayStart(d));

@@ -47,7 +47,7 @@ for (const colorScheme of ["light", "dark"] as const) test.describe(colorScheme,
     await expect(page.getByRole("checkbox", { name: "Active", exact: true })).toBeVisible();
     await page.getByRole("checkbox", { name: "Active", exact: true }).check();
     await page.waitForLoadState("networkidle");
-    await audit(page, "users-filters");
+    await audit(page, "users-filters", full);
     // A fresh document closes the filter surface without relying on different drawer/rail close affordances.
     await page.goto("/users");
     await page.waitForLoadState("networkidle");
@@ -72,7 +72,7 @@ for (const colorScheme of ["light", "dark"] as const) test.describe(colorScheme,
       await audit(page, "users-pending");
     } finally { release(); }
     await expect(page.getByRole("button", { name: "Try again", exact: true })).toBeVisible();
-    await audit(page, "users-error");
+    await audit(page, "users-error", full);
     if (full) await targets(page, page.locator(waveControls), "users-error", isMobile);
   });
 
@@ -181,7 +181,7 @@ for (const colorScheme of ["light", "dark"] as const) test.describe(colorScheme,
     }
   });
 
-  test("space scope is exposed with its full name", async ({ page, isMobile }, info) => {
+  test("space scope is exposed with its full name", async ({ page, browser, isMobile }, info) => {
     test.skip(info.project.name === "tablet", "Same md+ layout as desktop");
     await page.goto("/users");
     const code = `w27-${info.project.name}-${colorScheme}`;
@@ -197,6 +197,14 @@ for (const colorScheme of ["light", "dark"] as const) test.describe(colorScheme,
       expect(await scope.ariaSnapshot()).toContain(name);
       await audit(page, "space-scope", full);
       if (full) await targets(page, page.getByRole("button", { name: "Go to a page or task", exact: true }), "space-palette-trigger", isMobile);
+      if (full && isMobile) {
+        const narrow = await browser.newContext({ ...info.project.use, storageState: AUTH_STATE, viewport: { width: 320, height: 844 }, reducedMotion: "reduce" });
+        try {
+          const scoped = await narrow.newPage(); await scoped.goto(`/spaces/${id}/members`);
+          await expect(scoped.locator('[data-slot="page-scope"]')).toHaveText(`Space: ${name}`);
+          await reflow(scoped, "space-scope");
+        } finally { await narrow.close(); }
+      }
     } finally { sql(`delete from spaces where code='${code}'`); }
   });
 
@@ -254,6 +262,8 @@ for (const colorScheme of ["light", "dark"] as const) test.describe(colorScheme,
     await expect(approve).toBeFocused();
     await expect(note).toHaveValue("Checked the facts; preserve this note after failure.");
     await audit(page, "request-failed");
+    // S1 regression guard also runs in dark's axe-only case, where no target measurement would check it.
+    expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches), "request: pointer emulation preserved").toBe(isMobile);
     if (full) await targets(page, decision.locator("button"), "decision-failed", isMobile);
   });
 });
