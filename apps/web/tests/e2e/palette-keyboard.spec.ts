@@ -1,16 +1,19 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { AUTH_STATE } from "./global-setup";
+import { signIn } from "./helpers";
 
 /**
  * Keyboard path through the page palette (cmdk) and arrival focus after a route change (components/shell/arrival-focus.tsx).
  * Pinned: run it on every cmdk, Radix or React upgrade; it holds what the palette's keyboard contract is, not how cmdk
  * renders it. Before arrival focus a palette Enter left focus on the body and Filters on Users was 21 Tabs away.
+ * The palette cases run in the desktop, tablet and mobile projects; the ones that need the persistent sidebar on desktop.
  */
 test.use({ storageState: AUTH_STATE });
 
 const palette = (page: Page) => page.getByRole("dialog", { name: "Search pages", exact: true });
 const h1 = (page: Page, name: string) => page.getByRole("heading", { level: 1, name, exact: true });
 const nav = (page: Page) => page.getByRole("navigation", { name: "Menu", exact: true });
+const searchButton = (page: Page) => page.getByRole("button", { name: "Search pages", exact: true });
 
 async function load(page: Page, path: string, title: string) {
   await page.goto(path);
@@ -36,6 +39,14 @@ async function nextTabInPage(page: Page) {
   expect(await page.evaluate(() => !!document.activeElement?.closest("#content"))).toBe(true);
 }
 
+/** Next's route announcer (an assertive live region in a shadow root): its text while it is exposed, else null. */
+const announced = (page: Page) => page.evaluate(() => {
+  const host = document.querySelector("next-route-announcer");
+  const live = host?.shadowRoot?.firstElementChild;
+  if (!host || !live || getComputedStyle(host).display === "none" || live.getAttribute("aria-live") !== "assertive") return null;
+  return live.textContent ?? "";
+});
+
 test("palette: open, type, arrows, Enter lands on the page heading; the next Tab is in the page", async ({ page }) => {
   await load(page, "/", "Dashboard");
   await page.keyboard.press("ControlOrMeta+k");
@@ -59,47 +70,138 @@ test("palette: open, type, arrows, Enter lands on the page heading; the next Tab
   await nextTabInPage(page);
 });
 
-test("palette: Esc returns focus to what opened it (the top bar button, or the control focused before ⌘K)", async ({ page }) => {
+test("palette: Esc returns focus to the top bar button that opened it", async ({ page }) => {
   await load(page, "/users", "Users");
-  const search = page.getByRole("button", { name: "Search pages", exact: true });
-  await search.focus();
+  await searchButton(page).focus();
   await page.keyboard.press("Enter");
   await expect(palette(page).getByRole("combobox")).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(palette(page)).toHaveCount(0);
-  await expect(search).toBeFocused();
-
-  const roles = nav(page).getByRole("link", { name: "Roles", exact: true });
-  await roles.focus();
-  await page.keyboard.press("ControlOrMeta+k");
-  await expect(palette(page).getByRole("combobox")).toBeFocused();
-  await page.keyboard.press("Escape");
-  await expect(palette(page)).toHaveCount(0);
-  await expect(roles).toBeFocused();
+  await expect(searchButton(page)).toBeFocused();
 });
 
-test("sidebar link and G shortcut land on the page heading too; no new Tab stop, the skip link still works", async ({ page }) => {
+test("palette: Esc after its opener went away lands on the visible search button, not the body", async ({ page }) => {
   await load(page, "/users", "Users");
-  await nav(page).getByRole("link", { name: "Roles", exact: true }).focus();
-  await page.keyboard.press("Enter");
-  await expect(page).toHaveURL(/\/roles/);
-  await arrivedAt(page, h1(page, "Roles"));
-  await nextTabInPage(page);
+  await page.evaluate(() => { const b = document.createElement("button"); b.id = "gone-opener"; b.textContent = "Opener"; document.querySelector("#content")!.prepend(b); b.focus(); });
+  await page.keyboard.press("ControlOrMeta+k");
+  await expect(palette(page).getByRole("combobox")).toBeFocused();
+  await page.evaluate(() => document.getElementById("gone-opener")!.remove());
+  await page.keyboard.press("Escape");
+  await expect(palette(page)).toHaveCount(0);
+  await expect(searchButton(page)).toBeFocused();
+});
 
-  await h1(page, "Roles").focus();
-  await page.keyboard.press("g"); await page.keyboard.press("u");
-  await expect(page).toHaveURL(/\/users/);
-  await arrivedAt(page, h1(page, "Users"));
-  await nextTabInPage(page);
+test.describe("desktop: persistent sidebar", () => {
+  test.beforeEach(({}, info) => test.skip(info.project.name !== "desktop", "the sidebar and its links are on screen from 1280 px"));
 
-  // The heading takes focus from script only: no new Tab stop.
-  await expect(h1(page, "Users")).toHaveAttribute("tabindex", "-1");
+  test("palette: Esc returns focus to a sidebar link focused before ⌘K, or to the search button once the window narrowed", async ({ page }) => {
+    await load(page, "/users", "Users");
+    const roles = nav(page).getByRole("link", { name: "Roles", exact: true });
+    await roles.focus();
+    await page.keyboard.press("ControlOrMeta+k");
+    await expect(palette(page).getByRole("combobox")).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(palette(page)).toHaveCount(0);
+    await expect(roles).toBeFocused();
 
-  // A document load starts at the top: the first Tab is the skip link, and it moves the Tab order to the content.
-  await load(page, "/roles", "Roles");
-  await page.keyboard.press("Tab");
-  const skip = page.getByRole("link", { name: "Skip to content", exact: true });
-  await expect(skip).toBeFocused();
-  await page.keyboard.press("Enter");
-  await nextTabInPage(page);
+    await roles.focus();
+    await page.keyboard.press("ControlOrMeta+k");
+    await expect(palette(page).getByRole("combobox")).toBeFocused();
+    await page.setViewportSize({ width: 390, height: 844 }); // the sidebar, and the link that opened the palette, hide
+    await page.keyboard.press("Escape");
+    await expect(palette(page)).toHaveCount(0);
+    await expect(searchButton(page)).toBeFocused();
+  });
+
+  test("sidebar link and G shortcut land on the page heading too; no new Tab stop, the skip link still works", async ({ page }) => {
+    await load(page, "/users", "Users");
+    await nav(page).getByRole("link", { name: "Roles", exact: true }).focus();
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/\/roles/);
+    await arrivedAt(page, h1(page, "Roles"));
+    await nextTabInPage(page);
+
+    await h1(page, "Roles").focus();
+    await page.keyboard.press("g"); await page.keyboard.press("u");
+    await expect(page).toHaveURL(/\/users/);
+    await arrivedAt(page, h1(page, "Users"));
+    await nextTabInPage(page);
+
+    // The heading takes focus from script only: no new Tab stop.
+    await expect(h1(page, "Users")).toHaveAttribute("tabindex", "-1");
+
+    // A document load starts at the top: the first Tab is the skip link, and it moves the Tab order to the content.
+    await load(page, "/roles", "Roles");
+    await page.keyboard.press("Tab");
+    const skip = page.getByRole("link", { name: "Skip to content", exact: true });
+    await expect(skip).toBeFocused();
+    await page.keyboard.press("Enter");
+    await nextTabInPage(page);
+  });
+
+  test("a Tab while the next page is still loading keeps that control focused when the page arrives", async ({ page }) => {
+    await load(page, "/", "Dashboard");
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    let sent!: () => void;
+    const requested = new Promise<void>((r) => (sent = r));
+    await page.route((url) => url.pathname === "/users", async (route) => {
+      const h = route.request().headers();
+      if (h.rsc === "1" && !h["next-router-prefetch"]) { sent(); await held; }
+      await route.continue();
+    });
+    await nav(page).getByRole("link", { name: "Users", exact: true }).focus();
+    await page.keyboard.press("Enter");
+    await requested;
+    await page.keyboard.press("Tab");
+    const roles = nav(page).getByRole("link", { name: "Roles", exact: true });
+    await expect(roles).toBeFocused();
+    release();
+    await expect(h1(page, "Users")).toBeVisible();
+    await page.waitForTimeout(500); // arrival looks for the heading on each frame
+    await expect(roles).toBeFocused();
+  });
+
+  test("Back to a scrolled list restores its position and leaves focus alone", async ({ page }) => {
+    await load(page, "/users", "Users");
+    await page.evaluate(() => window.scrollTo(0, 650));
+    const y = await page.evaluate(() => window.scrollY);
+    expect(y).toBeGreaterThan(0);
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.keyboard.press("g"); await page.keyboard.press("r");
+    await expect(h1(page, "Roles")).toBeVisible();
+    await page.goBack();
+    await expect(h1(page, "Users")).toBeVisible();
+    await page.waitForTimeout(500);
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(y);
+    await expect(h1(page, "Users")).not.toBeFocused();
+  });
+});
+
+test.describe("route announcement where focus does not move", () => {
+  test.beforeEach(({}, info) => test.skip(info.project.name !== "desktop", "own browser contexts at fixed widths"));
+
+  test.describe("signed in as a Viewer", () => {
+    test.use({ storageState: { cookies: [], origins: [] } });
+    test("a page the role can't open, reached in the app, is announced", async ({ page }) => {
+      await signIn(page, "viewer@example.com");
+      await expect(h1(page, "Dashboard")).toBeVisible();
+      await page.waitForLoadState("networkidle");
+      await page.evaluate(() => (window as unknown as { next: { router: { push: (h: string) => void } } }).next.router.push("/roles"));
+      await expect(h1(page, "Page not found")).toBeVisible();
+      await expect.poll(() => announced(page)).toContain("Page not found");
+    });
+  });
+
+  test("1024 px touch drawer: the menu button keeps focus and the new page is announced", async ({ browser, baseURL }) => {
+    const context = await browser.newContext({ baseURL, storageState: AUTH_STATE, viewport: { width: 1024, height: 768 }, hasTouch: true });
+    try {
+      const page = await context.newPage();
+      await load(page, "/", "Dashboard");
+      await page.getByRole("button", { name: "Open navigation", exact: true }).tap();
+      await page.locator('[data-slot="drawer-content"]').getByRole("link", { name: "Users", exact: true }).tap();
+      await expect(h1(page, "Users")).toBeVisible();
+      await expect.poll(() => announced(page)).toContain("Users");
+    } finally { await context.close(); }
+  });
 });
