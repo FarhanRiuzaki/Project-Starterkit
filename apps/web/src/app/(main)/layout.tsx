@@ -6,6 +6,7 @@ import { AppShell } from "@/components/shell/app-shell";
 import { SpaceSwitcher } from "@/features/spaces/space-switcher";
 import { AuthProvider } from "@/lib/client/auth-context";
 import { PrefsProvider } from "@/lib/client/prefs-context";
+import { config } from "@/lib/server/config";
 import { openSpace, requirePagePermission, spaceIdOf } from "@/lib/server/page-guard";
 import { Prefetch, reads } from "@/lib/server/prefetch";
 import { pagePerm } from "@/lib/shared/nav";
@@ -34,7 +35,7 @@ export default async function MainLayout({ children }: { children: React.ReactNo
   if (spaceId && h.get("rsc") !== "1" && !(await openSpace(spaceId))) notFound();
   const prefs = parsePrefs((await cookies()).get(PREFS_COOKIE)?.value);
   return (
-    <AuthProvider user={user} perms={perms} csrf={csrf}>
+    <AuthProvider user={user} perms={perms} csrf={csrf} showcase={config().DESIGN_SYSTEM_PAGES}>
       <PrefsProvider initial={prefs} secure={process.env.COOKIE_SECURE === "true"}>
         <QueryProvider>
           <Prefetch reads={[reads.spaceOptions()]}>

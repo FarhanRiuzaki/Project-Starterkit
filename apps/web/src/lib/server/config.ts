@@ -17,6 +17,11 @@ const Env = z.object({
   APP_URL: z.preprocess(unsetIfEmpty, z.url({ protocol: /^https?$/ }).optional()),
   /** The fake Google/Apple authorize page (the API's OAUTH_MOCK must be on too); development and E2E only. */
   OAUTH_MOCK: z.enum(["true", "false"]).default("false").transform((v) => v === "true"),
+  /**
+   * The design-system catalog: /ds and its pages, and its entry in the navigation and the page search. The one switch
+   * for all three (proxy.ts answers 404 under /ds; the (main) layout hands it to navFor). Unset: on outside production.
+   */
+  DESIGN_SYSTEM_PAGES: z.preprocess(unsetIfEmpty, z.enum(["true", "false"]).optional()),
 });
 
 /** Every key the schema reads (apps/web/.env.example must name each; its test checks). */
@@ -24,7 +29,7 @@ export const CONFIG_KEYS = Object.keys(Env.shape);
 
 export type Config = {
   SESSION_SECRET: string; SESSION_TTL_HOURS: number; COOKIE_SECURE: boolean; API_BASE_URL: string; INTERNAL_API_TOKEN: string;
-  APP_URL: string; OAUTH_MOCK: boolean;
+  APP_URL: string; OAUTH_MOCK: boolean; DESIGN_SYSTEM_PAGES: boolean;
 };
 
 /** Where `bun run dev` starts the API; used outside production when API_BASE_URL is unset. */
@@ -55,6 +60,7 @@ export function parseConfig(env: Record<string, string | undefined>): Config {
     SESSION_SECRET: c.SESSION_SECRET ?? (g[DEV_SECRET] ??= randomBytes(32).toString("base64url")),
     API_BASE_URL: (c.API_BASE_URL ?? DEV_API_BASE_URL).replace(/\/+$/, ""),
     APP_URL: c.APP_URL ?? DEV_APP_URL,
+    DESIGN_SYSTEM_PAGES: c.DESIGN_SYSTEM_PAGES === undefined ? !prod : c.DESIGN_SYSTEM_PAGES === "true",
   };
 }
 

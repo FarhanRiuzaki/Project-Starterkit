@@ -11,10 +11,12 @@ export type NavGroup = "main" | "space" | "access" | "audit" | "personal";
  * (app/(main)/spaces/page.tsx), and the item is active on that page and below it.
  * `actions`: tasks the page search offers under "Actions", each only a link to a page below the item ("Create user" →
  * /users/new), shown by that page's own permission (`pagePerm`, `actionsFor`); its route still guards it.
+ * `showcase`: the design-system catalog, shown only while the deployment exposes it (config DESIGN_SYSTEM_PAGES; its
+ * routes answer 404 otherwise, `isShowcasePath` in proxy.ts).
  */
 export type NavItem = {
   href: string; label: string; icon: NavIcon; shortcut: string; group: NavGroup; perm: PermissionName | null; children?: readonly NavChild[];
-  space?: SpacePage; actions?: readonly NavAction[];
+  space?: SpacePage; actions?: readonly NavAction[]; showcase?: true;
 };
 /** A palette action: a verb + object label and the page it opens (architecture.test.ts: a real page guarded by pagePerm). */
 export type NavAction = { href: string; label: string };
@@ -42,7 +44,7 @@ export const NAV: readonly NavItem[] = [
   ] },
   { href: "/audit/activity", label: "Activity log", icon: "activity", shortcut: "G A", group: "audit", perm: "audit.view" },
   { href: "/audit/auth", label: "Sign-in log", icon: "signin", shortcut: "G S", group: "audit", perm: "audit.view" },
-  { href: "/ds", label: "Design system", icon: "ds", shortcut: "", group: "personal", perm: null, children: [
+  { href: "/ds", label: "Design system", icon: "ds", shortcut: "", group: "personal", perm: null, showcase: true, children: [
     { href: "/ds", label: "Overview" }, { href: "/ds/foundations", label: "Foundations" }, { href: "/ds/components", label: "Components" },
     { href: "/ds/forms", label: "Forms" }, { href: "/ds/feedback", label: "Feedback" }, { href: "/ds/data", label: "Data display" },
     { href: "/ds/visuals", label: "Illustrations" }, { href: "/ds/motion", label: "Motion" },
@@ -57,22 +59,25 @@ const GROUPS: { id: NavGroup; label: string }[] = [
 /**
  * Sidebar sections for these permissions: items the user cannot open are left out, then empty groups. `noSpace` (the
  * caller is in no space) drops every page of a space, which all need one, unless they hold space.manage: /spaces is
- * where they create one.
+ * where they create one. `showcase` false (the deployment hides the catalog) drops the catalog item.
  */
-export function navFor(perms: ReadonlySet<PermissionName>, noSpace = false): NavSection[] {
+export function navFor(perms: ReadonlySet<PermissionName>, noSpace: boolean, showcase: boolean): NavSection[] {
   const dropSpace = noSpace && !perms.has("space.manage");
   return GROUPS
-    .map((g) => ({ ...g, items: NAV.filter((n) => n.group === g.id && !(dropSpace && n.space) && (n.perm === null || perms.has(n.perm))) }))
+    .map((g) => ({ ...g, items: NAV.filter((n) => n.group === g.id && !(dropSpace && n.space) && !(n.showcase && !showcase) && (n.perm === null || perms.has(n.perm))) }))
     .filter((s) => s.items.length > 0);
 }
 
 /** The palette actions of the items the viewer sees (navFor), each only when its own page's permission is held. */
-export function actionsFor(perms: ReadonlySet<PermissionName>, noSpace = false): NavAction[] {
-  return navFor(perms, noSpace).flatMap((s) => s.items).flatMap((n) => n.actions ?? []).filter((a) => {
+export function actionsFor(perms: ReadonlySet<PermissionName>, noSpace: boolean, showcase: boolean): NavAction[] {
+  return navFor(perms, noSpace, showcase).flatMap((s) => s.items).flatMap((n) => n.actions ?? []).filter((a) => {
     const need = pagePerm(a.href);
     return need === null || perms.has(need);
   });
 }
+
+/** Whether the path is the catalog's page or below it (proxy.ts answers 404 there while the deployment hides it). */
+export const isShowcasePath = (pathname: string) => NAV.some((n) => n.showcase && isActive(pathname, n.href));
 
 /** `exact`: active only on its own path. "/" is always exact. */
 export function isActive(pathname: string, href: string, exact = false): boolean {

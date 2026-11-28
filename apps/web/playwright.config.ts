@@ -82,6 +82,8 @@ export default defineConfig({
       env: {
         NEXT_DIST_DIR: DIST, SESSION_SECRET: randomBytes(32).toString("base64url"),
         API_BASE_URL: `http://127.0.0.1:${API_PORT}`, APP_URL: `http://localhost:${PORT}`, INTERNAL_API_TOKEN, OAUTH_MOCK: "true",
+        // A production build hides the design-system catalog unless told; the /ds specs and baselines need it.
+        DESIGN_SYSTEM_PAGES: "true",
       },
     },
   ],

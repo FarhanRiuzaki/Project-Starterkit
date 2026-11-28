@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { actionsFor, activeChild, crumbs, isActive, isSubPage, NAV, navFor, onItem, pagePerm, spaceEntry, type NavItem } from "./nav";
+import { actionsFor, activeChild, crumbs, isActive, isShowcasePath, isSubPage, NAV, navFor, onItem, pagePerm, spaceEntry, type NavItem } from "./nav";
 import { DEFAULT_PREFS, viewHref } from "./prefs";
 import { PERMISSIONS } from "@starterkit/shared/permissions";
 
-const labels = (perms: Parameters<typeof navFor>[0]) => navFor(perms).flatMap((s) => s.items.map((i) => i.label));
+const labels = (perms: Parameters<typeof navFor>[0], showcase = true) => navFor(perms, false, showcase).flatMap((s) => s.items.map((i) => i.label));
 
 describe("navFor", () => {
   it("user.view sees Dashboard, Approvals, Members, Users, Design system, Profile only", () => {
@@ -11,7 +11,7 @@ describe("navFor", () => {
   });
 
   it("no permissions: items without a permission only; empty groups disappear", () => {
-    const sections = navFor(new Set());
+    const sections = navFor(new Set(), false, true);
     expect(sections.map((s) => s.id)).toEqual(["main", "space", "personal"]);
     expect(labels(new Set())).toEqual(["Dashboard", "Approvals", "Members", "Design system", "Profile"]);
   });
@@ -24,6 +24,23 @@ describe("navFor", () => {
     expect(labels(new Set(PERMISSIONS))).toEqual(all);
   });
 
+  it("a deployment that hides the catalog (showcase false) drops Design system for every role, Superadmin's every permission included", () => {
+    for (const perms of [new Set(PERMISSIONS), new Set(["user.view", "audit.view"] as const), new Set<never>()]) {
+      const off = labels(perms, false);
+      expect(off).not.toContain("Design system");
+      expect(off).toEqual(labels(perms).filter((l) => l !== "Design system"));
+    }
+    expect(navFor(new Set(), false, false).map((s) => s.id)).toEqual(["main", "space", "personal"]);
+    expect(navFor(new Set(PERMISSIONS), false, false).flatMap((s) => s.items).flatMap((n) => [n.href, ...(n.children ?? []).map((c) => c.href)])
+      .filter((h) => isShowcasePath(h))).toEqual([]);
+  });
+
+  it("the catalog is the one showcase item: /ds and every page below it, nothing else", () => {
+    expect(NAV.filter((n) => n.showcase).map((n) => n.href)).toEqual(["/ds"]);
+    for (const p of ["/ds", "/ds/", "/ds/forms", "/ds/data/x", "/ds?q=1"]) expect(isShowcasePath(p), p).toBe(true);
+    for (const p of ["/", "/dsx", "/users", "/me", "/d", "/ds-pages"]) expect(isShowcasePath(p), p).toBe(false);
+  });
+
   it("shortcuts are unique", () => {
     const keys = NAV.map((n) => n.shortcut).filter(Boolean);
     expect(new Set(keys).size).toBe(keys.length);
@@ -33,9 +50,9 @@ describe("navFor", () => {
 describe("space group", () => {
   const S = "/spaces/5b0c1f2e-0000-4000-8000-000000000000";
   it("in no space the Space group is gone, other permitted items stay; a space.manage holder keeps it (Create space on /spaces)", () => {
-    expect(navFor(new Set(), true).map((s) => s.id)).toEqual(["main", "personal"]);
-    expect(navFor(new Set(["space.manage"]), true).map((s) => s.id)).toContain("space");
-    expect(navFor(new Set(), false).map((s) => s.id)).toContain("space");
+    expect(navFor(new Set(), true, true).map((s) => s.id)).toEqual(["main", "personal"]);
+    expect(navFor(new Set(["space.manage"]), true, true).map((s) => s.id)).toContain("space");
+    expect(navFor(new Set(), false, true).map((s) => s.id)).toContain("space");
   });
   it("Members (G E) is the entry /spaces, active there and on a space's members page and below", () => {
     const m = NAV.find((n) => n.space === "members")!;
@@ -104,7 +121,7 @@ describe("nav children", () => {
   it("Users has one navigation entry; its status views remain URL filters and the remembered view is preserved", () => {
     expect(users.children).toBeUndefined();
     expect(users.shortcut).toBe("G U");
-    expect(navFor(new Set(PERMISSIONS)).flatMap(s => s.items).filter(n => n.href === "/users")).toHaveLength(1);
+    expect(navFor(new Set(PERMISSIONS), false, true).flatMap(s => s.items).filter(n => n.href === "/users")).toHaveLength(1);
     const query = "pageSize=25&role=Viewer&status=active&status=inactive";
     expect(viewHref(users.href, { ...DEFAULT_PREFS, views: { "/users": query } })).toBe(`/users?${query}`);
   });
@@ -184,12 +201,18 @@ describe("Approvals and Workflows", () => {
 
 describe("palette actions (actionsFor)", () => {
   it("Create user only for user.create; a viewer with user.view alone sees the Users page but not the action", () => {
-    const labels = (perms: string[]) => actionsFor(new Set(perms) as Parameters<typeof actionsFor>[0]).map((a) => a.label);
+    const labels = (perms: string[]) => actionsFor(new Set(perms) as Parameters<typeof actionsFor>[0], false, true).map((a) => a.label);
     expect(labels(["user.view", "user.create"])).toEqual(["Create user"]);
     expect(labels(["user.view"])).toEqual([]);
     expect(labels(["user.view", "audit.view"])).toEqual([]); // the demo Viewer
     expect(labels(["project.view", "project.create", "user.view", "user.create"])).toEqual(["Create project", "Create user"]);
     expect(labels([])).toEqual([]);
+  });
+
+  it("a deployment that hides the catalog offers no action into it; every other action stays", () => {
+    const all = new Set(PERMISSIONS);
+    expect(actionsFor(all, false, false)).toEqual(actionsFor(all, false, true).filter((a) => !isShowcasePath(a.href)));
+    expect(actionsFor(all, false, false).map((a) => a.label)).toEqual(["Create project", "Create user"]);
   });
 
   it("every action is a page below its item whose page permission pagePerm names (architecture.test.ts checks its page.tsx)", () => {
