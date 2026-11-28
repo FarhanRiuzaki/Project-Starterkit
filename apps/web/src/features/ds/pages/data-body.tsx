@@ -3,7 +3,7 @@
 import { selectionValues } from "@starterkit/shared/filter-selection";
 import { BarChart, BreakdownCard, CHART_HEIGHT, HBarChart, Heatmap } from "@starterkit/ui/charts";
 import {
-  ActionMenu, Avatar, BlockedButton, BulkActionBar, CategoryChip, type ColumnChoice, ColumnsMenu, CompareCard, ConfirmActionDialog, CopyValue, DataRegion, DataTable, FilterChecks, FilterLayout, FilterSearch,
+  ActionMenu, Avatar, BlockedButton, BulkActionBar, CategoryChip, type ColumnChoice, ColumnsMenu, CompareCard, ConfirmActionDialog, CopyValue, DataRegion, DataTable, FilterChecks, FilterLayout,
   LazyMount, Panel, ProgressBar, RelativeTime, Segmented, StatusChip, Toolbar, Truncate, UserCard,
   type Column, type SortDir,
 } from "@starterkit/ui/ds";
@@ -66,11 +66,10 @@ export function DataSections() {
   return (
     <>
       <div id="ds-tables" className="scroll-mt-20"><SectionTitle>Toolbar and data table</SectionTitle></div>
-      <FilterLayout values={{ query, status, role }} defaults={{ query: "", status: "", role: "" }}
+      <FilterLayout search={{ key: "query", label: "Search sample users", placeholder: "Name or email" }} values={{ query, status, role }} defaults={{ query: "", status: "", role: "" }}
         fields={[{ key: "query", label: "Search" }, { key: "status", label: "Status", multiple: true, format: v => STATUS_OPTIONS.find(o => o.value === v)?.label ?? v }, { key: "role", label: "Role", multiple: true }]}
         onApply={v => { setQuery(v.query); setStatus(v.status); setRole(v.role); }}
         filters={(draft, patch) => <>
-          <FilterSearch label="Search sample users" value={draft.query} onChange={query => patch({ query })} placeholder="Name or email" />
           <FilterChecks label="Status" value={draft.status} options={STATUS_OPTIONS.filter(option => option.value !== "all")} onChange={status => patch({ status })} />
           <FilterChecks label="Role" value={draft.role} options={ROLES} onChange={role => patch({ role })} />
         </>}>

@@ -4,7 +4,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { ActionMenu, type Column, ColumnsMenu, DataTable, FilterLayout, FilterSurface, FilterSearch, Notice, Panel, Toolbar } from "@starterkit/ui/ds";
+import { ActionMenu, type Column, ColumnsMenu, DataTable, FilterLayout, FilterSurface, Notice, Panel, Toolbar } from "@starterkit/ui/ds";
 import { formatNumber, plural } from "@starterkit/ui/lib/format";
 import { Button } from "@starterkit/ui/ui/button";
 import { Icon } from "@starterkit/ui/ui/icon";
@@ -74,9 +74,8 @@ export function RolesPage() {
       <FilterSurface>
       {t.staleError && <Notice tone="warn" live>Couldn&apos;t refresh the roles; showing the ones loaded before. {errorText(t.staleError)}</Notice>}
       {t.viewNotRemembered && <Notice>This filter selection works at this URL, but is too long to remember in navigation. Save a named view to reopen it.</Notice>}
-      <FilterLayout busy={t.paging.busy} values={{ q: t.state.q }} defaults={FILTER_DEFAULTS} fields={FILTER_FIELDS}
-        onApply={(values, options) => set(values, options)} filters={(draft, patch) =>
-          <FilterSearch label="Search roles" value={draft.q} onChange={q => patch({ q })} placeholder="Role name" />}>
+      <FilterLayout search={{ key: "q", label: "Search roles", placeholder: "Role name" }} busy={t.paging.busy} values={{ q: t.state.q }} defaults={FILTER_DEFAULTS} fields={FILTER_FIELDS}
+        onApply={(values, options) => set(values, options)} filters={() => null}>
       {({ summary }) => <Panel toolbar={<Toolbar end={<><SavedViewsMenu /><ColumnsMenu columns={columns} hidden={t.hidden} onChange={t.setHidden} /></>}>{null}</Toolbar>}
         flush icon={KeyIcon} title="All roles" count={t.count}>
         {summary}

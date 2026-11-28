@@ -26,9 +26,9 @@ const firstRowKey = (page: Page, table: string) => page.getByRole("table", { nam
 
 test("module filters: live checkbox flush, persistent active markers, individual removal and Back", async ({ page }) => {
   await open(page, "/users?page=2&pageSize=25&sort=-createdAt");
-  await page.getByRole("button", { name: "Expand filters", exact: true }).click();
+  await page.getByRole("textbox", { name: "Search users", exact: true }).fill("superadmin");
+  await page.getByRole("button", { name: "Filters, 0 applied", exact: true }).click();
   const card = page.getByRole("dialog", { name: "Filters", exact: true });
-  await card.getByLabel("Search users", { exact: true }).fill("superadmin");
   await card.getByRole("checkbox", { name: "Active", exact: true }).click();
   await expect(page).toHaveURL(/q=superadmin/);
   await expect(page).toHaveURL(/status=active/);
@@ -36,16 +36,16 @@ test("module filters: live checkbox flush, persistent active markers, individual
   await expect(card).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(card).toBeHidden();
-  await expect(page.getByRole("button", { name: "Expand filters, 2 active selections", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Filters, 2 applied", exact: true })).toBeVisible();
   await expect(page.locator('[data-slot="filter-active-summary"]:visible')).toContainText("Status: Active");
   await page.getByRole("button", { name: "Remove filter Search: superadmin", exact: true }).click();
   await expect(page).not.toHaveURL(/q=/);
   await expect(page).toHaveURL(/status=active/);
   await expect(page).toHaveURL(/pageSize=25/);
   await expect(page).toHaveURL(/sort=-createdAt/);
-  await expect(page.getByRole("button", { name: "Expand filters, 1 active selections", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Filters, 1 applied", exact: true })).toBeVisible();
   await page.goBack();
-  await expect(page.getByRole("button", { name: "Expand filters, 2 active selections", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Filters, 2 applied", exact: true })).toBeVisible();
   await expectNoHorizontalScroll(page);
 });
 
@@ -110,9 +110,9 @@ test.describe("phone: stacked rows", () => {
 
   test("users: live checkboxes keep the sheet open, with an applied count and removable chips", async ({ page }) => {
     await open(page, "/users");
-    await expect(page.getByRole("textbox", { name: "Search users" })).toBeHidden();
+    await expect(page.getByRole("textbox", { name: "Search users" })).toBeVisible();
     await expect(page.getByRole("button", { name: /^Status:/ })).toBeHidden();
-    await page.getByRole("button", { name: "Expand filters", exact: true }).tap();
+    await page.getByRole("button", { name: "Filters, 0 applied", exact: true }).tap();
     const sheet = page.getByRole("dialog", { name: "Filters" });
     await expect(sheet).toBeVisible();
     await settleAnimations(page);
@@ -124,7 +124,7 @@ test.describe("phone: stacked rows", () => {
     await expect(sheet).toBeVisible();
     await sheet.getByRole("button", { name: "Close filters", exact: true }).tap();
     await expect(sheet).toBeHidden();
-    const button = page.getByRole("button", { name: "Expand filters, 1 active selections" });
+    const button = page.getByRole("button", { name: "Filters, 1 applied" });
     await expect(button).toBeVisible();
     await expect(page.getByRole("table", { name: "Users" }).getByRole("row").first()).toContainText("Inactive");
     await page.getByRole("button", { name: "Clear all", exact: true }).tap();
@@ -135,14 +135,14 @@ test.describe("phone: stacked rows", () => {
 
   test("permissions and the activity log: their filters live in the sheet too", async ({ page }) => {
     await open(page, "/permissions");
-    await page.getByRole("button", { name: "Expand filters", exact: true }).tap();
+    await page.getByRole("button", { name: "Filters, 0 applied", exact: true }).tap();
     await page.getByRole("dialog", { name: "Filters" }).getByRole("checkbox", { name: "Audit", exact: true }).tap();
     await page.getByRole("dialog", { name: "Filters" }).getByRole("button", { name: "Close filters", exact: true }).tap();
     await expect(page).toHaveURL(/module=audit/);
-    await expect(page.getByRole("button", { name: "Expand filters, 1 active selections" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Filters, 1 applied" })).toBeVisible();
 
     await open(page, "/audit/activity");
-    await page.getByRole("button", { name: "Expand filters", exact: true }).tap();
+    await page.getByRole("button", { name: "Filters, 0 applied", exact: true }).tap();
     const sheet = page.getByRole("dialog", { name: "Filters" });
     await expect(sheet.getByLabel("From")).toHaveCount(0);
     await sheet.getByRole("checkbox").first().tap();
@@ -161,7 +161,8 @@ test.describe("phone: stacked rows", () => {
     await expect(bar).toBeInViewport();
     const top = (await page.locator('[data-print="hide"]:has(> [data-slot="drawer-trigger"])').boundingBox())!;
     expect((await bar.boundingBox())!.y, "under the top bar, not over it").toBeGreaterThanOrEqual(top.y + top.height - 1);
-    await bar.getByRole("button", { name: "Deactivate" }).tap();
+    await bar.getByRole("button", { name: "More bulk actions" }).tap();
+    await page.getByRole("menuitem", { name: "Deactivate", exact: true }).tap();
     await expect(page.getByRole("dialog", { name: "Deactivate 2 users" })).toBeVisible();
     await page.keyboard.press("Escape");
   });
@@ -262,7 +263,7 @@ test.describe("phone: stacked rows", () => {
     test(`axe with the Filters sheet open (${colorScheme})`, async ({ page }) => {
       await page.emulateMedia({ colorScheme });
       await open(page, "/users");
-      await page.getByRole("button", { name: "Expand filters", exact: true }).tap();
+      await page.getByRole("button", { name: "Filters, 0 applied", exact: true }).tap();
       await expect(page.getByRole("dialog", { name: "Filters" })).toBeVisible();
       expect(await axeSerious(page)).toEqual([]);
     });
@@ -310,7 +311,7 @@ test.describe("tablet and desktop: the table stays a table", () => {
     await expect(table.locator("thead")).toBeVisible();
     expect(await table.getByRole("row").nth(1).evaluate((el) => getComputedStyle(el).display)).toBe("table-row");
     await expect(page.getByLabel("Sort by")).toBeHidden();
-    await expect(page.getByRole("button", { name: "Expand filters", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Filters, 0 applied", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: /^Status:/ })).toBeHidden();
     const pager = page.getByRole("navigation", { name: "Users pages" });
     await expect(pager.getByRole("button", { name: "Page 2", exact: true })).toBeVisible();

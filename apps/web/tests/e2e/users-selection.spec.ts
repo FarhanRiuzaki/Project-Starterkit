@@ -85,7 +85,7 @@ for (const kind of ["filter", "sort", "paging"] as const) {
     await page.route("**/api/users?**", async route => { requested = true; await held; await route.continue(); });
     try {
       if (kind === "filter") {
-        await page.getByRole("button", { name: "Expand filters", exact: true }).click();
+        await page.getByRole("button", { name: "Filters, 0 applied", exact: true }).click();
         await page.getByRole("dialog", { name: "Filters", exact: true }).getByRole("checkbox", { name: "Inactive", exact: true }).check();
         await page.keyboard.press("Escape");
       } else if (kind === "sort") await table.getByRole("button", { name: "User", exact: true }).click();
@@ -205,7 +205,8 @@ test.describe("phone bulk mode", () => {
     await expectNoHorizontalScroll(page);
     await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
     await expect(bulkOf(page)).toBeInViewport();
-    await bulkOf(page).getByRole("button", { name: "Deactivate", exact: true }).tap();
+    await bulkOf(page).getByRole("button", { name: "More bulk actions", exact: true }).tap();
+    await page.getByRole("menuitem", { name: "Deactivate", exact: true }).tap();
     await expect(page.getByRole("dialog", { name: "Deactivate 1 user", exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Cancel", exact: true }).tap();
     for (const [action, title] of [["Assign role", "Assign role to 1 user"], ["Delete", "Delete 1 user"]]) {
