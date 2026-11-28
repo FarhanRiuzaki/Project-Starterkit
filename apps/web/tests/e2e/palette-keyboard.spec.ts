@@ -141,6 +141,39 @@ test("palette action: Create user is listed under Actions, found by its label, a
   expect(mutations).toEqual([]);
 });
 
+/** The id aria-activedescendant names, and the id of the option drawn as selected (cmdk's aria-selected). */
+const activeAndSelected = (page: Page) => palette(page).evaluate((dialog) => ({
+  active: dialog.querySelector('[role="combobox"]')?.getAttribute("aria-activedescendant") ?? null,
+  selected: dialog.querySelector('[role="option"][aria-selected="true"]')?.id ?? null,
+}));
+async function expectActiveIsSelected(page: Page, when: string) {
+  await expect.poll(() => activeAndSelected(page), when).toEqual({ active: expect.any(String), selected: expect.any(String) });
+  const { active, selected } = await activeAndSelected(page);
+  expect(active, when).toBe(selected);
+}
+
+test("palette: aria-activedescendant names the option drawn as selected on open, after typing, after clearing and after arrows (4.1.2)", async ({ page }) => {
+  await load(page, "/", "Dashboard");
+  await page.keyboard.press("ControlOrMeta+k");
+  const input = palette(page).getByRole("combobox");
+  await expect(input).toBeFocused();
+  await expectActiveIsSelected(page, "on open");
+  await page.keyboard.type("Pro");
+  await expectActiveIsSelected(page, "after typing a page");
+  await input.fill("");
+  await expectActiveIsSelected(page, "after clearing the query");
+  await page.keyboard.press("ArrowDown");
+  await expectActiveIsSelected(page, "after ArrowDown");
+  await page.keyboard.press("ArrowUp");
+  await expectActiveIsSelected(page, "after ArrowUp");
+  await input.fill("Create project");
+  await expectActiveIsSelected(page, "after typing an action");
+  await expect(palette(page).getByRole("option", { selected: true })).toHaveAccessibleName("Create project");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/projects\/new$/);
+  await arrivedAt(page, h1(page, "New project"));
+});
+
 test("palette: choosing the page already open returns focus to the opener, not the body", async ({ page }) => {
   await load(page, "/users", "Users");
   await searchButton(page).focus();
