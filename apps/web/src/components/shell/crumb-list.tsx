@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { markNavigation } from "./arrival-focus";
 import { cn } from "@starterkit/ui/lib/cn";
 import type { Crumb } from "@/lib/shared/nav";
 import { NavGlyph } from "./nav-icon";
@@ -22,6 +23,7 @@ export function CrumbList({ items, sub, navHref }: { items: readonly Crumb[]; su
         const edge = i === 0 || i === all.length - 1;
         // first: never shorter; last: whole up to half the bar; between: shorten first
         const fit = i === 0 ? "whitespace-nowrap" : "truncate";
+        const to = c.href && (i === 0 ? navHref(c.href) : c.href);
         return (
           <li key={`${c.label}-${i}`} data-crumb={edge ? "whole" : "short"}
             className={cn("inline-flex items-center gap-2", i === 0 ? "shrink-0" : edge ? "min-w-0 max-w-1/2 shrink-0" : "min-w-0", i > 0 && "max-md:hidden")}>
@@ -29,7 +31,7 @@ export function CrumbList({ items, sub, navHref }: { items: readonly Crumb[]; su
             {c.icon && <NavGlyph icon={c.icon} className="size-4 shrink-0 text-fg-3" />}
             {last
               ? <span aria-current="page" className={cn("font-medium text-fg", fit)}>{c.label}</span>
-              : c.href ? <Link href={i === 0 ? navHref(c.href) : c.href} className={cn("rounded-xs hover:text-fg", fit)}>{c.label}</Link> : <span className={fit}>{c.label}</span>}
+              : to ? <Link href={to} onNavigate={() => markNavigation(to)} className={cn("rounded-xs hover:text-fg", fit)}>{c.label}</Link> : <span className={fit}>{c.label}</span>}
           </li>
         );
       })}

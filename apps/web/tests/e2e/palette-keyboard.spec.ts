@@ -282,6 +282,30 @@ test.describe("desktop: persistent sidebar", () => {
     await expect(child).toBeFocused();
   });
 
+  test("Enter on the Users breadcrumb, then Shift+Tab to the sidebar Users link while Users loads: that link keeps focus", async ({ page }) => {
+    const users = await holdUsers(page);
+    await load(page, "/users/new", "New user");
+    const crumb = page.getByRole("navigation", { name: "Breadcrumb", exact: true }).getByRole("link", { name: "Users", exact: true });
+    const side = nav(page).getByRole("link", { name: "Users", exact: true });
+    await crumb.focus();
+    await page.keyboard.press("Enter");
+    await users.requested;
+    await expect(page).toHaveURL(/\/users\/new$/);
+    for (let i = 0; i < 30 && !(await side.evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press("Shift+Tab");
+    await expect(side).toBeFocused();
+    await users.arrive();
+    await expect(page).toHaveURL(/\/users$/);
+    await expect(side).toBeFocused();
+  });
+
+  test("Enter on the Users breadcrumb lands on the Users heading", async ({ page }) => {
+    await load(page, "/users/new", "New user");
+    await page.getByRole("navigation", { name: "Breadcrumb", exact: true }).getByRole("link", { name: "Users", exact: true }).focus();
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/\/users$/);
+    await arrivedAt(page, h1(page, "Users"));
+  });
+
   test("Enter on a sidebar link whose page shares its path with a second link still lands on the heading", async ({ page }) => {
     await load(page, "/workflows/rules", "Approval rules");
     await nav(page).locator('a[aria-label="Workflows"]').focus();
