@@ -17,7 +17,7 @@ import { NavGlyph } from "./nav-icon";
 import { useNavHref } from "./sidebar";
 
 const PLACEHOLDER = "Search pages";
-const SEARCH_BUTTON = `[data-shell-header] button[aria-label="${PLACEHOLDER}"]`;
+const SEARCH_BUTTON = '[data-shell-header] button[aria-label="Go to a page or task"]';
 
 /**
  * The ⌘K dialog (cmdk). Loaded on first open by CommandPalette, so cmdk is not in any route's first load. On a phone it
@@ -54,7 +54,7 @@ export function PaletteDialog({ open, onOpenChange, noSpace }: { open: boolean; 
           // Not when the focus is already elsewhere: the shortcut list opened from the palette holds it.
           if (!leaving.current && document.activeElement === document.body) focusBack(opener.current, document, { fallbacks: [SEARCH_BUTTON] });
         }}>
-        <DialogTitle className="sr-only">Search pages</DialogTitle>
+        <DialogTitle className="sr-only">Go to a page or task</DialogTitle>
         <Command label="Command palette">
           <CommandInput placeholder={PLACEHOLDER} aria-label={PLACEHOLDER} />
           <CommandCount />

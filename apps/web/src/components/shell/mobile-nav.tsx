@@ -1,18 +1,20 @@
 "use client";
 
 import { cn } from "@starterkit/ui/lib/cn";
+import { Kbd } from "@starterkit/ui/ds/kbd";
 import { Drawer, DrawerClose, DrawerContent, DrawerTrigger } from "@starterkit/ui/ui/drawer";
 import { Icon } from "@starterkit/ui/ui/icon";
-import { CloseIcon, MenuIcon } from "@starterkit/ui/ui/icons";
+import { CloseIcon, MenuIcon, SearchIcon } from "@starterkit/ui/ui/icons";
 import Link from "next/link";
 import { markNavigation } from "./arrival-focus";
 import { usePathname, useSearchParams } from "next/navigation";
-import type { ReactNode } from "react";
+import { type ReactNode, useRef } from "react";
 import { useAuth } from "@/lib/client/auth-context";
 import { activeChild, listsViews, navFor, onItem } from "@/lib/shared/nav";
 import { NavGlyph } from "./nav-icon";
 import { AccountMenu } from "./account-menu";
 import { useNavHref, useNoSpace } from "./sidebar";
+import { openPalette } from "./command-palette";
 
 const ICON_BUTTON = "inline-grid size-8 shrink-0 cursor-pointer place-items-center rounded-md text-fg-2 hover:bg-tray hover:text-fg";
 
@@ -29,6 +31,7 @@ export function MobileNav({ wordmark, space }: { wordmark: ReactNode; space?: Re
   const { perms } = useAuth();
   const navHref = useNavHref();
   const noSpace = useNoSpace();
+  const paletteNext = useRef(false);
   return (
     <Drawer closeOn={path}>
       <DrawerTrigger asChild>
@@ -36,7 +39,10 @@ export function MobileNav({ wordmark, space }: { wordmark: ReactNode; space?: Re
           <Icon icon={MenuIcon} className="size-5" />
         </button>
       </DrawerTrigger>
-      <DrawerContent title="Navigation">
+      <DrawerContent title="Navigation" onCloseAutoFocus={() => {
+        // Let the drawer restore its trigger before opening another focus trap; Escape then returns there.
+        if (paletteNext.current) { paletteNext.current = false; setTimeout(openPalette); }
+      }}>
         <div className="flex h-14 shrink-0 items-center justify-between pr-3 pl-4">
           {wordmark}
           <DrawerClose asChild>
@@ -44,6 +50,14 @@ export function MobileNav({ wordmark, space }: { wordmark: ReactNode; space?: Re
           </DrawerClose>
         </div>
         {space && <div className="px-3 pb-3">{space}</div>}
+        <div className="px-3 pb-2">
+          <DrawerClose asChild>
+            <button type="button" onClick={() => { paletteNext.current = true; }} aria-label="Go to a page or task" aria-keyshortcuts="Meta+K Control+K"
+              className="flex h-11 w-full cursor-pointer items-center gap-2 rounded-md border border-line bg-card px-2.5 text-body-sm text-fg-2">
+              <Icon icon={SearchIcon} className="size-4 shrink-0" /><span>Go to a page or task</span><span className="ml-auto"><Kbd keys={["⌘", "K"]} /></span>
+            </button>
+          </DrawerClose>
+        </div>
         <nav data-slot="sidebar-nav" aria-label="Menu" className="scroll-quiet flex-1 overflow-y-auto px-3 pb-4">
           {navFor(perms, noSpace).map((s, si) => (
             <div key={s.id} role="group" aria-labelledby={`drawer-section-${s.id}`} className={cn("grid gap-0.5", si > 0 && "mt-4")}>
