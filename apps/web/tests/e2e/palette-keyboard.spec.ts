@@ -39,6 +39,31 @@ async function nextTabInPage(page: Page) {
   expect(await page.evaluate(() => !!document.activeElement?.closest("#content"))).toBe(true);
 }
 
+/**
+ * Holds the client navigation to /users (its RSC request) until `arrive()`, and turns away its prefetch, so the
+ * address stays where it was while the request is out. `arrive()` releases it and waits until arrival has looked.
+ */
+async function holdUsers(page: Page) {
+  let release!: () => void;
+  const held = new Promise<void>((r) => (release = r));
+  let sent!: () => void;
+  const requested = new Promise<void>((r) => (sent = r));
+  await page.route((url) => url.pathname === "/users", async (route) => {
+    const h = route.request().headers();
+    if (h.rsc === "1" && h["next-router-prefetch"]) return route.abort();
+    if (h.rsc === "1") { sent(); await held; }
+    await route.continue();
+  });
+  return {
+    requested,
+    async arrive() {
+      release();
+      await expect(h1(page, "Users")).toBeVisible();
+      await page.waitForTimeout(500); // arrival looks for the heading on each frame
+    },
+  };
+}
+
 /** Next's route announcer (an assertive live region in a shadow root): its text while it is exposed, else null. */
 const announced = (page: Page) => page.evaluate(() => {
   const host = document.querySelector("next-route-announcer");
@@ -140,26 +165,52 @@ test.describe("desktop: persistent sidebar", () => {
   });
 
   test("a Tab while the next page is still loading keeps that control focused when the page arrives", async ({ page }) => {
-    let release!: () => void;
-    const held = new Promise<void>((r) => (release = r));
-    let sent!: () => void;
-    const requested = new Promise<void>((r) => (sent = r));
-    // No prefetch of Users (so no loading shape to commit early): the address stays on / until its answer arrives.
-    await page.route((url) => url.pathname === "/users", async (route) => {
-      const h = route.request().headers();
-      if (h.rsc === "1" && h["next-router-prefetch"]) return route.abort();
-      if (h.rsc === "1") { sent(); await held; }
-      await route.continue();
-    });
+    const users = await holdUsers(page);
     await load(page, "/", "Dashboard");
     await nav(page).getByRole("link", { name: "Users", exact: true }).focus();
     await page.keyboard.press("Enter");
-    await requested;
+    await users.requested;
     await expect(page).toHaveURL(/\/$/);
     await page.keyboard.press("Tab");
     const roles = nav(page).getByRole("link", { name: "Roles", exact: true });
     await expect(roles).toBeFocused();
-    release();
+    await users.arrive();
+    await expect(roles).toBeFocused();
+  });
+
+  test("a new-tab click or a cancelled click on another link while the next page loads does not steal focus", async ({ page }) => {
+    const users = await holdUsers(page);
+    await load(page, "/", "Dashboard");
+    await nav(page).getByRole("link", { name: "Users", exact: true }).focus();
+    await page.keyboard.press("Enter");
+    await users.requested;
+    const roles = nav(page).getByRole("link", { name: "Roles", exact: true });
+    await roles.focus();
+    const tab = page.context().waitForEvent("page");
+    await roles.click({ modifiers: ["ControlOrMeta"] }); // opens Roles in a new tab; this tab stays on its way to Users
+    await (await tab).close();
+    await roles.evaluate((a) => a.addEventListener("click", (e) => e.preventDefault(), { once: true }));
+    await roles.click(); // a click the page cancels: no navigation
+    await expect(roles).toBeFocused();
+    await expect(page).toHaveURL(/\/$/);
+    await users.arrive();
+    await expect(roles).toBeFocused();
+  });
+
+  test("a G shortcut refused by the leave guard leaves nothing that moves focus on a later route change", async ({ page }) => {
+    await load(page, "/projects/new", "New project");
+    await page.getByRole("textbox", { name: "Name", exact: true }).fill("Unsaved project");
+    const roles = nav(page).getByRole("link", { name: "Roles", exact: true });
+    await roles.focus();
+    await page.keyboard.press("g"); await page.keyboard.press("u");
+    const leave = page.getByRole("dialog", { name: "Leave without saving" });
+    await leave.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(leave).toHaveCount(0);
+    await expect(page).toHaveURL(/\/projects\/new$/);
+    // A later route change to the same place, asked for by code that marks nothing, with focus on the same link.
+    await page.getByRole("textbox", { name: "Name", exact: true }).fill("");
+    await roles.focus();
+    await page.evaluate(() => (window as unknown as { next: { router: { push: (h: string) => void } } }).next.router.push("/users"));
     await expect(h1(page, "Users")).toBeVisible();
     await page.waitForTimeout(500); // arrival looks for the heading on each frame
     await expect(roles).toBeFocused();
