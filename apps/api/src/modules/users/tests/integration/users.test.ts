@@ -17,6 +17,7 @@ import { activity } from "../../../audit";
 import { createSession, sessions, userTokens, verifyPassword } from "../../../auth";
 import { userIdentities } from "../../../oauth";
 import { rolePermissions, roles, userRoles } from "../../../rbac";
+import { spaceMembers, spaces } from "../../../spaces";
 import { users } from "../../schema";
 
 const code = async (r: Response) => ((await r.json()) as { error: { code: string } }).error.code;
@@ -165,8 +166,8 @@ describe("GET /v1/users/roles", () => {
     expect((await options()).status).toBe(401);
     const viewer = await signIn("viewer");
     expect(await (await options("", viewer)).json()).toEqual({
-      items: [{ id: await roleIdOf("Admin"), name: "Admin" }, { id: await roleIdOf("Superadmin"), name: "Superadmin" }, { id: await roleIdOf("Viewer"), name: "Viewer" }],
-      total: 3, page: 1, pageSize: 15,
+      items: await Promise.all(["Admin", "Approver", "Maker", "Superadmin", "Viewer"].map(async (name) => ({ id: await roleIdOf(name), name }))),
+      total: 5, page: 1, pageSize: 15,
     });
     await setPerms("Viewer", []);
     expect((await options("", viewer)).status).toBe(403);
@@ -177,7 +178,7 @@ describe("GET /v1/users/roles", () => {
     await db.insert(roles).values(Array.from({ length: 120 }, (_, i) => ({ id: Bun.randomUUIDv7(), name: `Team ${String(i).padStart(3, "0")}` })));
     const page = (await (await options("pageSize=100", viewer)).json()) as Page<{ name: string }>;
     expect(page.items).toHaveLength(100);
-    expect(page.total).toBe(123);
+    expect(page.total).toBe(125);
     expect(((await (await options("q=team 11", viewer)).json()) as Page<{ name: string }>).items.map((r) => r.name)).toEqual(Array.from({ length: 10 }, (_, i) => `Team 11${i}`));
     expect(((await (await options("sort=-name&pageSize=15", viewer)).json()) as Page<{ name: string }>).items[0]!.name).toBe("Viewer");
   });
@@ -189,7 +190,31 @@ describe("GET /v1/users/roles", () => {
   it("GET /v1/users/roles is role options, not a user 404", async () => {
     const r = await options("", await signIn("viewer"));
     expect(r.status).toBe(200);
-    expect(((await r.json()) as Page<{ name: string }>).items.map((x) => x.name)).toEqual(["Admin", "Superadmin", "Viewer"]);
+    expect(((await r.json()) as Page<{ name: string }>).items.map((x) => x.name)).toEqual(["Admin", "Approver", "Maker", "Superadmin", "Viewer"]);
+  });
+});
+
+describe("a password an admin set (the user sets their own first)", () => {
+  it("allows only the account, the password change and sign-out until then; a reset sets it again", async () => {
+    const admin = await signIn("admin");
+    const dto = (await (await create(NEW, admin)).json()) as UserDto;
+    // signing in lands on Security, whatever page was asked for
+    const login = await call("POST", "/v1/auth/login", { body: { method: "auto", login: "new.person", password: NEW.password, next: "/projects" } });
+    expect(((await login.json()) as { next: string }).next).toBe("/me/security");
+    const t = await signIn("new.person", NEW.password);
+    for (const [m, path] of [["GET", "/v1/users"], ["GET", "/v1/me/sessions"], ["POST", "/v1/me/2fa"], ["PATCH", "/v1/me"]] as const) {
+      const r = await call(m, path, { token: t, body: m === "PATCH" ? { name: "X" } : undefined });
+      expect([path, r.status, await code(r)]).toEqual([path, 403, "password_change_required"]);
+    }
+    expect((await call("GET", "/v1/me", { token: t })).status).toBe(200);
+    expect((await call("GET", "/v1/auth/context", { token: t })).status).toBe(200);
+    expect((await call("GET", "/v1/spaces", { token: t })).status).toBe(200); // the shell's space switcher
+    expect((await call("GET", "/v1/users")).status).toBe(401); // no session stays 401 first
+    expect((await call("POST", "/v1/me/password", { token: t, body: { current: NEW.password, next: "My-Own-Pass-22!" } })).status).toBe(200);
+    expect((await call("GET", "/v1/me/sessions", { token: t })).status).toBe(200);
+    const reset = (await (await call("POST", `/v1/users/${dto.id}/reset-password`, { token: admin })).json()) as { temporaryPassword: string };
+    const t2 = await signIn("new.person", reset.temporaryPassword);
+    expect(await code(await call("GET", "/v1/me/sessions", { token: t2 }))).toBe("password_change_required");
   });
 });
 
@@ -205,12 +230,14 @@ describe("POST /v1/users", () => {
     const r = await create(NEW, await signIn("admin"));
     expect(r.status).toBe(201);
     const dto = (await r.json()) as UserDto;
-    expect(dto).toMatchObject({ username: "new.person", roles: ["Viewer"], isActive: true, isLdap: false });
+    // a password an admin set: the user sets their own before anything else (password_change_required)
+    expect(dto).toMatchObject({ username: "new.person", roles: ["Viewer"], isActive: true, isLdap: false, mustChangePassword: true });
     expect(JSON.stringify(dto)).not.toMatch(/passwordHash|Brand-New/);
     expect(await verifyPassword(NEW.password, (await userRow(dto.id)).password_hash)).toBe(true);
     const a = await acts();
     expect(a).toHaveLength(1);
-    expect(a[0]).toMatchObject({ action: "user.create", targetId: dto.id, after: { ...dto, invited: false } });
+    // the activity snapshot masks every field named like a password, this flag too (audit rules)
+    expect(a[0]).toMatchObject({ action: "user.create", targetId: dto.id, after: { ...dto, mustChangePassword: "••••", invited: false } });
     expect(JSON.stringify(a)).not.toMatch(/Brand-New|passwordHash/);
     expect(sentMail()).toHaveLength(0);
   });
@@ -582,6 +609,78 @@ describe("POST /v1/users/bulk", () => {
     expect(await r.json()).toEqual({ done: [v], skipped: [{ id: me, code: "self_action" }] });
     expect(await hasSession(sess)).toBe(false);
     expect(await acts()).toHaveLength(1);
+  });
+});
+
+describe("the last active space_admin of a space", () => {
+  /** A new space whose space_admins are `admins` (usernames). */
+  const spaceWith = async (...admins: string[]) => {
+    const id = Bun.randomUUIDv7();
+    await db.insert(spaces).values({ id, code: `s${id.slice(-8)}`, name: "Finance" });
+    for (const a of admins) await db.insert(spaceMembers).values({ spaceId: id, userId: await idOf(a), role: "space_admin" });
+    return id;
+  };
+  const adminsOf = async (spaceId: string) => db.$count(spaceMembers, and(eq(spaceMembers.spaceId, spaceId), eq(spaceMembers.role, "space_admin")));
+
+  it("deleting the only active space_admin of a space is 409 last_space_admin and nothing changes", async () => {
+    const admin = await signIn("admin");
+    const [v, g] = [await idOf("viewer"), await idOf("google")];
+    const S = await spaceWith("viewer");
+    const r = await del(v, admin);
+    const named = `This user is the only active space admin of Finance (s${S.slice(-8)}). Make another member a space admin first.`;
+    expect([r.status, await r.json()]).toEqual([409, { error: { code: "last_space_admin", message: named } }]);
+    expect(await userRow(v)).toBeDefined();
+    expect(await adminsOf(S)).toBe(1);
+    const b = await bulk({ action: "delete", ids: [v] }, admin);
+    expect(await b.json()).toEqual({ done: [], skipped: [{ id: v, code: "last_space_admin" }] });
+    expect(await acts()).toHaveLength(0);
+    // a second active admin frees it; an inactive one can be deleted (it was not counted)
+    await db.insert(spaceMembers).values({ spaceId: S, userId: g, role: "space_admin" });
+    expect((await del(v, admin)).status).toBe(200);
+    await db.update(users).set({ isActive: false }).where(eq(users.id, g));
+    expect((await del(g, admin)).status).toBe(200);
+    expect(await adminsOf(S)).toBe(0);
+  });
+
+  it("deactivating the only active space_admin is 409; bulk deactivate skips them with code last_space_admin", async () => {
+    const admin = await signIn("admin");
+    const [v, g] = [await idOf("viewer"), await idOf("google")];
+    const S = await spaceWith("viewer");
+    for (const r of [await setStatus(v, { active: false }, admin), await patch(v, { isActive: false }, admin)]) {
+      expect([r.status, await r.json()]).toEqual([409, { error: { code: "last_space_admin", message: expect.stringContaining(`of Finance (s${S.slice(-8)})`) } }]);
+    }
+    expect((await userRow(v)).is_active).toBe(true);
+    expect((await patch(v, { name: "Viewer Renamed" }, admin)).status).toBe(200); // other edits are not blocked
+    // two admins of one space deactivated together: the first goes, the second is now the last
+    await spaceWith("google", "apple");
+    const apple = await idOf("apple");
+    const b = await bulk({ action: "deactivate", ids: [v, g, apple] }, admin);
+    expect(await b.json()).toEqual({ done: [g], skipped: [{ id: v, code: "last_space_admin" }, { id: apple, code: "last_space_admin" }] });
+    expect([(await userRow(v)).is_active, (await userRow(g)).is_active, (await userRow(apple)).is_active]).toEqual([true, false, true]);
+    expect((await acts()).map((a) => [a.action, a.targetId])).toEqual([["user.update", v], ["user.deactivate", g]]);
+  });
+
+  it("a delete waiting on the spaceAdmins lock holds no user row yet and counts the admins after it", async () => {
+    // The holder drops google's admin role and adds viewer a role (its foreign key check share-locks viewer's row). Had
+    // the DELETE locked viewer's row before the advisory lock, the two would deadlock.
+    const admin = await signIn("admin");
+    const [v, g] = [await idOf("viewer"), await idOf("google")];
+    const S = await spaceWith("viewer", "google");
+    const holder = await holdTx((tx) => xactLock(tx, "spaceAdmins"));
+    let r: Response;
+    try {
+      const pending = del(v, admin);
+      if (!(await lockWaiters(1, "%pg_advisory_xact_lock%"))) throw new Error("the DELETE never waited on the lock");
+      await holder.commit(async (tx) => {
+        await tx.delete(spaceMembers).where(and(eq(spaceMembers.spaceId, S), eq(spaceMembers.userId, g)));
+        await tx.insert(spaceMembers).values({ spaceId: S, userId: v, role: "viewer" });
+      });
+      r = await pending;
+    } finally {
+      await holder.rollback();
+    }
+    expect([r.status, await code(r)]).toEqual([409, "last_space_admin"]);
+    expect(await userRow(v)).toBeDefined();
   });
 });
 

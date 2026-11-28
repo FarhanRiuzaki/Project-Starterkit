@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { SAVED_VIEW_QUERY_MAX } from "../views";
-import { SAVED_VIEW_SORTS, SESSION_SORTS } from "../paging";
+import { SAVED_VIEW_SORTS, SESSION_SORTS, TRUSTED_DEVICE_SORTS } from "../paging";
 import { Password } from "./auth";
 import { ListQuery, sortParam } from "./common";
 import { UserDto } from "./users";
@@ -26,6 +26,24 @@ export type SessionDto = z.infer<typeof SessionDto>;
 /** GET /api/me/sessions and GET /api/users/[id]/sessions: one user's sessions, paged (no `q`). */
 export const SessionListQuery = ListQuery.omit({ q: true }).extend({ sort: sortParam(SESSION_SORTS) });
 export type SessionListQuery = z.infer<typeof SessionListQuery>;
+
+/**
+ * A browser the user trusts: it signs in with the one-time code only. `expiresAt`: 30 days after the last
+ * use, never past 90 days after it was trusted.
+ */
+export const TrustedDeviceDto = z.object({
+  id: z.string(),
+  label: z.string(),
+  ip: z.string(),
+  createdAt: z.string(),
+  lastUsedAt: z.string(),
+  expiresAt: z.string(),
+});
+export type TrustedDeviceDto = z.infer<typeof TrustedDeviceDto>;
+
+/** GET /api/me/devices and GET /api/users/[id]/devices: one user's trusted devices, paged (no `q`). */
+export const TrustedDeviceListQuery = ListQuery.omit({ q: true }).extend({ sort: sortParam(TRUSTED_DEVICE_SORTS) });
+export type TrustedDeviceListQuery = z.infer<typeof TrustedDeviceListQuery>;
 
 /** `currentPassword` (the directory password for LDAP users) is required when `email` changes. */
 export const UpdateProfileBody = z.object({
@@ -69,8 +87,8 @@ export type ConnectionProvider = z.infer<typeof ConnectionProvider>;
 
 /** Most saved views one user keeps on one list page. */
 export const MAX_SAVED_VIEWS = 20;
-/** A list page's path ("/users", "/audit/activity"). */
-const ViewPage = z.string().regex(/^\/[a-z][a-z/-]{0,39}$/);
+/** A list page's path ("/users", "/audit/activity", "/spaces/<uuid>/members": a space's views are its own). */
+const ViewPage = z.string().regex(/^\/[a-z][a-z0-9/-]{0,79}$/);
 /** A list's URL query without the page number ("status=active&sort=-createdAt"), at most 4096 characters. */
 const ViewQuery = z.string().max(SAVED_VIEW_QUERY_MAX).regex(/^[^#\s]*$/);
 

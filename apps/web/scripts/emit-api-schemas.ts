@@ -19,6 +19,7 @@ import * as dashboard from "@starterkit/shared/contracts/dashboard";
 import * as me from "@starterkit/shared/contracts/me";
 import * as projects from "@starterkit/shared/contracts/projects";
 import * as rbac from "@starterkit/shared/contracts/rbac";
+import * as spaces from "@starterkit/shared/contracts/spaces";
 import * as users from "@starterkit/shared/contracts/users";
 
 export const SCHEMA_DIR = path.resolve(import.meta.dirname, "../../../docs/api/schemas");
@@ -36,6 +37,11 @@ const COMPOSED = {
   UserPage: pageOf(users.UserRowDto),
   RoleOptionPage: pageOf(rbac.RoleOption),
   SessionPage: pageOf(me.SessionDto),
+  TrustedDevicePage: pageOf(me.TrustedDeviceDto),
+  SpacePage: pageOf(spaces.SpaceRowDto),
+  SpaceMemberPage: pageOf(spaces.SpaceMemberDto),
+  SpaceCandidatePage: pageOf(spaces.SpaceCandidateDto),
+  UserSpacePage: pageOf(spaces.UserSpaceDto),
   SavedViewPage: pageOf(me.SavedViewDto),
   RolePage: pageOf(rbac.RoleDto),
   PermissionPage: pageOf(rbac.PermissionDto),
@@ -48,7 +54,7 @@ const COMPOSED = {
 
 /** File name → file text, for every zod schema the contract modules export plus the composed ones. */
 export function apiSchemas(): Record<string, string> {
-  const named = [audit, auth, common, dashboard, me, projects, rbac, users, COMPOSED].flatMap((m) => Object.entries(m));
+  const named = [audit, auth, common, dashboard, me, projects, rbac, spaces, users, COMPOSED].flatMap((m) => Object.entries(m));
   const out: Record<string, string> = {};
   for (const [name, schema] of named) {
     if (!(schema instanceof z.ZodType)) continue;
@@ -70,6 +76,7 @@ export const ACTION_SHAPES: Record<string, [target: string, before: string, afte
   "user.assign_role": ["user", "`{ roles }`", "`{ roles }` (bulk assign)"],
   "user.reset_password": ["user", "–", "– (the temporary password is never recorded)"],
   "user.session_end": ["user", "–", "`{ session: device }`"],
+  "user.device_revoke": ["user", "–", "`{ device: label }`"],
   "role.create": ["role", "–", "`{ name, added: permissions, removed: [] }`"],
   "role.update": ["role", "`{ name }` (before)", "`{ name, added, removed }` (effective change only)"],
   "role.delete": ["role", "`{ name, permissions }`", "–"],
@@ -79,12 +86,17 @@ export const ACTION_SHAPES: Record<string, [target: string, before: string, afte
   "me.connect": ["user (self)", "–", "`{ provider }`"],
   "me.disconnect": ["user (self)", "`{ provider }`", "–"],
   "me.session_end": ["session (label: device)", "–", "–"],
+  "me.device_revoke": ["device (label: device)", "–", "–"],
   "me.2fa_setup": ["user (self)", "–", "– (the secret is never recorded)"],
   "me.2fa_enable": ["user (self)", "–", "– (recovery codes are never recorded)"],
   "me.2fa_disable": ["user (self)", "–", "–"],
   "project.create": ["project", "–", "the new project ([ProjectDto](schemas/ProjectDto.json))"],
   "project.update": ["project", "changed fields only, of `name`, `description`, `status`", "the same fields, new values"],
   "project.delete": ["project", "the project ([ProjectDto](schemas/ProjectDto.json))", "–"],
+  "space.create": ["space", "–", "the new space ([SpaceDto](schemas/SpaceDto.json))"],
+  "space.update": ["space", "changed fields only, of `name`, `status`", "the same fields, new values"],
+  "space.member_set": ["space", "`{ user: { id, name }, roles }` (`[]` for a new member)", "`{ user: { id, name }, roles }`"],
+  "space.member_remove": ["space", "`{ user: { id, name }, roles }`", "–"],
 };
 
 export const README = path.join(path.dirname(SCHEMA_DIR), "README.md");
