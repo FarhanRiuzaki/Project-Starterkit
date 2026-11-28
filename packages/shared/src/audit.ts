@@ -54,6 +54,15 @@ export const ACTION_LABEL = {
   "me.2fa_disable": "Two-factor turned off",
   "project.create": "Project created", "project.update": "Project updated", "project.delete": "Project deleted",
   "space.create": "Space created", "space.update": "Space updated", "space.member_set": "Space roles set", "space.member_remove": "Space member removed",
+  "workflow.create": "Workflow created", "workflow.save": "Workflow draft saved", "workflow.submit": "Workflow sent for approval",
+  "workflow.publish": "Workflow published", "workflow.reject": "Workflow sent back", "workflow.discard": "Workflow draft discarded",
+  "workflow.archive": "Workflow archived", "binding.save": "Approval binding saved", "binding.delete": "Approval binding removed",
+  "approval.request": "Approval requested", "approval.approve": "Approval given", "approval.reject": "Approval rejected",
+  "approval.override": "Approval overridden", "approval.cancel": "Approval request cancelled",
+  "integration.create": "Connector created", "integration.save": "Connector draft saved", "integration.submit": "Connector sent for approval",
+  "integration.publish": "Connector published", "integration.reject": "Connector sent back", "integration.discard": "Connector draft discarded",
+  "integration.secrets": "Connector credentials replaced", "integration.disable": "Connector turned off", "integration.enable": "Connector turned on",
+  "integration.token_check": "Connector token checked", "integration.try": "Connector operation tried", "integration.call_reveal": "Connector call shown in full",
 } satisfies Record<string, string>;
 /** An action of the vocabulary (what the API records). */
 export type ActivityAction = keyof typeof ACTION_LABEL;

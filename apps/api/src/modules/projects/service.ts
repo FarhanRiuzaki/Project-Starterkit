@@ -1,10 +1,13 @@
-// Projects: the logic of /v1/projects*. 404 → change → activity entry, in one transaction per change.
+// Projects: the logic of /v1/projects*. 404 → change → activity entry, in one transaction per change. Archiving is the
+// reference consumer of the approval engine (DEC-052): the trigger `projects.archive` (projectTriggers) holds it in a
+// request when its binding asks for approval, and makes it once the request is approved.
 import { and, eq, ilike, inArray, sql } from "drizzle-orm";
 import type { FacetsDto, Page } from "@starterkit/shared/contracts/common";
 import type { CreateProjectBody, ProjectDto, ProjectListQuery, ProjectStatus, UpdateProjectBody } from "@starterkit/shared/contracts/projects";
-import { db, type Tx } from "../../kernel/db";
+import { db, type InTx, type Tx } from "../../kernel/db";
 import { ApiError, isUniqueViolation, notFound } from "../../kernel/errors";
 import { countN, facetOf, likeEscape, one, pageQuery, sortSql } from "../../kernel/pagination";
+import { pendingRequests, requestApproval, type TriggerDef } from "../approvals";
 import { recordActivity } from "../audit";
 import type { Ctx } from "../auth";
 import { projectChanges } from "./rules";
@@ -14,30 +17,37 @@ const NOW = sql`now()`;
 const DUPLICATE = () => new ApiError("duplicate", "Another project already has this name. Use a different one.");
 
 type Row = typeof projects.$inferSelect;
-const dto = (r: Row): ProjectDto => ({
+const dto = (r: Row, pendingApproval: string | null = null): ProjectDto => ({
   id: r.id, name: r.name, description: r.description, status: r.status as ProjectStatus, createdAt: r.createdAt.toISOString(), updatedAt: r.updatedAt.toISOString(),
+  pendingApproval,
 });
+/** `rows` as answered, each with the request that holds a change of it. */
+async function withPending(tx: Tx | InTx, rows: Row[]): Promise<ProjectDto[]> {
+  const pending = await pendingRequests(tx as InTx, "projects", rows.map((r) => r.id));
+  return rows.map((r) => dto(r, pending.get(r.id) ?? null));
+}
 
 /** One page of projects (GET /v1/projects), name A–Z unless `sort` says otherwise; `q` matches the name, `status` is exact. */
 const projectWhere = (q: Omit<ProjectListQuery, "page" | "pageSize" | "sort">) => and(
   q.q?.trim() ? ilike(projects.name, `%${likeEscape(q.q.trim())}%`) : undefined,
   q.status?.length ? inArray(projects.status, q.status) : undefined,
 );
-export function projectPage(q: ProjectListQuery): Promise<Page<ProjectDto>> {
+export async function projectPage(q: ProjectListQuery): Promise<Page<ProjectDto>> {
   const where = projectWhere(q);
-  return pageQuery({
+  const page = await pageQuery({
     rows: db.select().from(projects).where(where).$dynamic(),
     count: db.select(one).from(projects).where(where).$dynamic(),
     orderBy: sortSql(q.sort, { name: sql`lower(${projects.name})`, createdAt: projects.createdAt }, "name", projects.id),
     query: q,
-    map: dto,
+    map: (r) => r,
   });
+  return { ...page, items: await withPending(db, page.items) };
 }
 
 /** One project; null = no such project. */
 export async function projectById(id: string): Promise<ProjectDto | null> {
   const [r] = await db.select().from(projects).where(eq(projects.id, id));
-  return r ? dto(r) : null;
+  return r ? (await withPending(db, [r]))[0]! : null;
 }
 
 /** New project; the name is unique ignoring letter case. */
@@ -62,23 +72,59 @@ async function lockProject(tx: Tx, id: string): Promise<Row> {
   return r;
 }
 
-/** Changes the fields sent; one `project.update` entry with the changed fields only. Nothing to change → the project, no entry. */
+/**
+ * Changes the fields sent; one `project.update` entry with the changed fields only. Nothing to change → the project, no
+ * entry. Archiving asks for approval first (requestApproval): when a request holds it, the status stays and the other
+ * fields still change.
+ */
 export async function updateProject(ctx: Ctx, id: string, b: UpdateProjectBody): Promise<ProjectDto> {
   return db.transaction(async (tx) => {
-    const cur = dto(await lockProject(tx, id));
-    const change = projectChanges(cur, b);
-    if (!change) return cur;
+    const locked = await lockProject(tx, id);
+    const cur = dto(locked);
+    let change = projectChanges(cur, b);
+    let held: string | null = null;
+    if (change?.after.status === "archived") {
+      const next = { ...locked, name: b.name ?? locked.name, description: b.description === undefined ? locked.description : b.description || null };
+      held = (await requestApproval(tx, ctx, { module: "projects", kind: "archive", subjectId: id, label: next.name, href: `/projects/${id}`, context: archiveContext(next) }))?.id ?? null;
+      if (held) change = projectChanges(cur, { ...b, status: undefined });
+    }
+    if (!change) return (await withPending(tx, [locked]))[0]!;
     let row: Row;
     try {
       [row] = await tx.update(projects).set({ ...change.after, updatedAt: NOW }).where(eq(projects.id, id)).returning() as [Row];
     } catch (e) {
       throw isUniqueViolation(e) ? DUPLICATE() : e;
     }
-    const p = dto(row);
-    await recordActivity(tx, ctx, { action: "project.update", target: { type: "project", id, label: p.name }, before: change.before, after: change.after });
-    return p;
+    await recordActivity(tx, ctx, { action: "project.update", target: { type: "project", id, label: row.name }, before: change.before, after: change.after });
+    return (await withPending(tx, [row]))[0]!;
   });
 }
+
+/** What a binding's rules may test of a project being archived (the trigger's fields). */
+const archiveContext = (r: Pick<Row, "name" | "description" | "createdAt">) => ({
+  "project.name": r.name, "project.description": r.description ?? "", "project.age_days": Math.floor((Date.now() - r.createdAt.getTime()) / 86_400_000),
+});
+
+/**
+ * The approval triggers of the projects module (registered by modules/index.ts): archiving a project. Approved, the
+ * project is archived as the decider, with its own activity entry; one deleted or archived meanwhile stays as it is.
+ */
+export const projectTriggers = (): TriggerDef[] => [{
+  module: "projects", kind: "archive", label: "Archive a project", viewPerm: "project.view",
+  description: "Archiving a project waits for the workflow the rules pick; until then it stays active.",
+  fields: [
+    { key: "project.name", label: "Name", kind: "text" },
+    { key: "project.description", label: "Description", kind: "text" },
+    { key: "project.age_days", label: "Age in days", kind: "number" },
+  ],
+  onApproved: async (tx, ctx, rq) => {
+    const [r] = await tx.select().from(projects).where(eq(projects.id, rq.subjectId)).for("update");
+    if (!r || r.status === "archived") return { applied: false };
+    await tx.update(projects).set({ status: "archived", updatedAt: NOW }).where(eq(projects.id, r.id));
+    await recordActivity(tx, ctx, { action: "project.update", target: { type: "project", id: r.id, label: r.name }, before: { status: r.status }, after: { status: "archived" } });
+    return { applied: true };
+  },
+}];
 
 /** Deletes a project; its entry keeps what it was. */
 export async function deleteProject(ctx: Ctx, id: string): Promise<void> {

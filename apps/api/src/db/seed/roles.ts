@@ -7,14 +7,14 @@ export type SeedRole = { name: string; locked: boolean; perms: readonly Permissi
 
 /**
  * The built-in global roles: Superadmin holds every permission and opens every space (isSuperadmin). Admin holds every
- * permission but role.* and permission.*; Viewer reads users and the activity log. Maker and
+ * permission but role.*, permission.* and integration.debug (a connector call in full, DEC-053); Viewer reads users and the activity log. Maker and
  * Approver are the default people of the maker-checker flow: what they may do in a space comes from their space roles
  * (the local seed gives maker `maker`, approver `checker`); globally they read users and the activity log. None is
  * locked but Superadmin, so a later edit on the roles screen stays (ensureRoles).
  */
 export const ROLES: SeedRole[] = [
   { name: SUPERADMIN_ROLE, locked: true, perms: PERMISSIONS },
-  { name: "Admin", locked: false, perms: PERMISSIONS.filter((p) => !p.startsWith("role.") && !p.startsWith("permission.")) },
+  { name: "Admin", locked: false, perms: PERMISSIONS.filter((p) => !p.startsWith("role.") && !p.startsWith("permission.") && p !== "integration.debug") },
   { name: "Viewer", locked: false, perms: ["user.view", "audit.view"] },
   { name: "Maker", locked: false, perms: ["user.view", "audit.view"] },
   { name: "Approver", locked: false, perms: ["user.view", "audit.view"] },

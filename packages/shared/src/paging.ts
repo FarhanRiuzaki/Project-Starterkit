@@ -23,3 +23,8 @@ export const SPACE_MEMBER_SORTS = ["name"] as const;
 export const SPACE_CANDIDATE_SORTS = ["name"] as const;
 export const USER_SPACE_SORTS = ["name"] as const;
 export const SAVED_VIEW_SORTS = ["name", "createdAt"] as const;
+export const WORKFLOW_SORTS = ["name", "createdAt"] as const;
+export const APPROVAL_SORTS = ["requestedAt", "label"] as const;
+export const CONNECTOR_SORTS = ["name", "createdAt"] as const;
+/** The connector call log. */
+export const CALL_SORTS = ["startedAt", "durationMs"] as const;

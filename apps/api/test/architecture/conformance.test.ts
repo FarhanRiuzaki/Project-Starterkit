@@ -242,6 +242,7 @@ type Allow = {
 const NON_LIST_GETS: Record<string, string> = {
   "GET /v1/dashboard": "summary numbers; its recent list is fixed at 5",
   "GET /v1/me": "the signed-in user",
+  "GET /v1/approval-triggers": "the triggers the modules registered in code (a handful per module), each with its binding",
 };
 const ONE_RECORD = /\/:\w+$/;
 /** A list's filter counts (FacetsDto: per filter, per value; bounded by the filter's values), beside the list it counts. */

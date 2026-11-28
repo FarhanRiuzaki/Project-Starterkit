@@ -14,6 +14,8 @@ export const ProjectDto = z.object({
   status: z.enum(PROJECT_STATUSES),
   createdAt: z.string(),
   updatedAt: z.string(),
+  /** The approval request that holds a change of it (archiving, when the trigger `projects.archive` is bound); null = none waits. */
+  pendingApproval: z.string().nullable(),
 });
 export type ProjectDto = z.infer<typeof ProjectDto>;
 
@@ -30,6 +32,10 @@ const description = z.string().trim().max(PROJECT_DESCRIPTION_MAX);
 export const CreateProjectBody = z.object({ name, description: description.default(""), status: z.enum(PROJECT_STATUSES).default("active") });
 export type CreateProjectBody = z.infer<typeof CreateProjectBody>;
 
-/** Only the fields sent change; nothing to change → 200 with the project, no activity entry. */
+/**
+ * Only the fields sent change; nothing to change → 200 with the project, no activity entry. Archiving an active project
+ * waits for approval when its trigger's binding asks for one: the other fields change, the status stays, and
+ * `pendingApproval` names the request.
+ */
 export const UpdateProjectBody = z.strictObject({ name: name.optional(), description: description.optional(), status: z.enum(PROJECT_STATUSES).optional() });
 export type UpdateProjectBody = z.infer<typeof UpdateProjectBody>;

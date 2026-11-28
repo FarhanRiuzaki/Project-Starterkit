@@ -1,11 +1,13 @@
 import { Elysia } from "elysia";
+import { approvalsController, registerTriggers } from "./approvals";
 import { auditController } from "./audit";
 import { authController } from "./auth";
 import { dashboardController } from "./dashboard";
 import { healthController, type Pingable } from "./health";
+import { integrationsController } from "./integrations";
 import { meController } from "./me";
 import { oauthController } from "./oauth";
-import { projectsController } from "./projects";
+import { projectsController, projectTriggers } from "./projects";
 import { rbacController } from "./rbac";
 import { spacesController } from "./spaces";
 import { usersController } from "./users";
@@ -16,10 +18,11 @@ export type AppDeps = { db?: Pingable };
 /**
  * The module registry: every module's controller, mounted in this order. A new module = its folder + one line here.
  * Each app gets its own controller instances. rbac comes before users: it owns GET /v1/users/roles, which users'
- * /v1/users/:id must not take.
+ * /v1/users/:id must not take. A module whose changes may need approval registers its triggers here (DEC-052).
  */
-export const modules = (deps: AppDeps = {}) =>
-  new Elysia()
+export const modules = (deps: AppDeps = {}) => {
+  registerTriggers(projectTriggers());
+  return new Elysia()
     .use(healthController(deps.db))
     .use(authController())
     .use(oauthController())
@@ -29,4 +32,7 @@ export const modules = (deps: AppDeps = {}) =>
     .use(auditController())
     .use(dashboardController())
     .use(projectsController())
-    .use(spacesController());
+    .use(spacesController())
+    .use(approvalsController())
+    .use(integrationsController());
+};

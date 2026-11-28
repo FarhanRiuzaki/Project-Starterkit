@@ -33,6 +33,9 @@ const Fields = z.object({
   SMTP_URL: z.string().optional(),
   MAIL_FROM: z.string().optional(),
   AUDIT_RETENTION_DAYS: int(30, 3650, 365),
+  /** The connector call log: rows deleted after this many days, the full (encrypted) call cleared after the second. */
+  CALL_LOG_RETENTION_DAYS: int(1, 3650, 90),
+  CALL_LOG_FULL_RETENTION_DAYS: int(1, 3650, 30),
   LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("info"),
   OAUTH_MOCK: flag,
   LDAP_MOCK: flag,
