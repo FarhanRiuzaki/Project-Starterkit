@@ -12,22 +12,29 @@ import type { NavChild, NavItem } from "@/lib/shared/nav";
 import { NavGlyph } from "./nav-icon";
 
 /**
- * The rail's label state. Radix closes a tooltip when an ancestor of its trigger scrolls, and the rail scrolls when Tab
- * focuses an item past its edge, so a keyboard user would lose the only visible name of the item they reached. An open
- * label stays while its trigger holds keyboard focus (`:focus-visible`); blur, Escape and a pointer press still close it.
- * `ref` is the trigger's; `setOpen` sets the state directly (the menu's own rules).
+ * The rail's label state. Radix dismisses a tooltip for several causes; one of them, a scroll of an ancestor of its
+ * trigger, also fires when Tab focuses an item past the rail's edge and the rail scrolls to it, which would take the
+ * only visible name from the item a keyboard user just reached. So that cause alone is told apart: this hook's own
+ * capture listener on window, added when the item mounts and so before the one Radix adds when the label opens, marks a
+ * scroll being dispatched, and a dismissal during it is ignored while the trigger holds keyboard focus. Every other
+ * cause closes the label as Radix decides: a pointer press or click on the trigger, the pointer leaving, blur, Escape,
+ * another label opening. `ref` is the trigger's; `setOpen` sets the state directly (the menu's own rules).
  */
 export function useRailTip(ref: RefObject<HTMLElement | null>) {
   const [open, setOpen] = useState(false);
-  const escaped = useRef(false);
+  const scrolling = useRef(false);
+  useEffect(() => {
+    // Cleared on the next task: Radix's scroll listener runs later in the same dispatch.
+    const onScroll = () => { scrolling.current = true; setTimeout(() => { scrolling.current = false; }); };
+    window.addEventListener("scroll", onScroll, { capture: true, passive: true });
+    return () => window.removeEventListener("scroll", onScroll, { capture: true });
+  }, []);
   const onOpenChange = useCallback((next: boolean) => {
     const el = ref.current;
-    const focused = !escaped.current && !!el && document.activeElement === el && el.matches(":focus-visible");
-    escaped.current = false;
-    setOpen((was) => next || (was && focused));
+    const scrolledUnderFocus = scrolling.current && !!el && document.activeElement === el && el.matches(":focus-visible");
+    setOpen((was) => next || (was && scrolledUnderFocus));
   }, [ref]);
-  const onEscapeKeyDown = useCallback(() => { escaped.current = true; }, []);
-  return { open, setOpen, onOpenChange, onEscapeKeyDown };
+  return { open, setOpen, onOpenChange };
 }
 
 /** A rail item's label on hover and focus (`useRailTip`); `className` hides it where the item shows its text. */
@@ -37,7 +44,7 @@ export function RailTooltip({ children, label, className }: { children: ReactEle
   return (
     <Tooltip open={tip.open} onOpenChange={tip.onOpenChange}>
       <TooltipTrigger ref={ref} asChild>{children}</TooltipTrigger>
-      <TooltipContent side="right" className={className} onEscapeKeyDown={tip.onEscapeKeyDown}>{label}</TooltipContent>
+      <TooltipContent side="right" className={className}>{label}</TooltipContent>
     </Tooltip>
   );
 }
@@ -71,7 +78,7 @@ export function SidebarRailMenu({ item, active, child, collapsed }: { item: NavI
             </button>
           </DropdownMenuTrigger>
         </TooltipTrigger>
-        <TooltipContent side="right" onEscapeKeyDown={tip.onEscapeKeyDown}>{item.label}</TooltipContent>
+        <TooltipContent side="right">{item.label}</TooltipContent>
       </Tooltip>
       <DropdownMenuContent side="right" align="start" sideOffset={8}
         onInteractOutside={() => { outside.current = true; }} className="w-52">
