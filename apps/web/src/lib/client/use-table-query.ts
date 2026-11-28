@@ -7,6 +7,7 @@ import type { DataTablePaging } from "@starterkit/ui/ds";
 import type { TableDef } from "@/lib/shared/queries";
 import { api } from "@/lib/client/api";
 import { usePrefs } from "@/lib/client/prefs-context";
+import { useAuth } from "@/lib/client/auth-context";
 import type { FacetsDto, Page } from "@starterkit/shared/contracts/common";
 import { REMEMBERED_VIEW_QUERY_MAX } from "@starterkit/shared/views";
 import { MAX_PAGE, PAGE_SIZES, type PageSize } from "@starterkit/shared/paging";
@@ -42,6 +43,7 @@ export function useTableQuery<T, F extends Record<string, string>>({ key, path, 
   const pathname = usePathname();
   const state: TableState<F> = useMemo(() => readTable(sp, spec), [sp, spec]);
   const { prefs, update } = usePrefs();
+  const { user, perms } = useAuth();
   // The page's VIEW_PAGES entry: one view per list page.
   const listPage = viewPageOf(pathname);
   const view = listPage ? savedView(new URLSearchParams(sp.toString()), spec.search, listPage) : null;
@@ -108,6 +110,12 @@ export function useTableQuery<T, F extends Record<string, string>>({ key, path, 
   const hrefOf = useCallback((patch: Partial<TableState<F>>) => tableHref(pathname, new URLSearchParams(sp.toString()), patch, { spec, edit, transient }), [sp, pathname, spec, edit, transient]);
 
   return {
+    selectionContext: {
+      scopeKey: JSON.stringify([user.id, [...perms].sort(), path, filterQuery]),
+      pageKey: url, filterKey: filterQuery,
+      pending: !enabled || q.isPlaceholderData || tv.loading || !!tv.loadError,
+      total: tv.total ?? 0,
+    },
     state, set, hrefOf, query: q, filterQuery, paging, hidden, setHidden, facets: fq.data,
     viewNotRemembered: view !== null && view.length > REMEMBERED_VIEW_QUERY_MAX,
     rows: tv.rows, total: tv.total, totalCapped: tv.totalCapped, count: tv.count,
