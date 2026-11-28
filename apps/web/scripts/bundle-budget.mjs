@@ -63,6 +63,7 @@ for (const file of walk(path.join(NEXT, "server", "app"))) {
 rows.sort((a, b) => a.route.localeCompare(b.route));
 const over = rows.filter((r) => r.bytes > budgetKb * 1024);
 
+// JSON field names budgetKb/kb stay compatible; both values are in KiB, as the text label states.
 if (asJson) console.log(JSON.stringify({ budgetKb, rows }, null, 1));
 else {
   console.log(`First-load JS (gzip) per reported route, excluding deferred chunks — budget ${budgetKb} KiB`);

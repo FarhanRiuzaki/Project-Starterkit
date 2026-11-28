@@ -35,9 +35,10 @@ the `MODULES` key union, its array entry, and the `PermissionName` union. Projec
 { key: "project", actions: ["view", "create", "edit", "delete"] },
 ```
 
-Notes needs only `note.view` and `["view"]`. The seed discovers permissions from this catalog. After migrating,
-`bun run db:seed` grants new permissions to Superadmin. A fresh demo grants them to Admin, but not Viewer;
-existing non-system role grants remain unchanged (grant deliberately through Roles).
+Notes needs only `note.view` and `["view"]`. The seed discovers permissions from this catalog.
+On an existing database `bun run db:seed` gives the new permission to Superadmin only; every other
+role, Admin included, keeps its set until you grant it on the Roles page. A fresh demo (`bun run db:reset`) gives Admin
+every new permission except the `role.*`, `permission.*` and `integration.debug` ones, and gives Viewer none.
 
 ## 2. Build the API module and migration
 
@@ -128,7 +129,7 @@ Add a NAV item in [apps/web/src/lib/shared/nav.ts](../apps/web/src/lib/shared/na
 { href: "/projects", label: "Projects", icon: "projects", shortcut: "", group: "main", perm: "project.view", actions: [{ href: "/projects/new", label: "Create project" }] },
 ```
 
-Place it in the intended group before Design system/Profile. Use an unused `G` shortcut or `""`.
+Place it in the intended group before Design system/Profile. Choose its shortcut by the [module recipe](../AGENTS.md#13-how-to-add-a-module).
 Reuse a suitable `NavIcon`, or add a union member and map it in
 [apps/web/src/components/shell/nav-icon.tsx](../apps/web/src/components/shell/nav-icon.tsx) using the existing icon barrel.
 Add its label to [docs/standards/copy-guide.md](standards/copy-guide.md#5-glossary-use-exactly-these-terms).
@@ -171,8 +172,9 @@ The detail key is `["projects", "detail", id]`. Copy the detail hook from
 builder's `key`/`url`, `api<Dto>(url)`, and `retry: retryUnlessNotFound`. Remove Projects' status/legend helpers for Notes.
 Extend [apps/web/src/lib/server/prefetch.test.ts](../apps/web/src/lib/server/prefetch.test.ts) to compare the new list read
 with `tableRequest` for default, search, page and sort, and the detail read with its builder.
-Set `facets: true` only after implementing/documenting a facets endpoint; Projects' exception is explicitly listed in
-[apps/api/test/architecture/conformance.test.ts](../apps/api/test/architecture/conformance.test.ts), not automatic.
+A `GET /v1/<x>/facets` route is exempt from the paging check by its path (`FACETS` in
+[conformance.test.ts](../apps/api/test/architecture/conformance.test.ts)); it still needs its endpoint-table row.
+Set `facets: true` only once that route exists.
 
 ## 6. Compose the list and its states
 
@@ -207,13 +209,7 @@ Keep Projects' JSX escaping in notice text (`Couldn&apos;t`); quoted JavaScript 
 | Permission denied | API guard returns 403; page guard returns generic not-found without a title/breadcrumb leak; a later client 403 uses the recoverable error state. |
 
 Projects has no bulk endpoint and **no selection**: Notes should also omit checkbox/selection props.
-If adding bulk operations later, follow [apps/web/src/features/users/users-page.tsx](../apps/web/src/features/users/users-page.tsx),
-not a local Set of IDs: `useTableSelection({ ...t.selectionContext, keys: t.rows.map(u => u.id) })` and
-`selection={canAct ? selection : undefined}` plus `rowLabel` on DataTable. The context binds account, permissions,
-API path and filters; pending/placeholder rows cannot be selected, page changes reset selection, settled keys prune it.
-`scope.kind` distinguishes page IDs from all matching filters; show its count/scope and confirm it. Use Toolbar's
-`bulk` slot at the same height, clear stale confirmations on revision/pending change, and call `isCurrent(revision)`
-after any deferred-dialog await. Reauthorize on submission in the API; see the [selection hook](../packages/ui/src/ds/use-table-selection.ts).
+Selectable lists: follow [users-page.tsx](../apps/web/src/features/users/users-page.tsx) and [use-table-selection.ts](../packages/ui/src/ds/use-table-selection.ts).
 
 ## 7. Add thin routes, loading and detail
 
@@ -251,10 +247,10 @@ Run from root: `bun run check`. It includes these guards (paths and the omitted 
 | [API conformance](../apps/api/test/architecture/conformance.test.ts) | (a) route/README mismatch or scan/registry mismatch → steps 2–3 registration/table; (b) missing guard or lifecycle shortcut → step 2; (c) unaudited write → transaction/activity; (d) unpaged GET → pageQuery; (e) body after read/404 → mutation parse order; (f) query without schema → step 1/2. Never add an exception to silence these. |
 | [Schema drift](../apps/api/test/db/schema-drift.test.ts) | Schema differs from migrations → step 2 generation and metadata. |
 | [API contract](../apps/web/src/test/api-contract.test.ts) | Missing/stale JSON schema or action shape → step 3 emitter + regeneration. |
-| [Web architecture](../apps/web/src/test/architecture.test.ts) | Page guard differs from pagePerm, unknown/misguarded action → steps 4/7; list missing VIEW_PAGES, SavedViewsMenu or ColumnsMenu/hidden → steps 4/6; cross-feature/server/client-zod import or extra route.ts → steps 1/2/5. |
-| [Navigation](../apps/web/src/lib/shared/nav.test.ts) | Duplicate shortcut, wrong item order/visibility, action outside its parent → step 4. Add your own allowed/denied cases to detect a wholly missing NAV entry. |
+| [Web architecture](../apps/web/src/test/architecture.test.ts) | Missing NAV entry (pagePerm is null), page guard differs from pagePerm, unknown/misguarded action → steps 4/7; list missing VIEW_PAGES, SavedViewsMenu or ColumnsMenu/hidden → steps 4/6; cross-feature/server/client-zod import or extra route.ts → steps 1/2/5. |
+| [Navigation](../apps/web/src/lib/shared/nav.test.ts) | Duplicate shortcut, wrong item order/visibility, action outside its parent → step 4. A missing NAV entry fails the architecture test (pagePerm is null); your own cases name the cause sooner. |
 | [Page guard](../apps/web/src/lib/server/page-guard.test.ts) | Session/permission handling or guarded title leaks → step 7; these test the shared helper, architecture proves your page calls it. |
-| [Query keys](../apps/web/src/lib/shared/queries.test.ts) / [prefetch](../apps/web/src/lib/server/prefetch.test.ts) | Key prefix not an API folder or server/client URL/key mismatch → step 5. Extend parity cases; the shared helper tests alone cannot detect a missing prefetch. |
+| [Query keys](../apps/web/src/lib/shared/queries.test.ts) / [prefetch](../apps/web/src/lib/server/prefetch.test.ts) | Key prefix not an API folder or server/client URL/key mismatch → step 5. Extend parity cases; the shared helper tests alone cannot detect a missing prefetch. A `page.tsx` that skips `<Prefetch>` passes `bun run check`; only your `no-flicker.spec.ts` `PAGES` entry fails it ("the server HTML carries the page's data") → step 7. |
 | [Page anatomy](../apps/web/src/test/page-anatomy.test.ts) | No PageHeader (or FormFooter for new/edit) → steps 6–7. |
 
 Add your module's permissions/flow cases to [permissions.spec.ts](../apps/web/tests/e2e/permissions.spec.ts), its list/detail
