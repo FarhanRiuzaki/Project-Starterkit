@@ -4,19 +4,19 @@
 // the scroll, the row and the rows after it, per tab); leaving that request back to the queue restores filters, page
 // and scroll, and puts focus on the same row if it is still there, else the next one, else the page heading. A page
 // past the end is moved to the last one by useTableQuery. Browser Back keeps the browser's own scroll: only focus.
+// The way back belongs to the request that was opened and the queue address it was opened from: it is armed when the
+// request page is left for that queue (a link to it, Back to it, the return after a decision), used up on the next
+// arrival there however long that takes, and dropped when the request page is left for anywhere else.
 import { usePathname } from "next/navigation";
 import { type MouseEvent, type RefObject, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 
 const KEY = "approvals:return";
-/** How long after leaving the request page an arrival at the queue counts as the return. */
-// ponytail: a time window, not a navigation id; a later visit to the same queue URL within it restores too.
-const ARRIVAL_MS = 10_000;
 
 export type QueueReturn = {
   /** The queue's pathname + search when the request was opened. */
   url: string; view: string; requestId: string; rowId: string; ids: string[]; scrollY: number;
-  /** Set when the request page is left: `back` = through the browser's Back. */
-  leftAt?: number; back?: boolean;
+  /** Set when the request page is left for this queue: `back` = through the browser's Back. */
+  leaving?: boolean; back?: boolean;
 };
 
 function read(): QueueReturn | null {
@@ -70,24 +70,45 @@ export function useQueueReturnFor(requestId: string): QueueReturn | null {
   }, [raw, requestId]);
 }
 
-/** Marks the request page as left now (`back`: through the browser's Back) and gives the way back, if any. */
+/** The request page is left for its queue (`back`: through the browser's Back): arms the way back and gives it. */
 export function leave(requestId: string, back = false): QueueReturn | null {
   const r = queueReturnFor(requestId);
-  if (r) write({ ...r, leftAt: Date.now(), back });
+  if (r) write({ ...r, leaving: true, back });
   return r;
 }
 
+/** Leaving the request page for `to`: armed when it is the queue it was opened from, else dropped. */
+function leaveFor(requestId: string, to: string, back = false) {
+  const r = queueReturnFor(requestId);
+  if (!r) return;
+  if (sameQueue(r.url, to)) leave(requestId, back); else write(null);
+}
+
 /**
- * On the request page: marks it left as the navigation starts (a link, Back), not when it unmounts: the page
- * transition keeps it on screen while the queue already mounts.
+ * On the request page: arms or drops the way back as the navigation starts (a link, Back), not when the page
+ * unmounts: the page transition keeps it on screen while the queue already mounts. A navigation without a link (the
+ * page search, a shortcut) is seen when the page unmounts: unless it was armed and the address is that queue, the way
+ * back goes.
  */
 export function useLeaveMark(requestId: string) {
   useEffect(() => {
-    const onPop = () => void leave(requestId, true);
-    const onClick = (e: globalThis.MouseEvent) => { if ((e.target as Element | null)?.closest?.("a[href]")) leave(requestId); };
+    // popstate comes after the address changed: it is where Back went
+    const onPop = () => leaveFor(requestId, location.pathname + location.search, true);
+    const onClick = (e: globalThis.MouseEvent) => {
+      const a = (e.target as Element | null)?.closest?.<HTMLAnchorElement>("a[href]");
+      if (!a || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const to = new URL(a.href);
+      if (to.origin === location.origin) leaveFor(requestId, to.pathname + to.search);
+    };
     window.addEventListener("popstate", onPop);
     document.addEventListener("click", onClick, true);
-    return () => { window.removeEventListener("popstate", onPop); document.removeEventListener("click", onClick, true); };
+    return () => {
+      window.removeEventListener("popstate", onPop);
+      document.removeEventListener("click", onClick, true);
+      // gone (this page is no longer the address) anywhere but the queue it was armed for: the way back goes
+      const r = queueReturnFor(requestId), here = location.pathname + location.search;
+      if (r && location.pathname !== `/approvals/${requestId}` && !(r.leaving && sameQueue(r.url, here))) write(null);
+    };
   }, [requestId]);
 }
 
@@ -109,7 +130,7 @@ export function useQueueReturn(settled: boolean, rows: readonly { id: string }[]
     const timer = setTimeout(() => {
       fired = true;
       const r = read(), here = location.pathname + location.search;
-      if (!r?.leftAt || Date.now() - r.leftAt > ARRIVAL_MS || !sameQueue(r.url, here) || !root.current) return;
+      if (!r?.leaving || !sameQueue(r.url, here) || !root.current) return;
       write(null);
       if (!r.back) window.scrollTo({ top: r.scrollY, behavior: "instant" });
       const page = (u: string) => new URL(u, "http://q").searchParams.get("page") ?? "1";
