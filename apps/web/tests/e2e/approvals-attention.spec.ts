@@ -189,7 +189,9 @@ test("capped zero: Home and the queue say more may be waiting, with Narrow and A
   await expect(waitingPanel(page).getByRole("link", { name: "All requests" })).toHaveAttribute("href", "/approvals");
   await waitingPanel(page).getByRole("link", { name: "Narrow in Waiting for me" }).click();
   await expect(page).toHaveURL(/\/approvals\?mine=1$/);
-  // the page transition shows Home's copy over the queue for a moment: wait until only the queue's is left
+  // the page transition shows Home's copy over the queue for a moment: wait for the queue to be shown (its heading
+  // is readable by role only then), then until Home's leaving copy is gone
+  await expect(page.getByRole("heading", { level: 1, name: "Approvals" })).toBeVisible();
   await expect(page.getByText("More requests may be waiting for you.")).toHaveCount(1);
   await expect(page.getByText("More requests may be waiting for you.")).toBeVisible();
   await expect(page.getByText("None of the checked requests waits for you")).toBeVisible();
