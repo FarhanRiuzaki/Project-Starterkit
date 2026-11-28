@@ -11,7 +11,7 @@ import { db } from "../../../../kernel/db";
 import { activity } from "../../../audit";
 import { roles, rolePermissions, userRoles } from "../../../rbac";
 import { users } from "../../../users";
-import { connectorCircuits, connectors, connectorSecrets } from "../../schema";
+import { connectorCircuits, connectors, connectorSecretChanges, connectorSecrets } from "../../schema";
 
 const json = async <T>(r: Response | Promise<Response>) => (await (await r).json()) as T;
 const err = async (r: Response) => ((await r.json()) as { error: { code: string; message: string } }).error;
@@ -93,6 +93,47 @@ describe("connectors", () => {
     const bare = publicKey.replace(/-----[A-Z ]+-----/g, "").replace(/\s+/g, "");
     expect((await json<ConnectorDetailDto>(call("PUT", `${C}/${c.id}/secrets`, { token: t.m1, body: { environment: "dev", publicKey: bare } }))).secrets.dev.publicKey).toBe(true);
     expect((await call("PUT", `${C}/${c.id}/secrets`, { token: t.viewer, body: { environment: "dev", clientId: "x" } })).status).toBe(403);
+  });
+
+  it("production credentials change only through review: one proposes, another approves; development stays direct", async () => {
+    const c = await create(t.m1);
+    const S = `${C}/${c.id}/secrets`;
+    const proposed = await json<ConnectorDetailDto>(call("PUT", S, { token: t.m1, body: { environment: "prod", clientSecret: "prod-s3cret", clientId: "prod-client" } }));
+    expect(proposed.secrets.prod).toEqual({ clientId: false, clientSecret: false, publicKey: false, caBundle: false });
+    expect(proposed.secretChange).toMatchObject({ environment: "prod", replaced: ["clientId", "clientSecret"], maker: { name: "Admin User" }, reviewBlocked: "You made this change. Another Open API manager decides it.", overrideOnly: false });
+    expect(await db.$count(connectorSecrets, eq(connectorSecrets.connectorId, c.id))).toBe(0);
+    expect(JSON.stringify(await db.select().from(connectorSecretChanges))).not.toContain("prod-s3cret");
+    // the maker can't approve; nobody else adds to it; a reject needs a reason
+    expect((await err(await call("POST", `${S}/prod/approve`, { token: t.m1, body: {} }))).code).toBe("self_approval");
+    expect((await err(await call("PUT", S, { token: t.m2, body: { environment: "prod", clientId: "other" } }))).message).toContain("This change is Admin User's");
+    expect((await call("POST", `${S}/prod/reject`, { token: t.m2, body: {} })).status).toBe(400);
+    expect((await call("POST", `${S}/dev/approve`, { token: t.m2, body: {} })).status).toBe(404);
+    expect((await call("POST", `${S}/prod/approve`, { token: t.viewer, body: {} })).status).toBe(403);
+    const done = await json<ConnectorDetailDto>(call("POST", `${S}/prod/approve`, { token: t.m2, body: { comment: "Checked with the provider" } }));
+    expect(done.secrets.prod).toEqual({ clientId: true, clientSecret: true, publicKey: false, caBundle: false });
+    expect(done.secretChange).toBeNull();
+    // development: at once, as before
+    expect((await json<ConnectorDetailDto>(call("PUT", S, { token: t.m1, body: { environment: "dev", clientId: "dev-client" } }))).secrets.dev.clientId).toBe(true);
+    const acts = (await db.select({ action: activity.action, after: activity.after }).from(activity).where(eq(activity.targetId, c.id)).orderBy(activity.at, activity.id)).filter((a) => a.action.startsWith("integration.secrets"));
+    expect(acts.map((a) => a.action)).toEqual(["integration.secrets_submit", "integration.secrets", "integration.secrets"]);
+    expect(acts[1]!.after).toEqual({ environment: "prod", replaced: ["clientId", "clientSecret"], comment: "Checked with the provider" });
+    expect(JSON.stringify(acts)).not.toContain("prod-s3cret");
+  });
+
+  it("a production credentials change: rejected with a reason, discarded by its maker only, a Superadmin's own approved only by override", async () => {
+    const c = await create(t.m1);
+    const S = `${C}/${c.id}/secrets`;
+    await call("PUT", S, { token: t.m1, body: { environment: "prod", clientId: "a" } });
+    expect((await json<ConnectorDetailDto>(call("POST", `${S}/prod/reject`, { token: t.m2, body: { comment: "Wrong client" } }))).secretChange).toBeNull();
+    await call("PUT", S, { token: t.m1, body: { environment: "prod", clientId: "b" } });
+    expect((await err(await call("POST", `${S}/prod/discard`, { token: t.m2 }))).code).toBe("invalid_state");
+    expect((await json<ConnectorDetailDto>(call("POST", `${S}/prod/discard`, { token: t.m1 }))).secretChange).toBeNull();
+    await call("PUT", S, { token: t.sa, body: { environment: "prod", clientId: "c" } });
+    expect((await err(await call("POST", `${S}/prod/approve`, { token: t.sa, body: {} }))).code).toBe("self_approval");
+    expect((await json<ConnectorDetailDto>(call("POST", `${S}/prod/approve`, { token: t.sa, body: { override: true, comment: "Provider rotated it tonight" } }))).secrets.prod.clientId).toBe(true);
+    const acts = (await db.select({ action: activity.action, after: activity.after }).from(activity).where(eq(activity.targetId, c.id)).orderBy(activity.at, activity.id)).filter((a) => a.action.startsWith("integration.secrets"));
+    expect(acts.map((a) => a.action)).toEqual(["integration.secrets_submit", "integration.secrets_reject", "integration.secrets_submit", "integration.secrets_discard", "integration.secrets_submit", "integration.secrets"]);
+    expect(acts.at(-1)!.after).toMatchObject({ override: "Provider rotated it tonight" });
   });
 
   it("turned off with a reason, then on again", async () => {

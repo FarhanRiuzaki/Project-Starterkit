@@ -9,8 +9,8 @@ import { body, idParam } from "../../kernel/parse";
 import { guard } from "../auth";
 import { callDetail, callFacets, callPage, revealCall } from "./call-log";
 import {
-  connectorDetail, connectorPage, createConnector, disableConnector, discardDraft, enableConnector, replaceSecrets, reviewDraft, saveDraft, startDraft, submitDraft, tokenCheck,
-  tryOperation,
+  connectorDetail, connectorPage, createConnector, disableConnector, discardDraft, discardSecretChange, enableConnector, replaceSecrets, reviewDraft, reviewedEnv, reviewSecretChange,
+  saveDraft, startDraft, submitDraft, tokenCheck, tryOperation,
 } from "./service";
 
 /** A body the contract refused with a reason written for a person ("Use an https:// address."): 400 with that reason. */
@@ -50,6 +50,16 @@ export const integrationsController = () => new Elysia().use(guard)
     const b = await body(c, ReplaceSecretsBody).catch(reason);
     return replaceSecrets(c.ctx, idParam(c.params.id, "connector"), b);
   }, { guard: "integration.manage" })
+  // production credentials: a change waits for another manager (approve / reject), or its maker discards it
+  .post("/v1/integrations/connectors/:id/secrets/:env/approve", async (c) => {
+    const b = await body(c, ReviewVersionBody).catch(reason);
+    return reviewSecretChange(c.ctx, idParam(c.params.id, "connector"), reviewedEnv(c.params.env), b, "approve");
+  }, { guard: "integration.manage" })
+  .post("/v1/integrations/connectors/:id/secrets/:env/reject", async (c) => {
+    const b = await body(c, ReviewVersionBody).catch(reason);
+    return reviewSecretChange(c.ctx, idParam(c.params.id, "connector"), reviewedEnv(c.params.env), b, "reject");
+  }, { guard: "integration.manage" })
+  .post("/v1/integrations/connectors/:id/secrets/:env/discard", ({ ctx, params }) => discardSecretChange(ctx, idParam(params.id, "connector"), reviewedEnv(params.env)), { guard: "integration.manage" })
   .post("/v1/integrations/connectors/:id/disable", async (c) => {
     const b = await body(c, DisableConnectorBody).catch(reason);
     return disableConnector(c.ctx, idParam(c.params.id, "connector"), b);

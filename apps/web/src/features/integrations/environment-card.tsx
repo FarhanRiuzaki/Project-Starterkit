@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { CategoryChip, Checkbox, Facts, Field, InfoTip, Panel, StatusChip } from "@starterkit/ui/ds";
+import { ActionMenu, CategoryChip, Checkbox, Facts, Field, InfoTip, Notice, Panel, StatusChip } from "@starterkit/ui/ds";
 import { Button } from "@starterkit/ui/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@starterkit/ui/ui/dialog";
 import { Icon } from "@starterkit/ui/ui/icon";
@@ -9,14 +9,18 @@ import { EditIcon, KeyIcon, SpinnerIcon } from "@starterkit/ui/ui/icons";
 import { Input } from "@starterkit/ui/ui/input";
 import { PasswordInput } from "@starterkit/ui/ui/password-input";
 import { Textarea } from "@starterkit/ui/ui/textarea";
+import { toast } from "@starterkit/ui/ui/toast";
 import type { ConnectorDetailDto, EnvironmentSettings, TokenCheckDto } from "@starterkit/shared/contracts/integrations";
 import { type Environment, ENVIRONMENT_LABEL } from "@starterkit/shared/integrations";
+import { LazyConfirmActionDialog } from "@/components/lazy-confirm";
+import { ReviewPanel } from "@/components/review-panel";
 import { api, errorText } from "@/lib/client/api";
 import { statusTone } from "@/lib/shared/categories";
 import { CHANGED, callsGoTo } from "./connector-model";
 
 // One environment of a connector (DEC-053): its address and ids (in the version), its credentials (apart, encrypted:
-// Set / Not set, Replace) and Get token, which asks the provider for a token with them.
+// Set / Not set, Replace) and Get token, which asks the provider for a token with them. Production's credentials
+// change through review: Replace sends a change, another Open API manager approves it.
 
 type SecretKey = "clientId" | "clientSecret" | "publicKey" | "caBundle";
 const SECRET_LABEL: Record<SecretKey, string> = { clientId: "Client ID", clientSecret: "Client secret", publicKey: "Provider public key", caBundle: "CA bundle (optional)" };
@@ -38,7 +42,9 @@ function ReplaceDialog({ id, env, what, onDone, onClose }: { id: string; env: En
       <DialogContent phone="top">
         <DialogHeader>
           <DialogTitle>Replace {SECRET_LABEL[what].toLowerCase()} · {ENVIRONMENT_LABEL[env]}</DialogTitle>
-          <DialogDescription>It is stored encrypted and never shown again. Calls use it from now on.</DialogDescription>
+          <DialogDescription>{env === "prod"
+            ? "It is stored encrypted and never shown again. Calls use it once another Open API manager approves the change; until then they keep the current one."
+            : "It is stored encrypted and never shown again. Calls use it from now on."}</DialogDescription>
         </DialogHeader>
         <DialogBody>
         <Field id="secret-value" label={SECRET_LABEL[what]} required error={error}>
@@ -52,7 +58,7 @@ function ReplaceDialog({ id, env, what, onDone, onClose }: { id: string; env: En
         <DialogFooter>
           <Button type="button" variant="ghost" onClick={onClose} disabled={busy}>Cancel</Button>
           <Button type="button" variant="edit" onClick={() => void save()} disabled={busy} aria-busy={busy || undefined}>
-            <Icon icon={busy ? SpinnerIcon : EditIcon} className={busy ? "motion-safe:animate-spin" : undefined} />Replace {SECRET_LABEL[what].toLowerCase()}
+            <Icon icon={busy ? SpinnerIcon : EditIcon} className={busy ? "motion-safe:animate-spin" : undefined} />{env === "prod" ? "Send for approval" : `Replace ${SECRET_LABEL[what].toLowerCase()}`}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -79,6 +85,18 @@ export function EnvironmentCard({ c, env, settings, onSettings, editing, canEdit
     } catch (e) { setCheck({ busy: false, r: { error: errorText(e) } }); }
   }
   const set = (k: keyof EnvironmentSettings, v: string) => onSettings({ ...settings, [k]: v });
+  const change = env === "prod" ? c.secretChange : null;
+  const [busy, setBusy] = useState<string | null>(null);
+  const [discarding, setDiscarding] = useState(false);
+  const changeUrl = (how: string) => `/api/integrations/connectors/${encodeURIComponent(c.id)}/secrets/${env}/${how}`;
+  async function decide(how: "approve" | "reject" | "discard", body?: object): Promise<boolean> {
+    setBusy(how);
+    try {
+      onDetail(await api<ConnectorDetailDto>(changeUrl(how), { method: "POST", ...(body ? { body: JSON.stringify(body) } : {}) }));
+      toast(how === "approve" ? "Production credentials replaced." : how === "reject" ? "Credentials change sent back." : "Credentials change discarded.");
+      return true;
+    } catch (e) { toast.error(errorText(e)); return false; } finally { setBusy(null); }
+  }
   return (
     <Panel title={ENVIRONMENT_LABEL[env]} actions={active || changed ? <span className="flex flex-wrap items-center gap-2">{changed && <StatusChip {...CHANGED} />}{active && <CategoryChip label={callsGoTo(env)} slot="neutral" />}</span> : undefined}>
       <div className="grid gap-section">
@@ -125,6 +143,21 @@ export function EnvironmentCard({ c, env, settings, onSettings, editing, canEdit
             </li>
           ))}
         </ul>
+        {change && (
+          <div className="grid gap-3">
+            <div className="flex items-start gap-2">
+              <div className="min-w-0 flex-1"><Notice tone="warn">A change of {change.replaced.map((k) => SECRET_LABEL[k].toLowerCase()).join(", ")} waits for approval. Calls keep the current credentials until it is approved.</Notice></div>
+              {/* its maker (blocked from deciding their own, or a Superadmin who may override) may discard it */}
+              {canEdit && (change.reviewBlocked || change.overrideOnly) && (
+                <ActionMenu label="Actions for the credentials change" actions={[{ id: "discard", label: "Discard change", destructive: true, onSelect: () => setDiscarding(true) }]} />
+              )}
+            </div>
+            {canEdit && (
+              <ReviewPanel open={{ submittedBy: change.maker, submittedAt: change.at }} blocked={change.reviewBlocked} overrideOnly={change.overrideOnly} busy={busy}
+                title="Production credentials change waits for approval" noun="change" publish="Approve change" onDecide={(how, body) => decide(how, body)} />
+            )}
+          </div>
+        )}
         {canEdit && (
           <div className="flex flex-wrap items-center gap-3">
             <Button type="button" variant="secondary" size="sm" onClick={() => void getToken()} disabled={check.busy} aria-busy={check.busy || undefined}>
@@ -137,6 +170,11 @@ export function EnvironmentCard({ c, env, settings, onSettings, editing, canEdit
           </div>
         )}
       </div>
+      {discarding && (
+        <LazyConfirmActionDialog open onOpenChange={(o) => { if (!o) setDiscarding(false); }} auditFields={false} reasons={[]} destructive title="Discard the credentials change"
+          description="The values you sent for approval go. Production keeps its current credentials." impact={["Nothing is replaced."]}
+          actionLabel="Discard change" onConfirm={async () => { await decide("discard"); }} />
+      )}
       {replace && <ReplaceDialog id={c.id} env={env} what={replace} onClose={() => setReplace(null)} onDone={(d) => { setReplace(null); onDetail(d); }} />}
     </Panel>
   );

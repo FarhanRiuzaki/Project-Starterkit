@@ -8,7 +8,8 @@ import { type FakeProvider, fakeProvider } from "../../../../../test/helpers/fak
 import { sql } from "drizzle-orm";
 import { config } from "../../../../kernel/config";
 import { db } from "../../../../kernel/db";
-import { connectors } from "../../schema";
+import { connectors, connectorSecrets, secretsAad } from "../../schema";
+import { encryptSecret } from "../../../../kernel/crypto";
 
 const C = "/v1/integrations/connectors";
 const json = async <T>(r: Response | Promise<Response>) => (await (await r).json()) as T;
@@ -26,9 +27,10 @@ async function connector(o: { devUrl?: string; prodUrl?: string; secret?: string
       op("auto", "/ok", { request: [{ name: "Amount", type: "string", required: true }, { name: "Currency", type: "string", required: false }, { name: "rqMsgId", type: "string", required: true }, { name: "rqMsgDate", type: "string", required: true }],
         auto: { rqMsgId: { kind: "external_id" }, rqMsgDate: { kind: "now", format: "yyyyMMdd" } } })] };
   const c = await json<ConnectorDetailDto>(call("POST", C, { token: t, body: { spec } }));
-  for (const environment of ["dev", "prod"]) {
-    await call("PUT", `${C}/${c.id}/secrets`, { token: t, body: { environment, clientId: prov.clientId, clientSecret: o.secret ?? prov.clientSecret, publicKey: prov.publicKey, ...(o.ca === false ? {} : { caBundle: prov.cert }) } });
-  }
+  const secrets = { clientId: prov.clientId, clientSecret: o.secret ?? prov.clientSecret, publicKey: prov.publicKey, ...(o.ca === false ? {} : { caBundle: prov.cert }) };
+  await call("PUT", `${C}/${c.id}/secrets`, { token: t, body: { environment: "dev", ...secrets } });
+  // production's credentials change through review (connectors.test.ts): here they are stored as an approved change leaves them
+  await db.insert(connectorSecrets).values({ connectorId: c.id, environment: "prod", secretEnc: encryptSecret(JSON.stringify(secrets), secretsAad(c.id, "prod")) });
   return c.id;
 }
 const tryIt = (id: string, operation: string, body: unknown = { Amount: "150000" }) => json<TryDto>(call("POST", `${C}/${id}/try`, { token: t, body: { operation, body } }));
@@ -162,8 +164,9 @@ describe("Try it against dev", () => {
       await call("PUT", `${C}/${id}/secrets`, { token: t, body: { environment: "dev", clientId: slow.clientId, clientSecret: slow.clientSecret, publicKey: slow.publicKey, caBundle: slow.cert } });
       const runs = Promise.all(Array.from({ length: 4 }, () => tryIt(id, "ok")));
       await Bun.sleep(700); // the provider is still thinking
-      const [held] = await db.execute<{ n: number }>(sql`select count(*)::int as n from pg_stat_activity
-        where datname = current_database() and pid <> pg_backend_pid() and (state like 'idle in transaction%' or wait_event_type = 'Lock')`);
+      // the other sessions of this database idle in a transaction or waiting on a lock
+      const [held] = await db.select({ n: sql<number>`count(*)::int` }).from(sql`pg_stat_activity`)
+        .where(sql`datname = current_database() and pid <> pg_backend_pid() and (state like 'idle in transaction%' or wait_event_type = 'Lock')`);
       expect(held!.n).toBe(0);
       expect((await runs).map((r) => r.ok)).toEqual([true, true, true, true]);
       expect(slow.tokens).toBe(1);

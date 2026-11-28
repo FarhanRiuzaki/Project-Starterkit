@@ -5,7 +5,7 @@
 // caller's origin).
 import type { Page } from "@starterkit/shared/contracts/common";
 import type {
-  ConnectorDetailDto, ConnectorListQuery, TokenCheckBody, TokenCheckDto, TryBody, TryDto, ConnectorRowDto, ConnectorSpec, ConnectorVersionDto, CreateConnectorBody, DisableConnectorBody, ReplaceSecretsBody,
+  ConnectorDetailDto, ConnectorListQuery, SecretChangeDto, TokenCheckBody, TokenCheckDto, TryBody, TryDto, ConnectorRowDto, ConnectorSpec, ConnectorVersionDto, CreateConnectorBody, DisableConnectorBody, ReplaceSecretsBody,
   SaveConnectorBody,
 } from "@starterkit/shared/contracts/integrations";
 import { ConnectorSpec as SpecSchema } from "@starterkit/shared/contracts/integrations";
@@ -22,7 +22,7 @@ import { recordActivity } from "../audit";
 import { type Ctx, RateLimiter, retryText } from "../auth";
 import type { CallOrigin } from "./call-log";
 import { publicKeyPem } from "./profile";
-import { connectorCircuits, connectors, connectorSecrets, connectorTokens, connectorVersions, secretsAad } from "./schema";
+import { connectorCircuits, connectors, connectorSecretChanges, connectorSecrets, connectorTokens, connectorVersions, secretChangeAad, secretsAad } from "./schema";
 import { accessToken, NotSent, type SendResult, sendOperation } from "./transport";
 
 const EDITORS = "an Open API manager";
@@ -94,8 +94,12 @@ async function detail(tx: InTx, ctx: Ctx, id: string): Promise<ConnectorDetailDt
     return [e, Object.fromEntries(SECRET_KEYS.map((k) => [k, !!s?.[k]]))];
   }))) as ConnectorDetailDto["secrets"];
   const { blocked, overrideOnly } = reviewRule(ctx, open as VersionRow | null, canEdit(ctx), EDITORS);
+  const ch = await secretChangeOf(tx, id, "prod");
+  const chRule = ch ? reviewRule(ctx, asVersion(ch), canEdit(ctx), EDITORS, "change") : null;
+  const chMaker = ch?.makerId ? { id: ch.makerId, name: (await userNames(tx, [ch.makerId])).get(ch.makerId) ?? null } : null;
   return {
     id: c.id, name: c.name,
+    secretChange: ch && chRule ? { environment: "prod", replaced: ch.replaced as SecretChangeDto["replaced"], maker: chMaker, at: ch.updatedAt.toISOString(), reviewBlocked: chRule.blocked, overrideOnly: chRule.overrideOnly } : null,
     published: published ? versionDto<ConnectorSpec>(published as VersionRow, n) as ConnectorVersionDto : null,
     open: open ? versionDto<ConnectorSpec>(open as VersionRow, n) as ConnectorVersionDto : null,
     secrets: flags,
@@ -208,18 +212,95 @@ export async function reviewDraft(ctx: Ctx, id: string, b: ReviewVersionBody, ho
   return connectorDetail(ctx, id);
 }
 
-/** PUT …/{id}/secrets: replace the values given in one environment; the others stay. The activity names which. */
+/** The values of `b` to replace (a public key as PEM). */
+const givenOf = (b: ReplaceSecretsBody): Secrets => ({ ...b, ...(b.publicKey ? { publicKey: publicKeyPem(b.publicKey) } : {}) });
+const keysOf = (s: Secrets) => SECRET_KEYS.filter((k) => s[k]);
+const only = (s: Secrets): Secrets => Object.fromEntries(SECRET_KEYS.flatMap((k) => (s[k] ? [[k, s[k]]] : [])));
+
+/** Replaces `given` in the stored secrets of `env` (the others stay); a token asked with the old credentials goes with them. */
+async function storeSecrets(tx: InTx, ctx: Ctx, id: string, env: Environment, given: Secrets): Promise<void> {
+  const enc = encryptSecret(JSON.stringify({ ...(await secretsOf(tx, id, env)), ...only(given) }), secretsAad(id, env));
+  await tx.insert(connectorSecrets).values({ connectorId: id, environment: env, secretEnc: enc, updatedBy: ctx.user.id })
+    .onConflictDoUpdate({ target: [connectorSecrets.connectorId, connectorSecrets.environment], set: { secretEnc: enc, updatedBy: ctx.user.id, updatedAt: sql`now()` } });
+  await tx.delete(connectorTokens).where(and(eq(connectorTokens.connectorId, id), eq(connectorTokens.environment, env)));
+}
+
+/** Production's credentials change waiting for review, locked; null when none. */
+async function secretChangeOf(tx: InTx, id: string, env: Environment, lock = false) {
+  const q = tx.select().from(connectorSecretChanges).where(and(eq(connectorSecretChanges.connectorId, id), eq(connectorSecretChanges.environment, env)));
+  const [r] = lock ? await q.for("update") : await q;
+  return r ?? null;
+}
+/** Only production's credentials change through review (DEC-053, review of 28 November 2026). */
+const REVIEWED: readonly Environment[] = ["prod"];
+const asVersion = (r: { makerId: string | null }) => ({ status: "in_review", makerId: r.makerId, submittedBy: r.makerId });
+
+/**
+ * PUT …/{id}/secrets: development replaces the values given at once; production adds them to its change waiting for
+ * review (its maker's only: another manager's change is theirs until decided). The activity names which, never a value.
+ */
 export async function replaceSecrets(ctx: Ctx, id: string, b: ReplaceSecretsBody): Promise<ConnectorDetailDto> {
-  const given: Secrets = { ...b, ...(b.publicKey ? { publicKey: publicKeyPem(b.publicKey) } : {}) };
+  const given = givenOf(b);
   await db.transaction(async (tx) => {
     const c = await connectorOf(tx, id, true);
-    const next = { ...(await secretsOf(tx, id, b.environment)), ...Object.fromEntries(SECRET_KEYS.flatMap((k) => (given[k] ? [[k, given[k]]] : []))) };
-    const enc = encryptSecret(JSON.stringify(next), secretsAad(id, b.environment));
-    await tx.insert(connectorSecrets).values({ connectorId: id, environment: b.environment, secretEnc: enc, updatedBy: ctx.user.id })
-      .onConflictDoUpdate({ target: [connectorSecrets.connectorId, connectorSecrets.environment], set: { secretEnc: enc, updatedBy: ctx.user.id, updatedAt: sql`now()` } });
-    // a token asked with the old credentials goes with them
-    await tx.delete(connectorTokens).where(and(eq(connectorTokens.connectorId, id), eq(connectorTokens.environment, b.environment)));
-    await recordActivity(tx, ctx, { action: "integration.secrets", target: target(id, c.name), after: { environment: b.environment, replaced: SECRET_KEYS.filter((k) => given[k]) } });
+    if (!REVIEWED.includes(b.environment)) {
+      await storeSecrets(tx, ctx, id, b.environment, given);
+      await recordActivity(tx, ctx, { action: "integration.secrets", target: target(id, c.name), after: { environment: b.environment, replaced: keysOf(given) } });
+      return;
+    }
+    const cur = await secretChangeOf(tx, id, b.environment, true);
+    if (cur) await assertMaker(tx, ctx, cur, "change");
+    const next = { ...(cur ? (JSON.parse(decryptSecret(cur.secretEnc, secretChangeAad(id, b.environment))) as Secrets) : {}), ...only(given) };
+    const row = { secretEnc: encryptSecret(JSON.stringify(next), secretChangeAad(id, b.environment)), replaced: keysOf(next), makerId: ctx.user.id };
+    await tx.insert(connectorSecretChanges).values({ connectorId: id, environment: b.environment, ...row })
+      .onConflictDoUpdate({ target: [connectorSecretChanges.connectorId, connectorSecretChanges.environment], set: { ...row, updatedAt: sql`now()` } });
+    await recordActivity(tx, ctx, { action: "integration.secrets_submit", target: target(id, c.name), after: { environment: b.environment, replaced: keysOf(given) } });
+  });
+  return connectorDetail(ctx, id);
+}
+
+/** The environment of a credentials change route: one that takes review, else 404. */
+export function reviewedEnv(env: string): Environment {
+  if (!(REVIEWED as readonly string[]).includes(env)) throw notFound("change");
+  return env as Environment;
+}
+
+/**
+ * POST …/{id}/secrets/{env}/approve|reject: another manager applies the change (a Superadmin their own only by
+ * override, with a reason) or drops it with a reason.
+ */
+export async function reviewSecretChange(ctx: Ctx, id: string, env: Environment, b: ReviewVersionBody, how: "approve" | "reject"): Promise<ConnectorDetailDto> {
+  await db.transaction(async (tx) => {
+    const c = await connectorOf(tx, id, true);
+    const ch = await secretChangeOf(tx, id, env, true);
+    if (!ch) throw new ApiError("invalid_state", "No credentials change waits for approval.");
+    const v = asVersion(ch);
+    const { blocked, overrideOnly } = reviewRule(ctx, v, canEdit(ctx), EDITORS, "change");
+    if (blocked) throw new ApiError(reviewCode(ctx, v), blocked);
+    const comment = b.comment?.trim() || null;
+    if (overrideOnly && (!b.override || !comment)) throw new ApiError("self_approval", "You made this change. A Superadmin applies their own only by override, with a reason.");
+    const replaced = ch.replaced as string[];
+    await tx.delete(connectorSecretChanges).where(and(eq(connectorSecretChanges.connectorId, id), eq(connectorSecretChanges.environment, env)));
+    if (how === "reject") {
+      if (!comment) throw new ApiError("bad_request", "Say why it goes back.");
+      await recordActivity(tx, ctx, { action: "integration.secrets_reject", target: target(id, c.name), after: { environment: env, replaced, comment } });
+      return;
+    }
+    await storeSecrets(tx, ctx, id, env, JSON.parse(decryptSecret(ch.secretEnc, secretChangeAad(id, env))) as Secrets);
+    await recordActivity(tx, ctx, { action: "integration.secrets", target: target(id, c.name), after: { environment: env, replaced, ...(overrideOnly ? { override: comment } : comment ? { comment } : {}) } });
+  });
+  return connectorDetail(ctx, id);
+}
+
+/** POST …/{id}/secrets/{env}/discard: its maker drops the change. */
+export async function discardSecretChange(ctx: Ctx, id: string, env: Environment): Promise<ConnectorDetailDto> {
+  await db.transaction(async (tx) => {
+    const c = await connectorOf(tx, id, true);
+    const ch = await secretChangeOf(tx, id, env, true);
+    if (!ch) return;
+    await assertMaker(tx, ctx, ch, "change");
+    await tx.delete(connectorSecretChanges).where(and(eq(connectorSecretChanges.connectorId, id), eq(connectorSecretChanges.environment, env)));
+    await recordActivity(tx, ctx, { action: "integration.secrets_discard", target: target(id, c.name), before: { environment: env, replaced: ch.replaced } });
   });
   return connectorDetail(ctx, id);
 }

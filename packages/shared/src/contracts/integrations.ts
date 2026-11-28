@@ -105,9 +105,21 @@ export const ConnectorRowDto = z.object({
 });
 export type ConnectorRowDto = z.infer<typeof ConnectorRowDto>;
 /** GET /integrations/connectors/{id}: its versions, which secrets are set per environment (never their values). */
+export const SECRET_KEYS = ["clientId", "clientSecret", "publicKey", "caBundle"] as const;
+/**
+ * A production credentials change waiting for review: the names of the values it replaces (never a value), who made
+ * it; `reviewBlocked` why the caller can't decide it (null = they can), `overrideOnly` a Superadmin's own.
+ */
+export const SecretChangeDto = z.object({
+  environment: z.enum(ENVIRONMENTS), replaced: z.array(z.enum(SECRET_KEYS)), maker: Person.nullable(), at: z.string(),
+  reviewBlocked: z.string().nullable(), overrideOnly: z.boolean(),
+});
+export type SecretChangeDto = z.infer<typeof SecretChangeDto>;
 export const ConnectorDetailDto = z.object({
   id: z.string(), name: z.string(), published: ConnectorVersionDto.nullable(), open: ConnectorVersionDto.nullable(),
   secrets: z.object({ dev: SecretFlags, prod: SecretFlags }),
+  /** Production's credentials change waiting for review, or null. */
+  secretChange: SecretChangeDto.nullable(),
   disabled: z.object({ at: z.string(), reason: z.string(), by: Person.nullable() }).nullable(),
   ...reviewFields,
 });
@@ -119,7 +131,10 @@ export const CreateConnectorBody = z.strictObject({ spec: ConnectorSpec });
 export type CreateConnectorBody = z.infer<typeof CreateConnectorBody>;
 export const SaveConnectorBody = z.strictObject({ spec: ConnectorSpec });
 export type SaveConnectorBody = z.infer<typeof SaveConnectorBody>;
-/** PUT …/secrets: the values to replace in one environment (left out = kept). */
+/**
+ * PUT …/secrets: the values to replace in one environment (left out = kept). Development: at once. Production: a
+ * change waiting for another manager's review (secretChange), the stored values untouched until it is approved.
+ */
 export const ReplaceSecretsBody = z.strictObject({
   environment: z.enum(ENVIRONMENTS),
   clientId: z.string().trim().min(1).max(200).optional(),

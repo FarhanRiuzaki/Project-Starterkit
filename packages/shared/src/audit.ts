@@ -61,7 +61,9 @@ export const ACTION_LABEL = {
   "approval.override": "Approval overridden", "approval.cancel": "Approval request cancelled",
   "integration.create": "Connector created", "integration.save": "Connector draft saved", "integration.submit": "Connector sent for approval",
   "integration.publish": "Connector published", "integration.reject": "Connector sent back", "integration.discard": "Connector draft discarded",
-  "integration.secrets": "Connector credentials replaced", "integration.disable": "Connector turned off", "integration.enable": "Connector turned on",
+  "integration.secrets": "Connector credentials replaced",
+  "integration.secrets_submit": "Connector credentials change sent for approval", "integration.secrets_reject": "Connector credentials change sent back",
+  "integration.secrets_discard": "Connector credentials change discarded", "integration.disable": "Connector turned off", "integration.enable": "Connector turned on",
   "integration.token_check": "Connector token checked", "integration.try": "Connector operation tried", "integration.call_reveal": "Connector call shown in full",
 } satisfies Record<string, string>;
 /** An action of the vocabulary (what the API records). */

@@ -44,6 +44,7 @@ export const connectorVersions = pgTable("connector_versions", {
 export const secretsAad = (connectorId: string, env: string) => `connector:${connectorId}:${env}:secrets`;
 export const tokenAad = (connectorId: string, env: string) => `connector:${connectorId}:${env}:token`;
 export const callAad = (callId: string) => `connector_call:${callId}`;
+export const secretChangeAad = (connectorId: string, env: string) => `connector:${connectorId}:${env}:secret_change`;
 
 /** An environment's secrets: `secret_enc` = encryptSecret(JSON { clientId?, clientSecret?, publicKey?, caBundle? }). */
 export const connectorSecrets = pgTable("connector_secrets", {
@@ -53,6 +54,21 @@ export const connectorSecrets = pgTable("connector_secrets", {
   updatedBy: uuid("updated_by"),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [primaryKey({ name: "connector_secrets_pkey", columns: [t.connectorId, t.environment] })]);
+
+/**
+ * A production credentials change waiting for review (one per connector and environment; only production takes
+ * one, development changes at once): `secret_enc` = encryptSecret(JSON of the values given, AAD secretChangeAad),
+ * `replaced` their names. Another integration.manage holder applies it (a Superadmin their own only by override).
+ */
+export const connectorSecretChanges = pgTable("connector_secret_changes", {
+  connectorId: uuid("connector_id").notNull().references(() => connectors.id, { onDelete: "cascade" }),
+  environment: text("environment").notNull(),
+  secretEnc: text("secret_enc").notNull(),
+  replaced: jsonb("replaced").notNull(),
+  makerId: uuid("maker_id"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [primaryKey({ name: "connector_secret_changes_pkey", columns: [t.connectorId, t.environment] })]);
 
 /**
  * The provider's access token per environment (encrypted), until `expires_at`, for the settings in `fingerprint`;

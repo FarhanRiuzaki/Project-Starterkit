@@ -262,14 +262,17 @@ only: the stored snapshots, JSON DTO, CSV column order, filters and formula-safe
 | `approval.approve` | Approval given | approval_request (label: the subject) | – | `{ level, of, note? }`; the last level adds `final: true` and what the trigger answered |
 | `approval.reject` | Approval rejected | approval_request (label: the subject) | – | `{ level, note }` |
 | `approval.override` | Approval overridden | approval_request (label: the subject) | – | `{ level, reason }` and what the trigger answered |
-| `approval.cancel` | Approval request cancelled | approval_request (label: the subject) | – | `{ level }` |
+| `approval.cancel` | Approval request cancelled | approval_request (label: the subject) | – | `{ level }`; `reason` when its subject went (deleted) |
 | `integration.create` | Connector created | connector | – | `{ name, operations }` (operations: how many) |
 | `integration.save` | Connector draft saved | connector | – | `{ version, operations }`; a new draft: `{ version, from }` |
 | `integration.submit` | Connector sent for approval | connector | – | `{ version }` |
 | `integration.publish` | Connector published | connector | – | `{ version, comment? }`, or `{ version, override }` |
 | `integration.reject` | Connector sent back | connector | – | `{ version, comment }` |
 | `integration.discard` | Connector draft discarded | connector | `{ version }` | – |
-| `integration.secrets` | Connector credentials replaced | connector | – | `{ environment, replaced }` (the names of the values replaced, never a value) |
+| `integration.secrets` | Connector credentials replaced | connector | – | `{ environment, replaced }` (the names of the values replaced, never a value); production, approved: `comment?` or `override` (a Superadmin's own, the reason) |
+| `integration.secrets_submit` | Connector credentials change sent for approval | connector | – | `{ environment, replaced }` (production: the change waits for another manager) |
+| `integration.secrets_reject` | Connector credentials change sent back | connector | – | `{ environment, replaced, comment }` |
+| `integration.secrets_discard` | Connector credentials change discarded | connector | `{ environment, replaced }` | – |
 | `integration.disable` | Connector turned off | connector | `{ disabled: false }` | `{ disabled: true, reason }` |
 | `integration.enable` | Connector turned on | connector | `{ disabled: true }` | `{ disabled: false }` |
 | `integration.token_check` | Connector token checked | connector | – | `{ environment, ok }` |
@@ -374,7 +377,10 @@ endpoint adds to the guard's 401/403 and the 400 for an invalid body or query.
 | POST | `/api/integrations/connectors/{id}/draft/discard` | `integration.manage` | none (a connector never published goes with it) | [ConnectorDetailDto](schemas/ConnectorDetailDto.json), or `null` | `not_found`, `invalid_state` |
 | POST | `/api/integrations/connectors/{id}/review/approve` | `integration.manage`, not its maker (a Superadmin's own by `override` with a reason) | [ReviewVersionBody](schemas/ReviewVersionBody.json) | [ConnectorDetailDto](schemas/ConnectorDetailDto.json) | `not_found`, `self_approval`, `invalid_state` |
 | POST | `/api/integrations/connectors/{id}/review/reject` | `integration.manage`, not its maker | [ReviewVersionBody](schemas/ReviewVersionBody.json) (`comment` required) | [ConnectorDetailDto](schemas/ConnectorDetailDto.json) | `not_found`, `self_approval`, `invalid_state`, `bad_request` |
-| PUT | `/api/integrations/connectors/{id}/secrets` | `integration.manage` | [ReplaceSecretsBody](schemas/ReplaceSecretsBody.json) (encrypted; the environment's cached token goes) | [ConnectorDetailDto](schemas/ConnectorDetailDto.json) | `not_found`, `bad_request` (not a public key) |
+| PUT | `/api/integrations/connectors/{id}/secrets` | `integration.manage` | [ReplaceSecretsBody](schemas/ReplaceSecretsBody.json) (encrypted; development at once, its cached token goes; production: a change waiting for another manager, `secretChange`) | [ConnectorDetailDto](schemas/ConnectorDetailDto.json) | `not_found`, `bad_request` (not a public key), `invalid_state` (another manager's change waits) |
+| POST | `/api/integrations/connectors/{id}/secrets/{env}/approve` | `integration.manage` | [ReviewVersionBody](schemas/ReviewVersionBody.json) (`env` = `prod`; another manager applies the change, a Superadmin their own only with `override` and a reason) | [ConnectorDetailDto](schemas/ConnectorDetailDto.json) | `not_found`, `self_approval`, `invalid_state` (no change waits) |
+| POST | `/api/integrations/connectors/{id}/secrets/{env}/reject` | `integration.manage` | [ReviewVersionBody](schemas/ReviewVersionBody.json) (`comment` required: why it goes back; the change is dropped) | [ConnectorDetailDto](schemas/ConnectorDetailDto.json) | `not_found`, `bad_request`, `self_approval`, `invalid_state` |
+| POST | `/api/integrations/connectors/{id}/secrets/{env}/discard` | `integration.manage` | none (its maker only) | [ConnectorDetailDto](schemas/ConnectorDetailDto.json) | `not_found`, `invalid_state` (another manager's change) |
 | POST | `/api/integrations/connectors/{id}/disable` | `integration.manage` | [DisableConnectorBody](schemas/DisableConnectorBody.json) (calls stop: not sent) | [ConnectorDetailDto](schemas/ConnectorDetailDto.json) | `not_found` |
 | POST | `/api/integrations/connectors/{id}/enable` | `integration.manage` | none | [ConnectorDetailDto](schemas/ConnectorDetailDto.json) | `not_found` |
 | POST | `/api/integrations/connectors/{id}/token-check` | `integration.manage` | [TokenCheckBody](schemas/TokenCheckBody.json) (production: the published settings only; 20 a minute per user, with Try) | [TokenCheckDto](schemas/TokenCheckDto.json) | `not_found`, `rate_limited` |

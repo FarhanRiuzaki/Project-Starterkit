@@ -945,6 +945,84 @@
       ],
       "additionalProperties": false
     },
+    "secretChange": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "environment": {
+              "type": "string",
+              "enum": [
+                "dev",
+                "prod"
+              ]
+            },
+            "replaced": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "clientId",
+                  "clientSecret",
+                  "publicKey",
+                  "caBundle"
+                ]
+              }
+            },
+            "maker": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "at": {
+              "type": "string"
+            },
+            "reviewBlocked": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "overrideOnly": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "environment",
+            "replaced",
+            "maker",
+            "at",
+            "reviewBlocked",
+            "overrideOnly"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "disabled": {
       "anyOf": [
         {
@@ -1014,6 +1092,7 @@
     "published",
     "open",
     "secrets",
+    "secretChange",
     "disabled",
     "canEdit",
     "reviewBlocked",

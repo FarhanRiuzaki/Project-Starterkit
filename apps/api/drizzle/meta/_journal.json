@@ -92,6 +92,13 @@
       "when": 1795842424823,
       "tag": "0012_token_single_flight",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1795842581055,
+      "tag": "0013_connector_secret_changes",
+      "breakpoints": true
     }
   ]
 }

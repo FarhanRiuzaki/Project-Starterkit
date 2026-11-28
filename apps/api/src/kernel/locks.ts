@@ -22,7 +22,7 @@ export type LockName = keyof typeof LOCKS;
 /** Two-key advisory locks: a kind (int) and a hashed key. Two keys that hash alike wait on each other, never run together wrongly. */
 const LOCK_KINDS = { connectorToken: 4 } as const;
 
-/** Takes the token lock of a connector's environment (`key` = "<connector id>:<environment>") until `tx` ends: one token request at a time. */
+/** Takes the token lock of a connector's environment (`key` = "<connector id>:<environment>") until `tx` ends: held only while the cached token is read or a request for one is claimed, never while the provider is asked. */
 export async function connectorTokenLock(tx: Tx, key: string): Promise<void> {
   await tx.execute(sql`select pg_advisory_xact_lock(${LOCK_KINDS.connectorToken}::int, hashtext(${key}))`);
 }

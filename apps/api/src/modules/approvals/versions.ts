@@ -31,14 +31,15 @@ export function versionDto<S>(r: VersionRow, n: ReadonlyMap<string, string | nul
 
 /**
  * Why the caller can't publish or send back the version in review, or null; `overrideOnly`: a Superadmin's own version,
- * only by override with a reason. `editors` names who decides ("a workflow manager").
+ * only by override with a reason. `editors` names who decides ("a workflow manager"), `noun` what waits ("version",
+ * "change").
  */
-export function reviewRule(ctx: Ctx, open: VersionRow | null, canEdit: boolean, editors: string): { blocked: string | null; overrideOnly: boolean } {
-  if (!open || open.status !== "in_review") return { blocked: "No version waits for approval.", overrideOnly: false };
+export function reviewRule(ctx: Ctx, open: Pick<VersionRow, "status" | "makerId" | "submittedBy"> | null, canEdit: boolean, editors: string, noun = "version"): { blocked: string | null; overrideOnly: boolean } {
+  if (!open || open.status !== "in_review") return { blocked: `No ${noun} waits for approval.`, overrideOnly: false };
   if (!canEdit) return { blocked: `Only ${editors} decides these changes.`, overrideOnly: false };
   const own = open.makerId === ctx.user.id || open.submittedBy === ctx.user.id;
   if (own && isSuperadmin(ctx.user.roles)) return { blocked: null, overrideOnly: true };
-  if (own) return { blocked: `You made this version. Another ${editors.replace(/^an? /, "")} decides it.`, overrideOnly: false };
+  if (own) return { blocked: `You made this ${noun}. Another ${editors.replace(/^an? /, "")} decides it.`, overrideOnly: false };
   return { blocked: null, overrideOnly: false };
 }
 
@@ -46,11 +47,11 @@ export function reviewRule(ctx: Ctx, open: VersionRow | null, canEdit: boolean, 
  * Only a draft's maker edits it: maker-checker counts the maker (and who sent it) as its authors, so a second editor's
  * changes would let them publish what they wrote, and their autosaves would overwrite each other.
  */
-export async function assertMaker(tx: InTx, ctx: Ctx, d: { makerId: string | null }): Promise<void> {
+export async function assertMaker(tx: InTx, ctx: Ctx, d: { makerId: string | null }, noun = "draft"): Promise<void> {
   if (!d.makerId || d.makerId === ctx.user.id) return;
   const who = (await userNames(tx, [d.makerId])).get(d.makerId) ?? "someone else";
-  throw new ApiError("invalid_state", `This draft is ${who}'s. Ask them to send it for approval or discard it, then start your own.`);
+  throw new ApiError("invalid_state", `This ${noun} is ${who}'s. Ask them to send it for approval or discard it, then start your own.`);
 }
 
 /** The error code of a refused review: the version's own author, a version not in review, else no right to decide. */
-export const reviewCode = (ctx: Ctx, d: VersionRow) => (d.makerId === ctx.user.id || d.submittedBy === ctx.user.id ? "self_approval" : d.status !== "in_review" ? "invalid_state" : "forbidden");
+export const reviewCode = (ctx: Ctx, d: Pick<VersionRow, "status" | "makerId" | "submittedBy">) => (d.makerId === ctx.user.id || d.submittedBy === ctx.user.id ? "self_approval" : d.status !== "in_review" ? "invalid_state" : "forbidden");
