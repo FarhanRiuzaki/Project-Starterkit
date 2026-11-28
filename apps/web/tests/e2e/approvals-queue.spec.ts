@@ -141,6 +141,9 @@ test("B3: a return held 11.5 s (a slow network) still restores the scroll and th
   expect(y).toBeGreaterThan(100);
   const last = await rowOf(page, "W18Q return 015").getAttribute("data-key");
   await open(page, "W18Q return 015", isMobile);
+  // the origin the app saved when the row was opened (a tap can move the page a few px before that)
+  const saved = await page.evaluate(() => Math.round((JSON.parse(sessionStorage.getItem("approvals:return")!) as { scrollY: number }).scrollY));
+  expect(saved).toBeGreaterThan(100);
   let slow = 0;
   await page.route((u) => u.pathname === "/approvals" || u.pathname === "/api/approvals", async (route) => {
     if (route.request().headers()["next-router-prefetch"]) return route.continue();
@@ -149,7 +152,7 @@ test("B3: a return held 11.5 s (a slow network) still restores the scroll and th
   await crumb(page, "Approvals").click();
   await expect.poll(() => slow, { timeout: 5_000 }).toBeGreaterThan(0);
   await expect.poll(() => focusedRow(page), { timeout: 25_000 }).toBe(last);
-  expect(Math.abs((await page.evaluate(() => Math.round(window.scrollY))) - y)).toBeLessThanOrEqual(2);
+  expect(Math.abs((await page.evaluate(() => Math.round(window.scrollY))) - saved)).toBeLessThanOrEqual(2);
   expect(search(page)).toEqual({ mine: "1", status: "pending" });
   expect(await page.evaluate(() => sessionStorage.getItem("approvals:return"))).toBeNull();
   await page.context().close();
