@@ -7,11 +7,9 @@ import { ChevronDownIcon, RefreshIcon } from "../ui/icons";
 import { cn } from "../lib/cn";
 import { formatNumber } from "../lib/format";
 import { FILTER_SELECTION_MAX, selectionState, selectionValues } from "../lib/filter-selection";
-import { FilterFocusId, FilterGroups, type FilterChecksProps, type FilterSearchProps } from "./filter-group";
+import { FilterFocusId, FilterGroups, type FilterChecksProps } from "./filter-group";
 import { Checkbox } from "./checkbox";
 import { Input } from "../ui/input";
-import { Field } from "./field";
-import { QueryInput } from "./query-input";
 import { CountBadge } from "./badges";
 
 export function FilterGroupContent({ label, value, children, forceOpen = false, count = 0 }: { label: string; value: string; children: ReactNode; forceOpen?: boolean; count?: number }) {
@@ -80,14 +78,4 @@ export function FilterChecksContent({ label, value, options, onChange, search }:
       {search?.more && <Button type="button" variant="secondary" disabled={search.loading} onClick={search.onMore}>Load more options</Button>}
     </div>
   </FilterGroupContent>;
-}
-
-export function FilterSearchContent({ label, value, onChange, placeholder, maxLength, onCommit }: FilterSearchProps) {
-  const prefix = useContext(FilterFocusId);
-  const generated = useId();
-  const id = `${prefix || generated}-search-${encodeURIComponent(label)}`;
-  return <div onBlur={e => {
-    if (!e.relatedTarget || (e.relatedTarget as Element).closest('[data-filter-commit], [data-filter-clear], [data-filter-collapse]')) return;
-    onCommit();
-  }}><Field id={id} label={label}><QueryInput id={id} immediate value={value} onChange={onChange} keys={[]} label={label} placeholder={placeholder} maxLength={maxLength} /></Field></div>;
 }

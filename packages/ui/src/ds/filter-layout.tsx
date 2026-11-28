@@ -1,29 +1,19 @@
 "use client";
 
-import { type ReactNode, createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, createContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { FILTER_SEARCH_DEBOUNCE, selectionState, selectionValues } from "../lib/filter-selection";
 import { Button } from "../ui/button";
 import { FilterChip } from "./badges";
 import { FilterPanel } from "./filter-panel";
-import { FilterFocusId, FilterGroups, FilterGroupRenderer } from "./filter-group";
+import { FilterFocusId, FilterGroups } from "./filter-group";
 import { Input } from "../ui/input";
 
-const FilterSearchActions = createContext({ flush: () => {} });
 export const FilterToolbarContext = createContext<ReactNode>(null);
 export const FILTER_EXTERNAL_CHANGE = "filters:external-change";
 
 /** One SSR anchor for the first surface, including a Notice before the result. */
 export function FilterSurface({ children }: { children: ReactNode }) {
   return <div data-slot="filter-surface" className="relative grid min-w-0 gap-section md:pr-16 [&_[data-slot=filter-layout]]:md:static [&_[data-slot=filter-layout]]:md:pr-0">{children}</div>;
-}
-
-/** Typed text is local immediately; the owning list commits it after the shared debounce or an explicit flush. */
-export function FilterSearch({ label, value, onChange, placeholder, maxLength }: {
-  label: string; value: string; onChange: (value: string) => void; placeholder: string; maxLength?: number;
-}) {
-  const renderer = useContext(FilterGroupRenderer);
-  const { flush } = useContext(FilterSearchActions);
-  return renderer ? <renderer.Search label={label} value={value} onChange={onChange} placeholder={placeholder} maxLength={maxLength} onCommit={flush} /> : null;
 }
 
 export type FilterField<K extends string = string> = { key: K; label: string; format?: (value: string) => string; multiple?: boolean };
@@ -138,7 +128,7 @@ export function FilterLayout<F extends Record<string, string>>({ values, default
         }} onChange={e => patch({ [search.key]: e.target.value } as Partial<F>)}
         onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); flush(); } }} />
     </div> : null;
-  return <FilterFocusId.Provider value={prefix}><FilterSearchActions.Provider value={{ flush }}><FilterGroups.Provider value={{ collapsed, toggle: label => setCollapsed(cur => ({ ...cur, [label]: !cur[label] })) }}>
+  return <FilterFocusId.Provider value={prefix}><FilterGroups.Provider value={{ collapsed, toggle: label => setCollapsed(cur => ({ ...cur, [label]: !cur[label] })) }}>
     <div data-slot="filter-layout" className={search ? "relative grid min-w-0 gap-1 md:gap-4 md:pr-16" : "relative grid min-w-0 gap-4 md:pr-16"}>
       {search ? <div data-slot="toolbar" className="flex min-w-0 items-center gap-2 md:contents">{recordSearch(true)}{panel}</div> : panel}
       <FilterToolbarContext.Provider value={recordSearch(false)}>
@@ -146,5 +136,5 @@ export function FilterLayout<F extends Record<string, string>>({ values, default
       </FilterToolbarContext.Provider>
       <span role="status" className="sr-only">{busy ? "Updating results…" : active.length ? `${active.length} active selections.` : "No active selections."}</span>
     </div>
-  </FilterGroups.Provider></FilterSearchActions.Provider></FilterFocusId.Provider>;
+  </FilterGroups.Provider></FilterFocusId.Provider>;
 }
