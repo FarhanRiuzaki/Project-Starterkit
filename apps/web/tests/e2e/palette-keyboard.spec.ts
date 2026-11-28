@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { AUTH_STATE } from "./global-setup";
-import { signIn } from "./helpers";
+import { settleAnimations, signIn } from "./helpers";
 
 /**
  * Keyboard path through the page palette (cmdk) and arrival focus after a route change (components/shell/arrival-focus.tsx).
@@ -40,15 +40,15 @@ async function nextTabInPage(page: Page) {
 }
 
 /**
- * Holds the client navigation to /users (its RSC request) until `arrive()`, and turns away its prefetch, so the
+ * Holds the client navigation to `path` (its RSC request) until `arrive()`, and turns away its prefetch, so the
  * address stays where it was while the request is out. `arrive()` releases it and waits until arrival has looked.
  */
-async function holdUsers(page: Page) {
+async function holdPath(page: Page, path: string, title: string) {
   let release!: () => void;
   const held = new Promise<void>((r) => (release = r));
   let sent!: () => void;
   const requested = new Promise<void>((r) => (sent = r));
-  await page.route((url) => url.pathname === "/users", async (route) => {
+  await page.route((url) => url.pathname === path, async (route) => {
     const h = route.request().headers();
     if (h.rsc === "1" && h["next-router-prefetch"]) return route.abort();
     if (h.rsc === "1") { sent(); await held; }
@@ -58,11 +58,12 @@ async function holdUsers(page: Page) {
     requested,
     async arrive() {
       release();
-      await expect(h1(page, "Users")).toBeVisible();
+      await expect(h1(page, title)).toBeVisible();
       await page.waitForTimeout(500); // arrival looks for the heading on each frame
     },
   };
 }
+const holdUsers = (page: Page) => holdPath(page, "/users", "Users");
 
 /** Next's route announcer (an assertive live region in a shadow root): its text while it is exposed, else null. */
 const announced = (page: Page) => page.evaluate(() => {
@@ -114,6 +115,92 @@ test("palette: Esc after its opener went away lands on the visible search button
   await page.keyboard.press("Escape");
   await expect(palette(page)).toHaveCount(0);
   await expect(searchButton(page)).toBeFocused();
+});
+
+test("palette action: Create user is listed under Actions, found by its label, and lands on its page heading; it only navigates", async ({ page }) => {
+  await load(page, "/", "Dashboard");
+  const mutations: string[] = [];
+  page.on("request", (r) => { if (r.method() !== "GET" && r.method() !== "HEAD") mutations.push(`${r.method()} ${r.url()}`); });
+  await page.keyboard.press("ControlOrMeta+k");
+  const input = palette(page).getByRole("combobox");
+  await expect(input).toBeFocused();
+  const actions = palette(page).getByRole("group", { name: "Actions", exact: true });
+  await expect(actions.getByRole("option", { name: "Create user", exact: true })).toBeVisible();
+  await expect(palette(page).getByRole("group", { name: "Pages", exact: true }).getByRole("option", { name: "Create user" })).toHaveCount(0);
+  const status = palette(page).getByRole("status");
+  const all = await palette(page).getByRole("option").count();
+  await expect(status).toHaveText(`${all} results`); // the count read out includes the actions
+  await page.keyboard.type("Create user");
+  await expect(status).toHaveText(/^\d+ results?$/);
+  expect(Number((await status.textContent())!.split(" ")[0])).toBe(await palette(page).getByRole("option").count());
+  await expect(palette(page).getByRole("option").first()).toHaveAccessibleName("Create user");
+  await expect(palette(page).getByRole("option").first()).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/users\/new$/);
+  await arrivedAt(page, h1(page, "New user"));
+  expect(mutations).toEqual([]);
+});
+
+test("palette: choosing the page already open returns focus to the opener, not the body", async ({ page }) => {
+  await load(page, "/users", "Users");
+  await searchButton(page).focus();
+  await page.keyboard.press("Enter");
+  await expect(palette(page).getByRole("combobox")).toBeFocused();
+  await page.keyboard.type("Users");
+  await expect(palette(page).getByRole("option").first()).toHaveText(/^Users/);
+  await page.keyboard.press("Enter");
+  await expect(palette(page)).toHaveCount(0);
+  await expect(page).toHaveURL(/\/users$/);
+  await expect(searchButton(page)).toBeFocused();
+});
+
+test("palette: Stay on a form's leave question after a palette choice returns focus to the opener; Leave lands on the new page", async ({ page }) => {
+  await load(page, "/projects/new", "New project");
+  await page.getByRole("textbox", { name: "Name", exact: true }).fill("Unsaved project");
+  await searchButton(page).focus();
+  await page.keyboard.press("Enter");
+  await expect(palette(page).getByRole("combobox")).toBeFocused();
+  await page.keyboard.type("Users");
+  await expect(palette(page).getByRole("option").first()).toHaveText(/^Users/);
+  await page.keyboard.press("Enter");
+  const leave = page.getByRole("dialog", { name: "Leave without saving" });
+  await expect(leave).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(leave).toHaveCount(0);
+  await expect(page).toHaveURL(/\/projects\/new$/);
+  await expect(searchButton(page)).toBeFocused();
+  await expect(page.getByRole("textbox", { name: "Name", exact: true })).toHaveValue("Unsaved project");
+
+  await page.keyboard.press("Enter");
+  await expect(palette(page).getByRole("combobox")).toBeFocused();
+  await page.keyboard.type("Users");
+  await expect(palette(page).getByRole("option").first()).toHaveText(/^Users/);
+  await page.keyboard.press("Enter");
+  await expect(leave).toBeVisible();
+  await leave.getByRole("button", { name: "Leave page", exact: true }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/users$/);
+  await expect(leave).toHaveCount(0); // its exit fade covers the page until it is gone
+  await settleAnimations(page); // and the page transition that brings Users in
+  await arrivedAt(page, h1(page, "Users"));
+});
+
+test.describe("palette actions for a Viewer", () => {
+  test.use({ storageState: { cookies: [], origins: [] } });
+  test("a Viewer is offered no Create user, and the page answers 404 when reached by its address", async ({ page }) => {
+    await signIn(page, "viewer@example.com");
+    await expect(h1(page, "Dashboard")).toBeVisible();
+    await page.waitForLoadState("networkidle");
+    await page.keyboard.press("ControlOrMeta+k");
+    await expect(palette(page).getByRole("combobox")).toBeFocused();
+    await expect(palette(page).getByRole("option", { name: "Users", exact: true })).toBeVisible();
+    await expect(palette(page).getByRole("group", { name: "Actions", exact: true })).toHaveCount(0);
+    await page.keyboard.type("Create user");
+    await expect(palette(page).getByRole("option", { name: "Create user" })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    const res = await page.goto("/users/new");
+    expect(res?.status()).toBe(404);
+  });
 });
 
 test.describe("desktop: persistent sidebar", () => {
@@ -178,6 +265,55 @@ test.describe("desktop: persistent sidebar", () => {
     await expect(roles).toBeFocused();
   });
 
+  test("a Tab to a second link to the same page while it loads keeps that link focused (Workflows and its Workflows child)", async ({ page }) => {
+    const workflows = await holdPath(page, "/workflows", "Workflows");
+    await load(page, "/workflows/rules", "Approval rules");
+    const parent = nav(page).locator('a[aria-label="Workflows"]');
+    const child = nav(page).locator('a[href="/workflows"]:not([aria-label])');
+    await expect(child).toHaveAccessibleName("Workflows");
+    await parent.focus();
+    await page.keyboard.press("Enter");
+    await workflows.requested;
+    await expect(page).toHaveURL(/\/workflows\/rules$/);
+    await page.keyboard.press("Tab");
+    await expect(child).toBeFocused();
+    await workflows.arrive();
+    await expect(page).toHaveURL(/\/workflows$/);
+    await expect(child).toBeFocused();
+  });
+
+  test("Enter on the Users breadcrumb, then Shift+Tab to the sidebar Users link while Users loads: that link keeps focus", async ({ page }) => {
+    const users = await holdUsers(page);
+    await load(page, "/users/new", "New user");
+    const crumb = page.getByRole("navigation", { name: "Breadcrumb", exact: true }).getByRole("link", { name: "Users", exact: true });
+    const side = nav(page).getByRole("link", { name: "Users", exact: true });
+    await crumb.focus();
+    await page.keyboard.press("Enter");
+    await users.requested;
+    await expect(page).toHaveURL(/\/users\/new$/);
+    for (let i = 0; i < 30 && !(await side.evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press("Shift+Tab");
+    await expect(side).toBeFocused();
+    await users.arrive();
+    await expect(page).toHaveURL(/\/users$/);
+    await expect(side).toBeFocused();
+  });
+
+  test("Enter on the Users breadcrumb lands on the Users heading", async ({ page }) => {
+    await load(page, "/users/new", "New user");
+    await page.getByRole("navigation", { name: "Breadcrumb", exact: true }).getByRole("link", { name: "Users", exact: true }).focus();
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/\/users$/);
+    await arrivedAt(page, h1(page, "Users"));
+  });
+
+  test("Enter on a sidebar link whose page shares its path with a second link still lands on the heading", async ({ page }) => {
+    await load(page, "/workflows/rules", "Approval rules");
+    await nav(page).locator('a[aria-label="Workflows"]').focus();
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/\/workflows$/);
+    await arrivedAt(page, h1(page, "Workflows"));
+  });
+
   /** Users is on its way (its request held, the address still /) and focus is on the Roles link. */
   async function usersPendingOnRoles(page: Page) {
     const users = await holdUsers(page);
@@ -226,6 +362,26 @@ test.describe("desktop: persistent sidebar", () => {
     await expect(h1(page, "Users")).toBeVisible();
     await page.waitForTimeout(500); // arrival looks for the heading on each frame
     await expect(roles).toBeFocused();
+  });
+
+  test("Stay after a palette choice whose opener was hidden meanwhile lands on the visible search button, not the body", async ({ page }) => {
+    await load(page, "/projects/new", "New project");
+    await page.getByRole("textbox", { name: "Name", exact: true }).fill("Draft review");
+    const roles = nav(page).getByRole("link", { name: "Roles", exact: true });
+    await roles.focus();
+    await page.keyboard.press("ControlOrMeta+k");
+    await expect(palette(page).getByRole("combobox")).toBeFocused();
+    await page.keyboard.type("Users");
+    await expect(palette(page).getByRole("option").first()).toHaveText(/^Users/);
+    await page.keyboard.press("Enter");
+    const leave = page.getByRole("dialog", { name: "Leave without saving" });
+    await expect(leave).toBeVisible();
+    await page.setViewportSize({ width: 390, height: 844 }); // the sidebar, and the link that opened the palette, hide
+    await page.keyboard.press("Escape");
+    await expect(leave).toHaveCount(0);
+    await expect(page).toHaveURL(/\/projects\/new$/);
+    await expect(page.getByRole("textbox", { name: "Name", exact: true })).toHaveValue("Draft review");
+    await expect(searchButton(page)).toBeFocused();
   });
 
   test("Back to a scrolled list restores its position and leaves focus alone", async ({ page }) => {

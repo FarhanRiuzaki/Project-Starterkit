@@ -9,11 +9,15 @@ export type NavGroup = "main" | "space" | "access" | "audit" | "personal";
  * (a sub-route: another path), which share the item's permission (`pagePerm`) and breadcrumb.
  * `space`: a page every space has, at /spaces/<id>/<space>; `href` is its entry, which opens the current space's
  * (app/(main)/spaces/page.tsx), and the item is active on that page and below it.
+ * `actions`: tasks the page search offers under "Actions", each only a link to a page below the item ("Create user" →
+ * /users/new), shown by that page's own permission (`pagePerm`, `actionsFor`); its route still guards it.
  */
 export type NavItem = {
   href: string; label: string; icon: NavIcon; shortcut: string; group: NavGroup; perm: PermissionName | null; children?: readonly NavChild[];
-  space?: SpacePage;
+  space?: SpacePage; actions?: readonly NavAction[];
 };
+/** A palette action: a verb + object label and the page it opens (architecture.test.ts: a real page guarded by pagePerm). */
+export type NavAction = { href: string; label: string };
 /** The pages every space has (/spaces/<id>/<page>). */
 export const SPACE_PAGES = ["members"] as const;
 export type SpacePage = (typeof SPACE_PAGES)[number];
@@ -22,12 +26,12 @@ export type NavSection = { id: NavGroup; label: string; items: NavItem[] };
 
 export const NAV: readonly NavItem[] = [
   { href: "/", label: "Dashboard", icon: "dashboard", shortcut: "G D", group: "main", perm: null },
-  { href: "/projects", label: "Projects", icon: "projects", shortcut: "", group: "main", perm: "project.view" },
+  { href: "/projects", label: "Projects", icon: "projects", shortcut: "", group: "main", perm: "project.view", actions: [{ href: "/projects/new", label: "Create project" }] },
   { href: "/approvals", label: "Approvals", icon: "approvals", shortcut: "G V", group: "main", perm: null, children: [
     { href: "/approvals?mine=1", label: "Waiting for me" }, { href: "/approvals", label: "All requests" },
   ] },
   { href: "/spaces", label: "Members", icon: "members", shortcut: "G E", group: "space", perm: null, space: "members" },
-  { href: "/users", label: "Users", icon: "users", shortcut: "G U", group: "access", perm: "user.view" },
+  { href: "/users", label: "Users", icon: "users", shortcut: "G U", group: "access", perm: "user.view", actions: [{ href: "/users/new", label: "Create user" }] },
   { href: "/roles", label: "Roles", icon: "roles", shortcut: "G R", group: "access", perm: "role.view" },
   { href: "/permissions", label: "Permissions", icon: "permissions", shortcut: "G P", group: "access", perm: "permission.view" },
   { href: "/integrations", label: "Open API", icon: "integrations", shortcut: "G O", group: "access", perm: "integration.view", children: [
@@ -60,6 +64,14 @@ export function navFor(perms: ReadonlySet<PermissionName>, noSpace = false): Nav
   return GROUPS
     .map((g) => ({ ...g, items: NAV.filter((n) => n.group === g.id && !(dropSpace && n.space) && (n.perm === null || perms.has(n.perm))) }))
     .filter((s) => s.items.length > 0);
+}
+
+/** The palette actions of the items the viewer sees (navFor), each only when its own page's permission is held. */
+export function actionsFor(perms: ReadonlySet<PermissionName>, noSpace = false): NavAction[] {
+  return navFor(perms, noSpace).flatMap((s) => s.items).flatMap((n) => n.actions ?? []).filter((a) => {
+    const need = pagePerm(a.href);
+    return need === null || perms.has(need);
+  });
 }
 
 /** `exact`: active only on its own path. "/" is always exact. */
