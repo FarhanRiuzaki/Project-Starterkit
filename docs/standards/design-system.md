@@ -367,8 +367,17 @@ their corners are large for the height and have not been reviewed by eye.
 | `body` | 14 / 20 | 400 | −0.006em | Default, table cells |
 | `body-sm` | 13 / 18 | 400 | 0 | Secondary line, descriptions |
 | `label` | 12 / 16 | 500 | 0 | Chips, field labels; table header cells use it at 400 (`ui/table.tsx`) |
-| `caption` | 11 / 16 | 400 | 0.01em | Axis ticks, footnotes |
-| `eyebrow` | 11 / 16 Inter | 500 | 0.04em uppercase | Sidebar section labels, tooltip period |
+| `caption` | 12 / 16 | 400 | 0.01em | Hints, counters, helper copy, metadata and footnotes |
+| `eyebrow` | 12 / 16 Inter | 500 | 0.04em uppercase | Sidebar section labels, tooltip period |
+
+Task-critical text has a 12/16 floor through `caption`: shared Field notes, RequiredNote, password checks,
+filter hints, disabled-action reasons and Textarea counters all inherit it. Section labels (`eyebrow`) use
+the same size and line height. Keep helper copy concise enough to preserve its line count at 390 px;
+the New user username hint lists the same allowed characters in a shorter sentence.
+The only first-party 11 px exceptions are chart axis ticks (`charts/chart-theme.ts`, shared by the bar and
+time-series charts) and time-series threshold labels: their values and threshold notes also appear in the
+chart's accessible data table. They are redundant plot annotations, not the sole source of task information.
+Vendored affectUI examples retain upstream typography under §7.10; product screens use the shared components.
 
 Numerals: tabular everywhere numbers stack; minor parts (decimals, units, "/ 100 %") in `--fg-3` at one step
 smaller; negative values use the true minus sign `−`.
@@ -737,7 +746,7 @@ implementation approval waits for review of the delivered revision.
 | Cells | numbers right-aligned tabular; inline bar 64 × 6 px radius full (fill primary, track `--inset`) + value; status = `StatusChip`; time = `RelativeTime` |
 | Checkbox | 16 px radius 4, 1.5 px `--line-strong`; checked primary fill + white check |
 | Footer | 48 px: "1–25 of 312" fg-3 left · rows-per-page dropdown · pagination right (28 px square buttons radius 10, current = `--tray` fill without a line; `markup.test.ts` "Pagination: the current page is a tray fill without a line") |
-| Density | `data-density="compact"` → rows 36/44 |
+| Density | Comfortable (default): rows 44/52, cell vertical padding 6 px; `data-density="compact"`: rows 36/44, padding 3 px. Both keep body 14/20. Coarse pointers keep a 44 px minimum row and touch target; wrapped content grows either row. |
 
 Header help: a column whose meaning isn't plain from its name gets an ⓘ after its header (`InfoTip`;
 `Column.help` in `DataTable`, an `InfoTip` inside `TableHead` in a plain `Table`). One or two sentences, written as
@@ -1031,7 +1040,7 @@ before actions) as `dot 8 px + label body-sm fg-2`, never inside the plot.
 
 ### 6.2 Grid, axes, ticks
 Horizontal gridlines only, `--grid`, 1 px, `strokeDasharray="4 4"`; 4–5 ticks on round values; baseline (0) solid
-`--line-strong`. No axis lines, no tick marks. Tick labels `caption` fg-3; x months/days as "Oct 14", hours "14:00"
+`--line-strong`. No axis lines, no tick marks. Redundant plot tick labels 11 px fg-3 (the table carries the full values); x months/days as "Oct 14", hours "14:00"
 (WIB); y abbreviated ("1.2K", "4.2M"). One y-axis, always.
 
 ### 6.3 Bars
@@ -1055,8 +1064,8 @@ Horizontal gridlines only, `--grid`, 1 px, `strokeDasharray="4 4"`; 4–5 ticks 
 - Area: gradient from series colour 16 % (light) / 24 % (dark) at the top to 0 % at the baseline.
 - Markers: hidden by default; on series with ≤ 14 points show hollow 8 px markers (card fill, 2 px ring). Active
   point: 10 px filled + 3 px card ring + vertical crosshair 1 px `--line-strong` dashed.
-- Projections / thresholds: dashed `4 4`, 1.5 px; thresholds in Degraded/Down marks with a right-aligned `caption`
-  label ("Warning 80 %").
+- Projections / thresholds: dashed `4 4`, 1.5 px; thresholds in Degraded/Down marks with a right-aligned 11 px
+  redundant label ("Warning 80 %"), also written in the chart's table notes.
 - Mirrored (in/out): series above and below a dashed zero line, each with its own area gradient — **only when both
   series share one unit and one scale**. When magnitudes differ (Success ≈ 2.5K/h vs Failed ≈ 50/h) use **stacked small
   multiples** on a shared x-axis instead (each panel labelled, own baseline), never two scales on one axis.

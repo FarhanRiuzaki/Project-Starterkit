@@ -123,7 +123,7 @@ function UserForm({ user }: { user?: UserDetailDto }) {
           <RequiredNote className="mb-6" />
           <FormSection title="Profile" description="How the user appears in lists and the activity log, and the names they sign in with.">
             <Field id={f.id("name")} label="Name" required error={f.error("name")}><Input {...f.text("name")} autoComplete="off" /></Field>
-            <Field id={f.id("username")} label="Username" required note="3–32 characters: letters, numbers, dot, dash or underscore." error={f.error("username")}>
+            <Field id={f.id("username")} label="Username" required note="3–32 letters, numbers, dots, dashes or underscores." error={f.error("username")}>
               <Input {...f.text("username")} autoComplete="off" spellCheck={false} autoCapitalize="none" className="font-mono" />
             </Field>
             <Field id={f.id("email")} label="Email" required error={f.error("email")}>

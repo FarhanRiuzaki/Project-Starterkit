@@ -4,6 +4,38 @@ import { describe, expect, it } from "vitest";
 
 const CSS = readFileSync(path.resolve(import.meta.dirname, "./tokens.css"), "utf8");
 
+describe("task text and opt-in density", () => {
+  const base = readFileSync(path.resolve(import.meta.dirname, "./base.css"), "utf8");
+  it("caption and section labels have a 12/16 floor; body remains 14/20", () => {
+    expect(base).toMatch(/--text-caption: 12px;\s*--text-caption--line-height: 16px/);
+    expect(base).toMatch(/@utility eyebrow \{[^}]*font-size: var\(--text-caption\); line-height: var\(--text-caption--line-height\)/);
+    expect(base).toMatch(/--text-body: 14px;\s*--text-body--line-height: 20px/);
+  });
+  it.each(["ds/field", "ds/filter-input", "ds/password-checks", "ds/blocked-button", "ui/textarea", "ui/password-input"])("%s uses the shared caption for hints and counters", file => {
+    const source = readFileSync(path.resolve(import.meta.dirname, `../${file}.tsx`), "utf8");
+    expect(source).toContain("text-caption");
+    expect(source).not.toMatch(/text-\[|fontSize|font-size/);
+  });
+  const smallType = /(?:font-size:\s*|fontSize[:=]\s*["'{]?)(?:[1-9]|1[01])(?:\.\d+)?(?:px|[\s"'},;])/;
+  it("11 px remains only on redundant plot annotations outside the vendored examples", () => {
+    const roots = [path.resolve(import.meta.dirname, ".."), path.resolve(import.meta.dirname, "../../../../apps/web/src")];
+    const small = roots.flatMap(root => readdirSync(root, { recursive: true }).map(String)
+      .filter(file => /\.(tsx?|css)$/.test(file) && !file.includes(".test.") && !file.startsWith(`affect${path.sep}`))
+      .filter(file => smallType.test(readFileSync(path.join(root, file), "utf8"))));
+    expect(small.sort()).toEqual(["charts/chart-theme.ts", "charts/time-series-chart.tsx"]);
+  });
+  it("small-type checker catches literal task copy, including a decimal size", () => {
+    for (const sample of ['fontSize: 11', 'fontSize="10"', 'font-size: 11.5px;']) expect(smallType.test(`${sample} `)).toBe(true);
+    expect(smallType.test("font-size: 12px;")).toBe(false);
+  });
+  it("comfortable keeps 44/52 rows and 6 px padding; compact fits 36/44 with 3 px padding", () => {
+    expect([decls(":root")["row-h"], decls(":root")["row-h-identity"], decls(":root")["table-cell-py"]]).toEqual(["44px", "52px", "6px"]);
+    expect(CSS).toContain(':root[data-density="compact"] { --row-h: 36px; --row-h-identity: 44px; --table-cell-py: 3px; }');
+    expect(CSS).toContain('@media (pointer: coarse) { :root[data-density="compact"] { --row-h: var(--touch-min); } }');
+    expect(readFileSync(path.resolve(import.meta.dirname, "../ui/table.tsx"), "utf8")).toContain("py-(--table-cell-py)");
+  });
+});
+
 /** `--name: value` pairs of the first `selector { ... }` block. */
 function decls(selector: string): Record<string, string> {
   const start = CSS.indexOf(`${selector} {`);
@@ -278,7 +310,7 @@ describe("Figma palettes", () => {
     const overrides = Object.fromEntries([...match[2]!.matchAll(/--([a-z0-9-]+):\s*([^;]+);/g)].map((m) => [m[1]!, m[2]!.trim()]));
     const t = { ...theme(dark), ...overrides };
     it(`${selector} keeps body text, action labels and field boundaries accessible`, () => {
-      for (const ink of ["fg", "fg-2", "fg-3"]) for (const surface of ["card", "sheet", "tray"])
+      for (const ink of ["fg", "fg-2", "fg-3", "down-ink", "degraded-ink", "healthy-ink"]) for (const surface of ["card", "sheet", "tray"])
         expect(contrast(t[ink]!, t[surface]!), `${ink} on ${surface}`).toBeGreaterThanOrEqual(4.5);
       expect(contrast(t["action-fg"]!, t.action!)).toBeGreaterThanOrEqual(4.5);
       expect(contrast(t["control-border"]!, t.card!)).toBeGreaterThanOrEqual(3);

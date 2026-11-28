@@ -38,11 +38,11 @@ export function PackSection() {
     <SettingsRow title="Weekly summary" description="Example setting. Toggle to preview the selected state."><Switch aria-label="Weekly summary" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} /></SettingsRow>
     <Accordion title="Advanced settings" open={open} onOpenChange={setOpen}><Field id="sample-retention" label="Retention note"><Input id="sample-retention" defaultValue="Draft is preserved when collapsed" /></Field></Accordion>
     <div className="grid gap-6 xl:grid-cols-2">
-      <WizardReview title="Review team" rows={[{ id: "team", label: "Team", value: "Operations", action: action("Edit team") }, { id: "access", label: "Access", value: "Invite only", action: action("Edit access") }]} note="Example review. Invitations are sent only after confirmation." />
+      <WizardReview title="Review team" rows={[{ id: "team", label: "Team", value: "Operations", action: action("Edit team") }, { id: "access", label: "Access", value: "Invite only", action: action("Edit access") }]} note="Example: confirm before sending invitations." />
       <WizardCompletion title="Example complete" description="Show this state only after the server confirms the operation." action={action("Open example")} />
       <NotificationItem title="Team invitation" message="Alex invited you to the Operations team." state="Unread" time={`Today, 09:41 ${APP_TIME_ZONE_LABEL}`} action={action("View invitation")} />
       <Panel title="Activity timeline"><ActivityItem title="Alex Morgan changed a role" description="Viewer → Editor" time={formatDateTimeLong(Date.UTC(2026, 10, 7, 2, 41))} icon={UsersIcon} /></Panel>
-      <PlanCard title="Business" price="$29 / seat / month" terms="Example price · billed monthly · taxes calculated at checkout" features={["Unlimited projects", "Shared permissions", "Priority support"]} action={action("Choose plan")} />
+      <PlanCard title="Business" price="$29 / seat / month" terms="Example price · monthly billing · tax at checkout" features={["Unlimited projects", "Shared permissions", "Priority support"]} action={action("Choose plan")} />
       <IntegrationCard title="Calendar integration" description="Keep important team dates in sync." status="Example · not connected" icon={CalendarIcon} action={action("Connect")} />
       <ApiKeyRow name="Production automation" maskedIdentifier="key_••••••••7K2A" status="Example · active · last used 2 hours ago" actions={action("Manage key")} />
       <BillingSummary title="Billing overview" rows={[{ label: "Plan", value: "Business · 10 seats" }, { label: "Next invoice", value: "$290.00 USD" }, { label: "Billing date", value: "1 Dec 2026" }]} action={action("Manage billing")} note="Example amounts. No payment or subscription is connected." />
@@ -57,7 +57,7 @@ function UploadExamples() {
   return <Panel title="File upload" description="Dropzone and individual file states" actions={<Button ref={reset} type="button" variant="secondary" onClick={() => setVisible({ uploading: true, success: true, error: true })}>Reset file examples</Button>} bodyClassName="grid gap-6">
     <div className="grid min-w-0 gap-6 xl:grid-cols-2">
       <FileUpload label="Import users" prompt="Drop a CSV here or browse" description="CSV or XLSX, up to 10 MB. One user per row." files={files} onFilesChange={setFiles} accept=".csv,.xlsx" maxBytes={10 * 1024 * 1024} multiple />
-      <FileUpload label="Unavailable upload" prompt="Drop a CSV here or browse" description="Uploads are unavailable while an import is running." files={[]} onFilesChange={() => {}} accept=".csv,.xlsx" maxBytes={10 * 1024 * 1024} disabled />
+      <FileUpload label="Unavailable upload" prompt="Drop a CSV here or browse" description="Uploads are unavailable during an import." files={[]} onFilesChange={() => {}} accept=".csv,.xlsx" maxBytes={10 * 1024 * 1024} disabled />
     </div>
     <div className="grid gap-3">
       <h3 className="text-label">File items</h3>

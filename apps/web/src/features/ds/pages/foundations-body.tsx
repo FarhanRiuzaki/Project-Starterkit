@@ -41,7 +41,7 @@ const TYPE = [
   { name: "stat 28/32", cls: "text-stat", sample: "4.6 MB" }, { name: "stat-sm 20/28", cls: "text-stat-sm", sample: "52%" },
   { name: "body 14/20", cls: "text-body", sample: "Sessions appear here after someone signs in." },
   { name: "body-sm 13/18", cls: "text-body-sm", sample: "Updated 2 minutes ago" }, { name: "label 12/16", cls: "text-label", sample: "Email" },
-  { name: "caption 11/16", cls: "text-caption", sample: "vs previous 24 hours" }, { name: "eyebrow mono", cls: "eyebrow", sample: "Access" },
+  { name: "caption 12/16", cls: "text-caption", sample: "vs previous 24 hours" }, { name: "eyebrow mono", cls: "eyebrow", sample: "Access" },
   { name: "mono 12/16", cls: "font-mono text-mono", sample: "alex.rivers · 10.0.0.14" },
 ] as const;
 
