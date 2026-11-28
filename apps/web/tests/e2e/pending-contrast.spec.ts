@@ -62,3 +62,43 @@ for (const scheme of ["light", "dark"] as const) test(`a pending list keeps its 
     }
   } finally { release(); await context.close(); }
 });
+
+/**
+ * W2-9 N1: under reduced motion the busy line is a still frame, a weak cue that the rows are stale. While the list is
+ * pending the search row also says "Updating results…" in words (FilterLayout; the role=status already announces it),
+ * on the row's one line: the row keeps its height and the table does not move. Light, 1024 px and 390 px touch.
+ */
+for (const [width, height, touch] of [[1024, 768, false], [390, 844, true]] as const) test(`a pending list says "Updating results…" on its search row without moving anything at ${width} px`, async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, storageState: AUTH_STATE, reducedMotion: "reduce", viewport: { width, height }, hasTouch: touch, isMobile: touch });
+  const page = await context.newPage();
+  const table = page.getByRole("table", { name: "Users", exact: true });
+  await page.goto("/users");
+  await expect(table.getByRole("link", { name: "Admin User", exact: true })).toBeVisible();
+  const row = page.locator('[data-slot="record-search"]').filter({ visible: true });
+  const geometry = async () => ({ row: await row.evaluate((e) => e.getBoundingClientRect().height), table: await table.evaluate((e) => Math.round(e.getBoundingClientRect().top + scrollY)) });
+  const rest = await geometry();
+  const words = row.getByText("Updating results…", { exact: true });
+  await expect(words).toHaveCount(0);
+  let release!: () => void;
+  const held = new Promise<void>((r) => { release = r; });
+  await page.route("**/api/users?**", async (route) => { await held; await route.continue(); });
+  try {
+    // a sort, not a search: a search also adds the "Active filters" row above the table, which is its own change
+    if (touch) await page.getByRole("combobox", { name: "Sort by", exact: true }).selectOption({ label: "Created, ascending" });
+    else await table.getByRole("button", { name: "User", exact: true }).click();
+    await expect(table).toHaveAttribute("aria-busy", "true");
+    await expect(words).toBeVisible();
+    expect(await geometry(), "the row keeps its height and the table stays").toEqual(rest);
+    const ratio = await words.evaluate((el) => {
+      const parse = (s: string) => s.match(/[\d.]+/g)!.map(Number);
+      const lum = ([r, g, b]: number[]) => [r!, g!, b!].map((x) => { x /= 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }).reduce((a, x, i) => a + x * [0.2126, 0.7152, 0.0722][i]!, 0);
+      let bg = [255, 255, 255]; for (let e: Element | null = el; e; e = e.parentElement) { const c = parse(getComputedStyle(e).backgroundColor); if ((c[3] ?? 1) >= 1) { bg = c; break; } }
+      const [a, b] = [lum(parse(getComputedStyle(el).color)), lum(bg)].sort((x, y) => y - x) as [number, number];
+      return (a + 0.05) / (b + 0.05);
+    });
+    expect(ratio).toBeGreaterThanOrEqual(4.5);
+  } finally { release(); }
+  await expect(table).not.toHaveAttribute("aria-busy", "true");
+  await expect(words).toHaveCount(0);
+  await context.close();
+});
