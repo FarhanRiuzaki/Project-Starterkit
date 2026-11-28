@@ -94,16 +94,15 @@ test("space labels follow client-side switching and retain the full long name", 
   await expect.poll(() => page.locator(scope).ariaSnapshot()).toContain(name);
   await expect(page.locator(scope)).toBeVisible();
   await settleAnimations(page);
-  // The untouched base is 130 px for this long name at 390 px (three description lines + actions).
-  expect((await page.locator('[data-slot="page-header"]').boundingBox())!.height).toBeLessThanOrEqual(isMobile ? 130 + 18 : height);
-  if (isMobile) {
-    const paragraph = page.locator('[data-slot="page-header"] p');
-    await expect(paragraph).toContainText(`Space: ${name} · People in this space and their roles.`);
-    for (const text of await paragraph.locator("span").all()) {
-      await expect(text).toHaveCSS("text-overflow", "clip");
-      await expect(text).toHaveCSS("white-space", "normal");
-      await expect(text).toHaveCSS("overflow", "visible");
-    }
+  // The untouched base is 130 px for this long name at 390 px (three description lines + actions). From 768 px the
+  // name wraps instead of being cut (W2-1): this 99-character legal name may take two extra lines there too.
+  expect((await page.locator('[data-slot="page-header"]').boundingBox())!.height).toBeLessThanOrEqual(isMobile ? 130 + 18 : height + 2 * 18);
+  const paragraph = page.locator('[data-slot="page-header"] p');
+  await expect(paragraph).toContainText(`Space: ${name} · People in this space and their roles.`);
+  for (const text of [paragraph, ...await paragraph.locator("span").all()]) {
+    await expect(text).toHaveCSS("text-overflow", "clip");
+    await expect(text).toHaveCSS("white-space", "normal");
+    await expect(text).toHaveCSS("overflow", "visible");
   }
   expect(await page.evaluate(() => document.activeElement === document.body)).toBe(false);
   await expectNoHorizontalScroll(page);
@@ -133,13 +132,20 @@ test("header height stays within the base, plus at most one line on phone", asyn
       const baseHeight = width === 390 ? path === projectPath ? 104 : ["/users", "/permissions", "/projects"].includes(path) ? 94 : 50 : 50;
       expect((await page.locator('[data-slot="page-header"]').boundingBox())!.height, `${path} at ${width}`).toBeLessThanOrEqual(baseHeight + (isMobile ? 18 : 0));
       expect((await page.locator('[data-shell-header]').boundingBox())!.height).toBeLessThanOrEqual(width === 390 ? path === "/" ? 112 : 57 : 56);
-      if (isMobile) {
-        const paragraph = page.locator('[data-slot="page-header"] p');
-        await expect(paragraph).toBeVisible();
-        for (const text of await paragraph.locator("span").all()) {
-          await expect(text).toHaveCSS("white-space", "normal");
-          await expect(text).toHaveCSS("overflow", "visible");
-        }
+      // Scope and description wrap at every width, never truncated (W2-1).
+      const paragraph = page.locator('[data-slot="page-header"] p');
+      await expect(paragraph).toBeVisible();
+      for (const text of [paragraph, ...await paragraph.locator("span").all()]) {
+        await expect(text).toHaveCSS("white-space", "normal");
+        await expect(text).toHaveCSS("text-overflow", "clip");
+        await expect(text).toHaveCSS("overflow", "visible");
+      }
+      // Phone: the description comes before the actions, in the DOM and on screen (beside its first line or below it).
+      const actions = page.locator('[data-slot="page-header"] > div.ml-auto');
+      if (isMobile && await actions.count()) {
+        expect(await paragraph.evaluate((p) => !!(p.compareDocumentPosition(document.querySelector('[data-slot="page-header"] > div.ml-auto')!) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
+        const p = (await paragraph.boundingBox())!, a = (await actions.boundingBox())!;
+        expect(a.y >= p.y + p.height - 1 || (a.y >= p.y - 1 && a.x >= p.x + p.width - 1), `${path}: actions after the description`).toBe(true);
       }
       await expectNoHorizontalScroll(page);
     }
