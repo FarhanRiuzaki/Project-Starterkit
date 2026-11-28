@@ -1,6 +1,8 @@
 # Product captures
 
-Run from the repository root with an isolated PostgreSQL database and free ports:
+This is a **local macOS review tool**. CI does not select this config or run these captures, and only macOS
+baselines exist. W1-4, W1-8, W1-9 and later visual slices must run it explicitly and review any baseline changes.
+Run from the repository root with an isolated PostgreSQL database and free ports (omit `--update-snapshots` to compare):
 
 ```sh
 E2E_DATABASE_URL=postgresql://postgres:password@127.0.0.1:55413/product_capture_e2e \
@@ -26,26 +28,48 @@ authorization and expiry still apply. This suite is for visual reads, not authen
 production build contains no capture clock or seed. Next is built normally, then launched with the test preload
 in `NODE_ENV=test` (Next's nonstandard-environment warning is expected). Timers and animation frames keep running.
 The server HTML's `<time>` labels and hydrated/client-navigation labels are checked against that reference.
+Every rendered `<time datetime>` must also fall within `reference.json`'s seeded window, 2029-12-01 through
+2030-01-20. This fails on an unpinned service-written timestamp even if its relative label is internally consistent.
 Captures wait for data, chart loading, fonts, network idle, finished animations, and opaque desktop sidebar labels.
 
-Prove independence from the host's wall-clock context by running without `--update-snapshots` twice, adding
-`E2E_CAPTURE_HOST_TIME=2026-01-01T00:00:00Z` for one run and `E2E_CAPTURE_HOST_TIME=2035-06-15T12:00:00Z` for the
-other. The test preload first installs that ambient clock and then applies the fixed reference; the browser does
-the same. This simulates different host dates without changing the machine or other workers' clocks. Screenshot
-comparison permits zero differing pixels (`maxDiffPixels: 0`), using the same default color/antialias comparator
-as `/ds` (color threshold 0.2). This is a visual zero-diff check, not byte identity: Chromium can vary rounded-edge
-antialias colors by one or two levels between captures. Actual PNGs are also saved in the test output.
-The PostgreSQL/session clock is intentionally not simulated.
+Screenshot comparison uses **color threshold 0.02 and `maxDiffPixels: 0`**. It tolerates small rounded-edge
+antialias noise, not visible tint changes; it is not a byte-identity assertion. Actual PNGs are also saved.
 
-To add another screen, seed its data in the test seed and add one row to `SCREENS` in `product-capture.spec.ts`:
+Two immediate ordinary runs prove repeatability, not passage of calendar days. There is no ambient-date environment
+switch: JS rendering is deliberately pinned, while PostgreSQL `now()` remains unpinned. For a date-independence
+experiment, run the suite against disposable PostgreSQL servers whose process clocks actually differ by a day
+(for example, libfaketime in a task-owned container; never change the machine clock). Verify `SELECT now()` on each
+server before capture. `capture-clock.json` in each run's scratch directory records SQL `now()`, a role's default
+creation timestamp and the live session timestamps, so the clock change is observable rather than overwritten.
+Compare both runs against the unchanged baselines. This exercises the remaining database-clock dependency; it does
+not claim that a full calendar day elapsed on the workstation. Session checks use the same shifted database clock
+as session creation. Keep test data within retention, since the normal janitor also uses database time.
+
+Adding the screen to the matrix takes one row **after** its data, timestamps and loading conditions are prepared:
 
 ```ts
 { id: "approval-decision", path: `/approvals/${requestId}`, title: "Request title" },
 ```
 
-That row gets both themes and both project sizes. Extend `settled` if the new screen has a lazy region not covered
-by the generic loading checks. The populated approval decision belongs to W1-9, after its seed is available.
+That row gets both themes and both project sizes. Extend `settled` for any new lazy region not covered by its checks.
 
-The sidebar observation test records natural opacity samples for three seconds and saves a settled screenshot.
-It also reconstructs the CSS fade at 10 ms by pausing its animation; that explicitly labelled diagnostic screenshot
-illustrates an early frame, not a persistent application state or a baseline.
+For W1-9's approval decision screen, create a valid populated request through the service rules, then normalize
+the fixture-owned rows **inside the guarded capture seed**, using Drizzle updates scoped to their IDs. Do not
+change the ordinary demo seed or production services. PostgreSQL `defaultNow()` and SQL `now()` are not changed
+by the JS preload, so pin all relevant dates explicitly to offsets from `reference.now`:
+
+- `approval_requests.requested_at` and non-null `decided_at`; keep a pending request's `decided_at` null.
+- `approval_decisions.at` for every existing decision, in chronological order after the request.
+- `workflows.created_at` and non-null `archived_at`; workflow and binding versions' `created_at`, `updated_at`,
+  non-null `submitted_at` and `decided_at`; `approval_bindings.updated_at` if seeded.
+- Dates shown from the linked subject, copied into the request's `context`, or displayed in activity history.
+  Audit rows reject UPDATE: recreate only fixture-owned audit rows with explicit `at` during this isolated bootstrap,
+  preserving their content, rather than disabling the production append-only trigger.
+
+For example, after service creation, update the chosen request's `requestedAt` to two days before the reference
+and its existing decisions' `at` to one day before the reference. Use `withSpace` when those fixture rows require space scope.
+Query the resulting rows to verify the dates, and retain the rendered timestamp-window checks in the capture.
+Only then add the matrix entry and produce the W1-9 baselines. A matrix entry alone does not make service data stable.
+
+The sidebar investigation is complete: its entrance fade lasts 220 ms and settled labels are opaque. The permanent
+suite retains animation/opacity settlement checks; the three-second diagnostic probe is not run on every capture.

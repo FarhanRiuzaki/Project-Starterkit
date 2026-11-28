@@ -248,7 +248,8 @@ eye and commit them next to the others.
 
 Product screenshots (Users list, User detail and Dashboard, desktop and phone, light and dark) use a separate
 [capture fixture](apps/web/tests/e2e/capture/README.md) with fixed seeded dates and matched server/browser clocks.
-Its dedicated database, regeneration command and zero-diff repeat check are documented there.
+This is a local macOS review tool, not a CI check; run it explicitly as visual slices land. Its dedicated database,
+regeneration command and comparison at color threshold 0.02 with zero differing pixels are documented there.
 
 ## Architecture
 

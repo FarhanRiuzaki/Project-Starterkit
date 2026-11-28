@@ -23,13 +23,27 @@ describe("test-only product capture clock", () => {
       expect(result.stderr).toContain("The product capture clock requires");
     }
   });
-  it("pins Date construction and Date.now across different ambient days without freezing timers", () => {
-    for (const ambient of ["2026-01-01T00:00:00Z", "2035-06-15T12:00:00Z"]) {
-      const output = execFileSync(process.execPath, ["--import", clock, "-e",
-        "setTimeout(() => console.log(JSON.stringify([Date.now(), new Date().toISOString(), new Date(0).toISOString()])), 5)"], {
-        env: { ...process.env, NODE_ENV: "test", E2E_PRODUCT_CAPTURE: "1", E2E_CAPTURE_HOST_TIME: ambient }, encoding: "utf8",
-      });
-      expect(JSON.parse(output.trim().split("\n").at(-1)!)).toEqual([Date.parse(reference.now), reference.now, "1970-01-01T00:00:00.000Z"]);
+  it("pins Date construction and Date.now without freezing timers", () => {
+    const output = execFileSync(process.execPath, ["--import", clock, "-e",
+      "setTimeout(() => console.log(JSON.stringify([Date.now(), new Date().toISOString(), new Date(0).toISOString()])), 5)"], {
+      env: { ...process.env, NODE_ENV: "test", E2E_PRODUCT_CAPTURE: "1" }, encoding: "utf8",
+    });
+    expect(JSON.parse(output.trim().split("\n").at(-1)!)).toEqual([Date.parse(reference.now), reference.now, "1970-01-01T00:00:00.000Z"]);
+  });
+  it("defaults empty build directories safely and refuses the dev directory, including normalized paths", () => {
+    const config = path.resolve(import.meta.dirname, "../../playwright.config.ts");
+    const script = `const {default: c} = await import(${JSON.stringify(config)}); console.log(c.webServer[1].env.NEXT_DIST_DIR)`;
+    for (const value of ["", "   ", ".next", "./.next/", ".next/cache", ".next-e2e/../.next", ".next-e2e/capture"]) {
+      const result = spawnSync("bun", ["-e", script], { encoding: "utf8", env: {
+        ...process.env, NEXT_DIST_DIR: value, E2E_DATABASE_URL: "postgresql://localhost/capture_e2e",
+      } });
+      if (!value.trim() || value === ".next-e2e/capture") {
+        expect(result.status).toBe(0);
+        expect(result.stdout.trim()).toBe(value.trim() || ".next-e2e");
+      } else {
+        expect(result.status).not.toBe(0);
+        expect(result.stderr).toContain("E2E NEXT_DIST_DIR must be outside the dev .next directory.");
+      }
     }
   });
 });
