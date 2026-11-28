@@ -10,6 +10,8 @@ import { approvalRequest } from "@/lib/shared/queries";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 vi.mock("@/components/shell/page-header", () => ({ PageHeader: ({ title }: { title: string }) => h("h1", { tabIndex: -1 }, title) }));
 vi.mock("@/components/route-skeleton", () => ({ LoadingShape: () => null }));
+// the page returns to the queue it was opened from (W1-8) with the app router; none is opened from a queue here
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("@starterkit/ui/ui/toast", () => ({ toast: vi.fn() }));
 let respond: (value: unknown) => void;
 let reject: (error: Error) => void;

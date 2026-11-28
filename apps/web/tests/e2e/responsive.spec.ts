@@ -1,4 +1,4 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import { BRAND } from "../../../../packages/shared/src/brand";
 import { NAV } from "../../src/lib/shared/nav";
 import { AUTH_STATE } from "./global-setup";
@@ -87,6 +87,8 @@ test.describe("shell from 768 px", () => {
 test.describe("design system submenu", () => {
   test.use({ storageState: AUTH_STATE });
   const LABELS = ["Overview", "Foundations", "Components", "Forms", "Feedback", "Data display", "Illustrations", "Motion"];
+  /** Design system's submenu tree (Approvals' views are listed at all times too, nav.ts listsViews). */
+  const dsTree = (scope: Locator) => scope.locator(".nav-tree").filter({ has: scope.page().getByRole("link", { name: "Overview", exact: true }) });
 
   test("the eight pages are listed under Design system in order, the open one is current, and Forms opens /ds/forms", async ({ page, isMobile }, info) => {
     expect(DS.children!.map((c) => c.label)).toEqual(LABELS);
@@ -96,7 +98,7 @@ test.describe("design system submenu", () => {
       // Phone: the drawer lists them under the item while one of its pages is open.
       await page.getByRole("button", { name: "Open navigation" }).tap();
       const drawer = page.getByRole("dialog", { name: "Navigation" });
-      await expect(drawer.locator(".nav-tree a")).toHaveText(LABELS);
+      await expect(dsTree(drawer).locator("a")).toHaveText(LABELS);
       await expect(drawer.locator('[aria-current="page"]')).toHaveText("Data display");
       await drawer.getByRole("link", { name: "Forms", exact: true }).tap();
       await expect(drawer).toBeHidden();
@@ -109,8 +111,8 @@ test.describe("design system submenu", () => {
       await page.getByRole("menuitem", { name: "Forms", exact: true }).click();
     } else {
       await expect(menu.getByRole("link", { name: "Design system", exact: true })).toHaveAttribute("href", "/ds");
-      await expect(menu.locator(".nav-tree a")).toHaveText(LABELS);
-      expect(await menu.locator(".nav-tree a").evaluateAll((links) => links.map((a) => a.getAttribute("href")))).toEqual(DS.children!.map((c) => c.href));
+      await expect(dsTree(menu).locator("a")).toHaveText(LABELS);
+      expect(await dsTree(menu).locator("a").evaluateAll((links) => links.map((a) => a.getAttribute("href")))).toEqual(DS.children!.map((c) => c.href));
       await expect(menu.locator('[aria-current="page"]')).toHaveText("Data display");
       await menu.getByRole("link", { name: "Forms", exact: true }).click();
     }
@@ -158,7 +160,7 @@ test.describe("design system submenu", () => {
   test("the submenu is closed off the design system pages", async ({ page, isMobile }) => {
     test.skip(isMobile, "the drawer is covered above");
     await open(page, "/me");
-    await expect(page.getByRole("navigation", { name: "Menu" }).locator(".nav-tree")).toHaveCount(0);
+    await expect(dsTree(page.getByRole("navigation", { name: "Menu" }))).toHaveCount(0);
   });
 });
 

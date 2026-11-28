@@ -73,6 +73,8 @@ export const reads = {
   projects: (sp: URLSearchParams) => table(PROJECTS, sp, ProjectListQuery),
   project: (id: string): Read => ({ key: projectDetail(id).key, path: projectDetail(id).url }),
   approvals: (sp: URLSearchParams) => table(APPROVALS, sp, ApprovalListQuery),
+  /** Home's Waiting for me: the queue's first page at ?mine=1, under the queue's key, without its filter counts. */
+  waitingForMe: (): Read => { const { key, path } = table(APPROVALS, new URLSearchParams({ mine: "1" }), ApprovalListQuery); return { key, path }; },
   approvalRequest: (id: string): Read => ({ key: approvalRequest(id).key, path: approvalRequest(id).url }),
   workflows: (sp: URLSearchParams) => table(WORKFLOWS, sp, WorkflowListQuery),
   workflow: (id: string): Read => ({ key: workflowDetail(id).key, path: workflowDetail(id).url }),
