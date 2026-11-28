@@ -62,7 +62,7 @@ export function useTableQuery<T, F extends Record<string, string>>({ key, path, 
     const href = tableHref(pathname, current, patch, { spec, edit, transient });
     if (href === (current.size ? `${pathname}?${current}` : pathname)) return;
     // Native history (Next keeps useSearchParams in sync): the URL changes in place, without a server round trip for
-    // the page, so the next page loads from /api with the previous rows kept and the busy dim. The server prefetch
+    // the page, so the next page loads from /api with the previous rows kept and the busy line. The server prefetch
     // covers document loads and route changes only.
     if ((options?.history ?? historyMode(patch, spec)) === "replace") window.history.replaceState(null, "", href);
     else window.history.pushState(null, "", href);
