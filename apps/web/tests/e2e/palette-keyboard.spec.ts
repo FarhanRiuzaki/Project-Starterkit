@@ -364,6 +364,26 @@ test.describe("desktop: persistent sidebar", () => {
     await expect(roles).toBeFocused();
   });
 
+  test("Stay after a palette choice whose opener was hidden meanwhile lands on the visible search button, not the body", async ({ page }) => {
+    await load(page, "/projects/new", "New project");
+    await page.getByRole("textbox", { name: "Name", exact: true }).fill("Draft review");
+    const roles = nav(page).getByRole("link", { name: "Roles", exact: true });
+    await roles.focus();
+    await page.keyboard.press("ControlOrMeta+k");
+    await expect(palette(page).getByRole("combobox")).toBeFocused();
+    await page.keyboard.type("Users");
+    await expect(palette(page).getByRole("option").first()).toHaveText(/^Users/);
+    await page.keyboard.press("Enter");
+    const leave = page.getByRole("dialog", { name: "Leave without saving" });
+    await expect(leave).toBeVisible();
+    await page.setViewportSize({ width: 390, height: 844 }); // the sidebar, and the link that opened the palette, hide
+    await page.keyboard.press("Escape");
+    await expect(leave).toHaveCount(0);
+    await expect(page).toHaveURL(/\/projects\/new$/);
+    await expect(page.getByRole("textbox", { name: "Name", exact: true })).toHaveValue("Draft review");
+    await expect(searchButton(page)).toBeFocused();
+  });
+
   test("Back to a scrolled list restores its position and leaves focus alone", async ({ page }) => {
     await load(page, "/users", "Users");
     await page.evaluate(() => window.scrollTo(0, 650));

@@ -27,7 +27,7 @@ const SEARCH_BUTTON = `[data-shell-header] button[aria-label="${PLACEHOLDER}"]`;
  * gone or hidden (a sidebar link after the window narrowed), to the top bar's search button or the page heading
  * (focusBack); after a page on another path is chosen it is left to ArrivalFocus, which puts it on the new page's
  * heading. A choice on the current path (the page itself, another view of it) changes no route, so it returns focus
- * like Esc; a choice a dirty form holds hands the opener to the Leave question, whose Stay returns there.
+ * like Esc; a choice a dirty form holds hands its return target to the Leave question, decided when Stay closes it.
  * Actions (`actionsFor`, declared on their NAV item) only navigate: their page's own guard decides.
  */
 export function PaletteDialog({ open, onOpenChange, noSpace }: { open: boolean; onOpenChange: (o: boolean) => void; noSpace: boolean }) {
@@ -41,7 +41,9 @@ export function PaletteDialog({ open, onOpenChange, noSpace }: { open: boolean; 
     const to = navHref(href);
     leaving.current = new URL(to, location.href).pathname !== location.pathname;
     onOpenChange(false);
-    if (!leaveHeld(to, returnTarget(opener.current, document, { fallbacks: [SEARCH_BUTTON] }))) { markNavigation(to); router.push(to); }
+    // Stay's target is decided when Stay closes the question (the opener may be hidden by then, as Esc's is).
+    const from = opener.current;
+    if (!leaveHeld(to, () => returnTarget(from, document, { fallbacks: [SEARCH_BUTTON] }))) { markNavigation(to); router.push(to); }
   };
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
