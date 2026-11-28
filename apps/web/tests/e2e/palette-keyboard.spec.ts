@@ -96,6 +96,24 @@ test("palette: open, type, arrows, Enter lands on the page heading; the next Tab
   await nextTabInPage(page);
 });
 
+test("palette: Integrations is found by its name and by its former name Open API, and lands on its heading, title and breadcrumb", async ({ page }) => {
+  await load(page, "/", "Dashboard");
+  await page.keyboard.press("ControlOrMeta+k");
+  const input = palette(page).getByRole("combobox");
+  await expect(input).toBeFocused();
+  for (const q of ["integrations", "open api"]) {
+    await input.fill(q);
+    await expect(palette(page).getByRole("option").first()).toHaveText(/^Integrations\s*G\s*O$/);
+    await expect(palette(page).getByRole("option", { name: /Open API/ })).toHaveCount(0);
+  }
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/integrations$/);
+  await arrivedAt(page, h1(page, "Integrations"));
+  await expect(page).toHaveTitle(/^Integrations · /);
+  await expect(page.getByRole("navigation", { name: "Breadcrumb" })).toHaveText("Integrations");
+  await expect(page.getByRole("navigation", { name: "Integrations", exact: true })).toBeVisible(); // the Connectors / Call log tabs
+});
+
 test("palette: Esc returns focus to the top bar button that opened it", async ({ page }) => {
   await load(page, "/users", "Users");
   await searchButton(page).focus();

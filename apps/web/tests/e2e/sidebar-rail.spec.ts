@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import path from "node:path";
 import { AUTH_STATE, SCRATCH } from "./global-setup";
-import { axeSerious, expectNoHorizontalScroll } from "./helpers";
+import { axeSerious, expectNoHorizontalScroll, signIn } from "./helpers";
 
 test.use({ storageState: AUTH_STATE });
 const remembered = "/users?role=Viewer&status=active&status=inactive";
@@ -75,5 +75,84 @@ for (const width of [834, 390]) test(`${width}: touch navigation has one Users d
       await expect(page.getByRole("heading", { name: status === "active" ? "Active users" : "Inactive users", exact: true })).toBeVisible();
     }
     await expectNoHorizontalScroll(page);
+  } finally { await context.close(); }
+});
+
+const GROUPS = ["Main", "Space", "Access", "Configuration", "Audit", "Personal"];
+/** Group headings and their items, as the sidebar or the drawer lists them (children left out: only the top-level items). */
+const groupsOf = (menu: import("@playwright/test").Locator) => menu.locator(':scope [role="group"]').evaluateAll((gs) => gs.map((g) => [
+  document.getElementById(g.getAttribute("aria-labelledby")!)!.textContent,
+  [...g.querySelectorAll(":scope > div > a, :scope > div > button")].filter((e) => (e as HTMLElement).offsetParent).map((e) => e.getAttribute("aria-label") ?? e.textContent),
+]));
+
+test("1440 sidebar and 390 drawer: Main, Space, Access, Configuration, Audit, Personal; Integrations under Configuration", async ({ page, browser, baseURL }) => {
+  await page.goto("/");
+  const nav = page.getByRole("navigation", { name: "Menu", exact: true });
+  await expect(nav.getByRole("link", { name: "Integrations", exact: true })).toBeVisible();
+  const expected = [["Main", ["Dashboard", "Projects", "Approvals"]], ["Space", ["Members"]], ["Access", ["Users", "Roles", "Permissions"]],
+    ["Configuration", ["Workflows", "Integrations"]], ["Audit", ["Activity log", "Sign-in log"]], ["Personal", ["Design system", "Profile"]]];
+  expect(await groupsOf(nav)).toEqual(expected);
+  for (const g of GROUPS) await expect(nav.getByText(g, { exact: true })).toBeVisible();
+  await expect(nav.getByText("Open API", { exact: true })).toHaveCount(0);
+  // The account menu stays on screen under the longer list (the list scrolls inside the sidebar, 900 px high window).
+  await page.goto("/integrations");
+  await expect(page.getByRole("button", { name: /, account menu$/ })).toBeInViewport({ ratio: 1 });
+
+  const phone = await browser.newContext({ baseURL, storageState: AUTH_STATE, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  try {
+    const p = await phone.newPage();
+    await p.goto("/users");
+    await p.getByRole("button", { name: "Open navigation", exact: true }).tap();
+    const drawer = p.locator('[data-slot="drawer-content"]').getByRole("navigation", { name: "Menu", exact: true });
+    await expect(drawer.getByRole("link", { name: "Integrations", exact: true })).toBeAttached();
+    expect(await groupsOf(drawer)).toEqual(expected);
+  } finally { await phone.close(); }
+
+});
+
+test.describe("signed in as a Viewer", () => {
+  test.use({ storageState: { cookies: [], origins: [] } });
+  test("1440 sidebar: no Configuration heading without workflow.view or integration.view", async ({ page }) => {
+    await signIn(page, "viewer");
+    await page.waitForURL((u) => u.pathname === "/");
+    const nav = page.getByRole("navigation", { name: "Menu", exact: true });
+    await expect(nav.getByRole("link", { name: "Users", exact: true })).toBeVisible();
+    expect((await groupsOf(nav)).map(([g]) => g)).toEqual(["Main", "Access", "Audit", "Personal"]);
+    await expect(nav.getByText("Configuration", { exact: true })).toHaveCount(0);
+  });
+});
+
+test("1024 rail, fine pointer: every rail control and the page search button show their name on focus and on hover, and the name holds it", async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, storageState: AUTH_STATE, viewport: { width: 1024, height: 768 } });
+  try {
+    const page = await context.newPage();
+    await page.goto("/users");
+    const aside = page.getByRole("complementary", { name: "Main navigation" });
+    await expect(aside).toHaveJSProperty("offsetWidth", 64);
+    await page.waitForLoadState("networkidle");
+    const search = page.locator("[data-shell-header]").getByRole("button", { name: "Go to a page or task", exact: true });
+    const controls = [...await aside.locator("a:visible, button:visible, [tabindex='0']:visible").all(), search];
+    const names: string[] = [];
+    for (const el of controls) {
+      const name = (await el.getAttribute("aria-label"))!;
+      names.push(name);
+      // Keyboard: focus shows the tooltip; its text (the visible label) is part of the control's accessible name (WCAG 2.5.3).
+      await el.focus();
+      const tip = page.getByRole("tooltip");
+      await expect(tip, name).toBeVisible();
+      // The tooltip's name: its text without the aria-hidden shortcut keys (Users: "Users", not "UsersGU").
+      const label = await tip.evaluate((t) => { const c = t.cloneNode(true) as HTMLElement; c.querySelectorAll('[aria-hidden="true"]').forEach((n) => n.remove()); return c.textContent!.trim(); });
+      expect(name, `${name} holds its visible label "${label}"`).toContain(label);
+      await el.blur();
+      await expect(tip, `${name}: the tooltip closes on blur`).toHaveCount(0);
+      // Pointer: hover shows the same name.
+      await el.hover();
+      await expect(page.getByRole("tooltip", { name: label, exact: true }), name).toBeVisible();
+      await page.mouse.move(1, 1, { steps: 4 }); // the rail's top corner, in steps as a hand moves (Radix closes on the move after the leave)
+      await expect(tip, `${name}: the tooltip closes once the pointer leaves`).toHaveCount(0);
+    }
+    expect(names).toEqual(expect.arrayContaining(["Dashboard", "Approvals", "Members", "Users", "Workflows", "Integrations", "Design system", "Profile", "Go to a page or task"]));
+    expect(names.some((n) => n.endsWith(", account menu"))).toBe(true);
+    await page.screenshot({ path: path.join(SCRATCH, "w2-2-rail-1024.png"), animations: "disabled" });
   } finally { await context.close(); }
 });
