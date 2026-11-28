@@ -26,7 +26,7 @@ import { facetsRequest, historyMode, preserveTableParams, readTable, type SortSt
  * - `loadError` = nothing valid to show (first load, or the rows on screen belong to other filters) → DataTable `error`;
  *   `staleError` = a refetch failed while the shown rows still match → page `Notice`.
  * - A page past the end (rows were deleted, an old link) moves to the last page, showing the loading shape meanwhile
- *   (never a "no match" flash).
+ *   (never a "no match" flash); with no rows left at all, to page 1.
  * - `filterQuery` = the same filters without paging, for an export (`${path}?${filterQuery}&format=csv`).
  * - `count` = the Panel count ("12,345", "100,000+"); rows, loading and errors come from `tableView` (table-state.ts).
  * - On a list page (`VIEW_PAGES`) the view (filters, sort, rows per page; not the page or the search) is remembered in
@@ -73,7 +73,9 @@ export function useTableQuery<T, F extends Record<string, string>>({ key, path, 
   const fq = useQuery({ queryKey: [key, facetsUrl], queryFn: () => api<FacetsDto>(facetsUrl), enabled: enabled && !!counted, placeholderData: keepPreviousData });
 
   const tv = tableView(q, state.page);
-  const lastPage = tv.pastEnd && tv.total ? Math.min(Math.ceil(tv.total / state.pageSize), MAX_PAGE) : 0;
+  // nothing left at all (the last rows went): page 1, where the empty state belongs
+  const noneLeft = !!q.data && !q.isPlaceholderData && q.data.total === 0 && state.page > 1;
+  const lastPage = tv.pastEnd && tv.total ? Math.min(Math.ceil(tv.total / state.pageSize), MAX_PAGE) : noneLeft ? 1 : 0;
   useEffect(() => {
     // replace, not push: Back should not return to the empty page.
     if (!lastPage || window.location.pathname !== pathname) return;
