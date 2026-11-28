@@ -297,6 +297,8 @@ update the table; `apps/web/src/test/api-contract.test.ts` fails on schema drift
 
 A new module (say `projects`) copies the shape of an existing one end to end; `rbac` has every file of that shape.
 
+Worked example: [Projects extension walkthrough](docs/extension-walkthrough.md), from shared contract to guarded list and detail.
+
 API (`apps/api`):
 
 1. Create `src/modules/projects/` with `schema.ts` (its tables; a foreign key may import another module's `schema.ts`), `service.ts` (Drizzle only, §12 Data), `rules.ts` (pure rules), `controller.ts` (`export const projectsController = () => new Elysia().use(guard).get(…, { query, guard })…`, §12 route order) and `index.ts` (export the controller and only what other modules need). A GET whose path ends in a parameter (`/v1/projects/:id`) answers one record; every other GET pages through `pageQuery` (conformance (d); a summary GET is named in `NON_LIST_GETS`). A unique index that refuses a write answers 409 `duplicate` through `isUniqueViolation` (`kernel/errors.ts`).

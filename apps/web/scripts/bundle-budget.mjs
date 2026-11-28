@@ -10,12 +10,12 @@ import { gzipSync } from "node:zlib";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 
-/** The budget in kB: `--budget N` (anywhere in `args`), else BUNDLE_BUDGET_KB, else 300. Throws unless a positive number. */
+/** The budget in KiB: `--budget N` (anywhere in `args`), else BUNDLE_BUDGET_KB, else 300. Throws unless a positive number. */
 export function budgetFrom(args, env) {
   const at = args.indexOf("--budget");
   const raw = at >= 0 ? args[at + 1] : env.BUNDLE_BUDGET_KB ?? "300";
   const kb = Number(raw);
-  if (raw === undefined || raw === "" || !Number.isFinite(kb) || kb <= 0) throw new Error(`bundle-budget: the budget must be a positive number of kB, got "${raw ?? ""}"`);
+  if (raw === undefined || raw === "" || !Number.isFinite(kb) || kb <= 0) throw new Error(`bundle-budget: the budget must be a positive number of KiB, got "${raw ?? ""}"`);
   return kb;
 }
 
@@ -65,9 +65,9 @@ const over = rows.filter((r) => r.bytes > budgetKb * 1024);
 
 if (asJson) console.log(JSON.stringify({ budgetKb, rows }, null, 1));
 else {
-  console.log(`First-load JS (gzip) per route — budget ${budgetKb} kB`);
-  for (const r of rows) console.log(`${r.bytes > budgetKb * 1024 ? "OVER" : "ok  "}  ${r.route.padEnd(24)} ${r.kb.toFixed(1).padStart(7)} kB  (${r.chunks} chunks; ${r.headroomBytes} bytes headroom)`);
+  console.log(`First-load JS (gzip) per reported route, excluding deferred chunks — budget ${budgetKb} KiB`);
+  for (const r of rows) console.log(`${r.bytes > budgetKb * 1024 ? "OVER" : "ok  "}  ${r.route.padEnd(24)} ${r.kb.toFixed(1).padStart(7)} KiB  (${r.chunks} chunks; ${r.headroomBytes} bytes headroom)`);
 }
 if (rows.length === 0) { console.error("No client reference manifests found — run `next build` first."); process.exit(2); }
-if (over.length) { console.error(`${over.length} route(s) over the ${budgetKb} kB budget.`); process.exit(1); }
+if (over.length) { console.error(`${over.length} route(s) over the ${budgetKb} KiB budget.`); process.exit(1); }
 }
