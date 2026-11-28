@@ -6,7 +6,7 @@ import { heading, signIn } from "./helpers";
 
 /**
  * The design-system catalog on a deployment that hides it: the E2E build (NEXT_DIST_DIR, .next-e2e) served by a second
- * `next start` this spec owns, on E2E_SHOWCASE_OFF_PORT (else E2E_PORT + 1), with DESIGN_SYSTEM_PAGES unset, the
+ * `next start` this spec owns, on E2E_SHOWCASE_OFF_PORT (else E2E_PORT + 1), with DESIGN_SYSTEM_PAGES empty (unset), the
  * production default; against the same API (E2E_INTERNAL_API_TOKEN, playwright.config.ts). Started here rather than
  * in the config so only the shard that runs this spec pays for it. Hidden like a page the user may not open: /ds
  * answers the way /roles answers a Viewer (status, headers and the shape of the answer, for a document load, an RSC
@@ -25,7 +25,10 @@ test.beforeAll(async () => {
     SESSION_SECRET: randomBytes(32).toString("base64url"), INTERNAL_API_TOKEN: process.env.E2E_INTERNAL_API_TOKEN,
     API_BASE_URL: `http://127.0.0.1:${process.env.E2E_API_PORT ?? 4123}`, APP_URL: OFF,
   };
-  delete env.DESIGN_SYSTEM_PAGES;
+  // Set, not deleted: Next loads apps/web/.env.local and lets it fill any key the process environment lacks, so a
+  // developer's DESIGN_SYSTEM_PAGES=true there would turn the catalog on here. An empty value wins over the file and
+  // config.ts reads it as unset, so this still runs the production default.
+  env.DESIGN_SYSTEM_PAGES = "";
   delete env.OAUTH_MOCK;
   const started = Date.now();
   server = spawn(path.join(web, "node_modules/.bin/next"), ["start", "-p", String(PORT)], { cwd: web, env, stdio: "ignore", detached: true });
