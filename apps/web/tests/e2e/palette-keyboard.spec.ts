@@ -178,7 +178,8 @@ test.describe("desktop: persistent sidebar", () => {
     await expect(roles).toBeFocused();
   });
 
-  test("a new-tab click or a cancelled click on another link while the next page loads does not steal focus", async ({ page }) => {
+  /** Users is on its way (its request held, the address still /) and focus is on the Roles link. */
+  async function usersPendingOnRoles(page: Page) {
     const users = await holdUsers(page);
     await load(page, "/", "Dashboard");
     await nav(page).getByRole("link", { name: "Users", exact: true }).focus();
@@ -186,12 +187,23 @@ test.describe("desktop: persistent sidebar", () => {
     await users.requested;
     const roles = nav(page).getByRole("link", { name: "Roles", exact: true });
     await roles.focus();
+    return { users, roles };
+  }
+
+  test("a new-tab click on another link while the next page loads does not steal focus", async ({ page }) => {
+    const { users, roles } = await usersPendingOnRoles(page);
     const tab = page.context().waitForEvent("page");
     await roles.click({ modifiers: ["ControlOrMeta"] }); // opens Roles in a new tab; this tab stays on its way to Users
     await (await tab).close();
+    await expect(page).toHaveURL(/\/$/);
+    await users.arrive();
+    await expect(roles).toBeFocused();
+  });
+
+  test("a cancelled click on another link while the next page loads does not steal focus", async ({ page }) => {
+    const { users, roles } = await usersPendingOnRoles(page);
     await roles.evaluate((a) => a.addEventListener("click", (e) => e.preventDefault(), { once: true }));
     await roles.click(); // a click the page cancels: no navigation
-    await expect(roles).toBeFocused();
     await expect(page).toHaveURL(/\/$/);
     await users.arrive();
     await expect(roles).toBeFocused();
