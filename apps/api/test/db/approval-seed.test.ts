@@ -7,7 +7,7 @@ import type { Page } from "@starterkit/shared/contracts/common";
 import type { ProjectDto } from "@starterkit/shared/contracts/projects";
 import { and, asc, count, eq, inArray } from "drizzle-orm";
 import type { PgTable } from "drizzle-orm/pg-core";
-import { DEMO_REQUESTS, seedApprovalDemo } from "../../src/db/seed/approvals";
+import { DEMO_NOTE, DEMO_REQUESTS, seedApprovalDemo } from "../../src/db/seed/approvals";
 import { db } from "../../src/kernel/db";
 import { approvalBindings, approvalBindingVersions, approvalDecisions, approvalRequests, workflows, workflowVersions } from "../../src/modules/approvals";
 import { activity } from "../../src/modules/audit";
@@ -52,6 +52,7 @@ describe("seedApprovalDemo", () => {
     for (const rq of rqs.values()) {
       expect(rq.requestedBy).toBe(sa);
       expect(rq.workflowId).toBe(w!.id);
+      expect(rq.note).toBe(DEMO_NOTE);
     }
     const decisions = await db.select().from(approvalDecisions);
     expect(decisions.map((d) => [rqs.get("Cendana")!.id === d.requestId ? "Cendana" : "Elang", d.decision, d.userId, d.override]).sort())
@@ -113,5 +114,73 @@ describe("seedApprovalDemo", () => {
     const r = (await (await call("PATCH", `/v1/projects/${p.id}`, { token, body: { status: "archived" } })).json()) as ProjectDto;
     expect(r).toMatchObject({ status: "archived", pendingApproval: null });
     expect(await db.select().from(approvalRequests).where(and(eq(approvalRequests.subjectId, p.id)))).toEqual([]);
+  });
+});
+
+const json = async <T>(r: Response | Promise<Response>) => (await (await r).json()) as T;
+const anyAdmin = [{ name: "", groups: [{ roles: ["Admin"], users: [], need: { kind: "any" } }] }];
+
+describe("seedApprovalDemo leaves approval work it did not make as it is", () => {
+  for (const state of ["draft", "in_review"] as const) {
+    it(`another actor's projects.archive binding change in ${state} stays ${state}, unpublished; no demo request is made`, async () => {
+      const op = await signIn("twofa");
+      const w = await json<{ id: string }>(call("POST", "/v1/workflows", { token: op, body: { spec: { name: "Operator review", levels: anyAdmin } } }));
+      expect((await call("POST", `/v1/workflows/${w.id}/draft/submit`, { token: op })).status).toBe(200);
+      expect((await call("POST", `/v1/workflows/${w.id}/review/approve`, { token: await signIn("admin"), body: {} })).status).toBe(200);
+      const spec = { rules: [{ name: "Operator rule awaiting review", when: { all: [{ field: "project.age_days", op: "gte", value: "1" }] }, workflowId: w.id }], otherwise: null };
+      expect((await call("PUT", "/v1/approval-triggers/projects/archive", { token: op, body: { spec } })).status).toBe(200);
+      if (state === "in_review") expect((await call("POST", "/v1/approval-triggers/projects/archive/draft/submit", { token: op })).status).toBe(200);
+      const before = await db.select().from(approvalBindingVersions);
+      expect(before.map((v) => v.status)).toEqual([state]);
+
+      await seedApprovalDemo({});
+      expect(await db.select().from(approvalBindingVersions)).toEqual(before);
+      expect(await n(approvalBindings)).toBe(0);
+      expect(await n(approvalRequests)).toBe(0);
+    });
+  }
+
+  it("a workflow named like the demo's that another actor made stays as it is; nothing is bound or asked", async () => {
+    const op = await signIn("twofa");
+    const w = await json<{ id: string }>(call("POST", "/v1/workflows", { token: op, body: { spec: { name: "Project archive review", levels: anyAdmin } } }));
+    expect((await call("POST", `/v1/workflows/${w.id}/draft/submit`, { token: op })).status).toBe(200);
+    const before = await db.select().from(workflowVersions);
+
+    await seedApprovalDemo({});
+    expect(await db.select().from(workflowVersions)).toEqual(before);
+    expect(await n(approvalBindingVersions)).toBe(0);
+    expect(await n(approvalRequests)).toBe(0);
+  });
+
+  for (const who of ["twofa", "superadmin"]) {
+    it(`a pending request ${who} asked for on a demo project stays pending and undecided; its project stays active`, async () => {
+      // a first run that reached the binding but not Cendana: Cendana is out of its way, then back
+      const cendana = await projectNamed("Cendana");
+      await db.update(projects).set({ name: "Cendana (held)" }).where(eq(projects.id, cendana.id));
+      await seedApprovalDemo({});
+      await db.update(projects).set({ name: "Cendana" }).where(eq(projects.id, cendana.id));
+      const held = (await json<ProjectDto>(call("PATCH", `/v1/projects/${cendana.id}`, { token: await signIn(who), body: { status: "archived" } }))).pendingApproval;
+      expect(held).toBeString();
+
+      await seedApprovalDemo({});
+      const rows = await db.select().from(approvalRequests).where(eq(approvalRequests.subjectId, cendana.id));
+      expect(rows.map((r) => [r.id, r.status, r.requestedBy, r.decidedBy])).toEqual([[held!, "pending", await idOf(who), null]]);
+      expect(await db.select().from(approvalDecisions).where(eq(approvalDecisions.requestId, held!))).toEqual([]);
+      expect((await projectNamed("Cendana")).status).toBe("active");
+    });
+  }
+
+  it("resumes its own request after an interruption: a seeded request left pending is decided as planned", async () => {
+    await seedApprovalDemo({});
+    const rq = (await requestsByLabel()).get("Cendana")!;
+    // what a run stopped between asking and deciding leaves behind
+    await db.delete(approvalDecisions).where(eq(approvalDecisions.requestId, rq.id));
+    await db.update(approvalRequests).set({ status: "pending", decidedBy: null, decidedAt: null, decisionNote: null }).where(eq(approvalRequests.id, rq.id));
+    await db.update(projects).set({ status: "active" }).where(eq(projects.name, "Cendana"));
+
+    await seedApprovalDemo({});
+    expect((await requestsByLabel()).get("Cendana")).toMatchObject({ id: rq.id, status: "approved", decidedBy: await idOf("admin") });
+    expect((await projectNamed("Cendana")).status).toBe("archived");
+    expect(await n(approvalRequests)).toBe(3);
   });
 });
