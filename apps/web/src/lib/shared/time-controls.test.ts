@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { timeRange, patchTimeSearch, refreshInterval, refreshScope } from "./time-controls";
+import { timeRange, patchTimeSearch, refreshInterval, refreshScope, timeWindowDays } from "./time-controls";
 
 describe("navbar time controls", () => {
   const now = Date.UTC(2026, 10, 7, 18);
@@ -16,7 +16,13 @@ describe("navbar time controls", () => {
   });
   it("pauses on forms and limits refresh to the owning module", () => {
     expect(refreshScope("/users/new")).toBeNull(); expect(refreshScope("/users/id/edit")).toBeNull();
-    expect(refreshScope("/me")).toBeNull(); expect(refreshScope("/roles")).toBe("rbac");
-    expect(refreshScope("/audit/auth")).toBe("audit");
+    expect(refreshScope("/me")).toBeNull(); expect(refreshScope("/roles")).toEqual(["rbac"]);
+    expect(refreshScope("/audit/auth")).toEqual(["audit"]);
+  });
+  it("the date range shows where rows are dated: the dashboard and the logs", () => {
+    expect(timeWindowDays("/")).toBe(14);
+    expect(timeWindowDays("/audit/activity")).toBe(7);
+    expect(timeWindowDays("/users")).toBeNull();
+    expect(timeWindowDays("/me/sessions")).toBeNull();
   });
 });

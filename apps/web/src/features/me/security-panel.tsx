@@ -8,7 +8,7 @@ import { rules } from "@starterkit/ui/lib/validate";
 import { useDelayedFlag } from "@starterkit/ui/motion";
 import { Button } from "@starterkit/ui/ui/button";
 import { Icon } from "@starterkit/ui/ui/icon";
-import { KeyIcon, SecureIcon, SpinnerIcon } from "@starterkit/ui/ui/icons";
+import { ErrorIcon, KeyIcon, SecureIcon, SpinnerIcon } from "@starterkit/ui/ui/icons";
 import { Input } from "@starterkit/ui/ui/input";
 import { PasswordInput } from "@starterkit/ui/ui/password-input";
 import { toast } from "@starterkit/ui/ui/toast";
@@ -23,6 +23,7 @@ import { ConnectionsCard } from "./connections-card";
 import { MeNav } from "./me-nav";
 import { ME_KEY, useMe } from "./use-me";
 import { SECURITY_SHAPE } from "./shapes";
+import { statusTone } from "@/lib/shared/categories";
 
 /** Mounted on click: the QR code generator stays out of the page's first load (start() fetches it alongside the POST). */
 const loadSetup = () => import("./two-factor-setup");
@@ -38,7 +39,7 @@ export function SecurityPage({ providers }: { providers: Record<ConnectionProvid
   const q = useMe();
   // No flash: the loading shape appears after 150 ms and then stays at least 300 ms (it holds its place hidden before).
   const skeleton = useDelayedFlag(!q.data && !q.error);
-  const header = <PageHeader title="Security" description="Password, two-factor authentication and connected accounts." actions={<MeNav />} />;
+  const header = <><PageHeader title="Security" description="Password, two-factor authentication and connected accounts." /><MeNav /></>;
   if (q.error && !q.data) return <div className="grid gap-section">{header}<Panel><Failure title="Couldn't load your security settings" error={q.error} source={BRAND.name} onRetry={() => void q.refetch()} /></Panel></div>;
   const u = q.data;
   if (!u || skeleton) return <LoadingShape sections={SECURITY_SHAPE} shown={skeleton} />;
@@ -118,8 +119,8 @@ function PasswordCard({ user }: { user: MeDto }) {
 }
 
 const TWO_FACTOR_LEGEND = [
-  { health: "healthy" as const, label: "On", description: "Signing in asks for a one-time code after the password." },
-  { health: "stopped" as const, label: "Off", description: "Signing in asks for the password only." },
+  { health: statusTone("on"), label: "On", description: "Signing in asks for a one-time code after the password." },
+  { health: statusTone("off"), label: "Off", description: "Signing in asks for the password only." },
 ];
 
 function TwoFactorCard({ user }: { user: MeDto }) {
@@ -149,13 +150,13 @@ function TwoFactorCard({ user }: { user: MeDto }) {
     <Panel icon={SecureIcon} title="Two-factor authentication" description="A one-time code from an authenticator app" legend={TWO_FACTOR_LEGEND}>
       <div className="grid gap-4">
         <div className="flex flex-wrap items-center gap-2">
-          <StatusChip health={user.twoFactorEnabled ? "healthy" : "stopped"} label={user.twoFactorEnabled ? "On" : "Off"} />
+          <StatusChip health={statusTone(user.twoFactorEnabled ? "on" : "off")} label={user.twoFactorEnabled ? "On" : "Off"} />
           <span className="text-body-sm text-fg-2">{user.twoFactorEnabled ? "Sign-in asks for a code after your password." : "Sign-in asks for your password only."}</span>
         </div>
         {user.connected.length > 0 && <p className="text-body-sm text-fg-3">Signing in with Google or Apple doesn&apos;t ask for the code: the provider checks you.</p>}
         <div>
           {user.twoFactorEnabled
-            ? <Button variant="secondary" onClick={() => setDisabling(true)}>Turn off two-factor authentication</Button>
+            ? <Button variant="caution" onClick={() => setDisabling(true)}><Icon icon={ErrorIcon} />Turn off two-factor authentication</Button>
             : <BlockedButton onClick={() => void start()} disabled={starting} aria-busy={starting || undefined}
                 reason={oauth ? "You sign in with Google or Apple, which checks you itself: sign-in never asks for a code." : null}>
               {starting && <Icon icon={SpinnerIcon} className="motion-safe:animate-spin" />}Turn on two-factor authentication</BlockedButton>}

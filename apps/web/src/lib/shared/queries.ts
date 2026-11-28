@@ -15,6 +15,8 @@ import { type FilterParser, isoDate, multiChoice, oneOf, type TableSpec, type Ta
 export type TableDef<F extends Record<string, string>> = {
   key: string; path: `/api/${string}`; spec: TableSpec<F>; transient?: readonly string[]; rawFilters?: readonly string[]; params?: (filters: F) => Record<string, string>;
   edit?: (source: URLSearchParams, patch: Partial<TableState<F>>) => URLSearchParams | null;
+  /** The list answers its filter counts at `${path}/facets` (useTableQuery's `facets`; FacetsDto). */
+  facets?: true;
 };
 export type NoFilters = Record<never, string>;
 

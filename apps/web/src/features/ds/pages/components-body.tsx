@@ -1,27 +1,31 @@
 "use client";
 
 import {
-  ActionMenu, Avatar, AvatarStack, BlockedButton, Breadcrumb, CategoryChip, Checkbox, ConfirmActionDialog, CountBadge, EmptyState, ErrorState, Field, PasswordChecks,
-  Kbd, Meter, NavigationPreview, Panel, RouteTabs, SecretOnceDialog, Spec, StatusChip, StepItem, Stepper, TickMeter, type IndicatorStep,
+  ActionCard, ActionMenu, Avatar, DropZone, FieldList, FormatExample, Inspector, InspectorSection, SwitchRow, ToggleChips, AvatarStack, BlockedButton, Breadcrumb, CategoryChip, Checkbox, ConfirmActionDialog, CountBadge, EmptyState, ErrorState, Field, PasswordChecks,
+  EditorRow, Kbd, LiveCountBadge, StatusGlyph, Meter, NavigationPreview, PageZone, Panel, RouteTabs, SecretOnceDialog, Spec, StatusChip, StepItem, Stepper, TickMeter, type IndicatorStep,
 } from "@starterkit/ui/ds";
-import { HEALTH, type Health } from "@starterkit/ui/lib/status";
+import { HEALTH, type Health, toStatusTone } from "@starterkit/ui/lib/status";
 import { Reveal } from "@starterkit/ui/motion";
 import { Button } from "@starterkit/ui/ui/button";
 import { Icon } from "@starterkit/ui/ui/icon";
-import { InfoIcon, RefreshIcon, UsersIcon } from "@starterkit/ui/ui/icons";
+import { AddIcon, CloseIcon, EditIcon, ErrorIcon, ExportIcon, InfoIcon, RefreshIcon, RemoveIcon, SuccessIcon, UsersIcon, WarningIcon } from "@starterkit/ui/ui/icons";
 import { Input } from "@starterkit/ui/ui/input";
 import { PasswordInput } from "@starterkit/ui/ui/password-input";
 import { Skeleton } from "@starterkit/ui/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@starterkit/ui/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@starterkit/ui/ui/tooltip";
+import dynamic from "next/dynamic";
 import { useCallback, useState } from "react";
 import { AffectGroup } from "../affect/gallery";
 import { sample } from "../sample-toast";
 import { useHashScroll } from "../use-hash-scroll";
 
+/** Loaded on the first open: its Radix dialog stays out of the page body's chunk. */
+const FullScreenEditor = dynamic(() => import("@starterkit/ui/ds/full-screen-editor").then((m) => m.FullScreenEditor), { ssr: false });
+
 /** Fixed, obviously fake sample for the one-time secret demo (the gallery has no backend). */
 const SAMPLE_SECRET = "Sample-Pw-Not-Real-0000";
-const HEALTHS = ["healthy", "degraded", "down", "stopped", "unknown"] as const satisfies readonly Health[];
+const HEALTHS = ["healthy", "progress", "degraded", "down", "stopped", "unknown"] as const satisfies readonly Health[];
 const steps: IndicatorStep[] = [{ id: "team", label: "Team", status: "done" }, { id: "members", label: "Members", status: "current" }, { id: "review", label: "Review", status: "todo" }];
 
 /** /ds/components below the header: the primitives with their two dialogs, the navigation samples, affectUI's actions. */
@@ -39,10 +43,23 @@ export function ComponentsSections() {
         <Panel title="Buttons and inputs" className="col-span-12 md:col-span-6">
           <div className="grid gap-4">
             <div className="flex flex-wrap items-center gap-2">
-              <Button>Create user</Button><Button variant="secondary">Export CSV</Button><Button variant="ghost">Clear filters</Button>
+              <Button>Save changes</Button><Button variant="secondary"><Icon icon={ExportIcon} />Export CSV</Button><Button variant="ghost">Clear filters</Button>
               <Button variant="destructive">Delete 2 users</Button><Button variant="secondary" disabled>Unlock</Button>
               <Button size="sm" variant="secondary">Compact 28</Button><Button size="icon" variant="secondary" aria-label="Refresh now"><Icon icon={RefreshIcon} /></Button>
               <Button variant="link">Forgot password?</Button>
+            </div>
+            {/* intents by verb: Create / Add / New green (the page's main one solid), Edit blue, Delete / Remove red,
+                whether a bin or an X; an X that closes stays ghost */}
+            <div className="flex flex-wrap items-center gap-2" aria-label="Create, edit and remove intents" role="group">
+              <Button variant="create-solid"><Icon icon={AddIcon} />Create project</Button>
+              <Button variant="create"><Icon icon={AddIcon} />Add a member</Button>
+              <Button variant="edit"><Icon icon={EditIcon} />Edit role</Button>
+              <Button variant="remove"><Icon icon={RemoveIcon} />Remove member</Button>
+              <Button variant="remove" size="icon" aria-label="Remove filter 1"><Icon icon={RemoveIcon} /></Button>
+              <Button variant="remove" size="icon" aria-label="Remove tag 1"><Icon icon={CloseIcon} /></Button>
+              <Button variant="ghost" size="icon" aria-label="Close panel"><Icon icon={CloseIcon} /></Button>
+              {/* caution: a negative decision that changes data (Turn off, Revoke, Cancel), quieter than Danger */}
+              <Button variant="caution"><Icon icon={ErrorIcon} />Revoke invitation</Button>
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="grid gap-1.5"><label htmlFor="ds-email" className="text-label text-fg-2">Email</label><Input id="ds-email" defaultValue="alex@example.com" /><span className="text-body-sm text-fg-3">Used to sign in and to reset the password.</span></div>
@@ -58,10 +75,16 @@ export function ComponentsSections() {
         </Panel>
         <Panel title="Chips, badges and tabs" className="col-span-12 md:col-span-6">
           <div className="grid gap-4">
-            <div className="flex flex-wrap gap-2">{HEALTHS.map((h) => <StatusChip key={h} health={h} label={HEALTH[h].label} description={HEALTH[h].description} />)}<StatusChip health="healthy" label="Starting" pending /></div>
-            <div className="flex flex-wrap gap-2" data-status-static="">{HEALTHS.map((h) => <StatusChip key={h} health={h} label={HEALTH[h].label} strong />)}</div>
+            <div className="flex flex-wrap gap-2">{HEALTHS.map((h) => <StatusChip key={h} health={toStatusTone(h)} label={HEALTH[h].label} description={HEALTH[h].description} />)}<StatusChip health={toStatusTone("progress")} label="Starting" pending /></div>
+            <div className="flex flex-wrap gap-2" data-status-static="">{HEALTHS.map((h) => <StatusChip key={h} health={toStatusTone(h)} label={HEALTH[h].label} strong />)}</div>
+            {/* StatusGlyph: a status as an icon alone where a chip doesn't fit (a dense cell); its words in the tooltip and accessible name */}
             <div className="flex flex-wrap items-center gap-2">
-              <CategoryChip label="api" slot={1} /><CategoryChip label="web" slot={2} /><CategoryChip label="worker" slot={3} /><CountBadge>312</CountBadge>
+              <StatusGlyph health={toStatusTone("healthy")} icon={SuccessIcon} label="Healthy" />
+              <StatusGlyph health={toStatusTone("degraded")} icon={WarningIcon} label="Degraded" />
+              <StatusGlyph health={toStatusTone("down")} icon={ErrorIcon} label="Down" />
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <CategoryChip label="api" slot={1} /><CategoryChip label="web" slot={4} /><CategoryChip label="worker" slot={6} /><CategoryChip label="Simulated" slot="neutral" /><CountBadge>312</CountBadge>
             </div>
             <Tabs defaultValue="overview">
               <TabsList aria-label="Sample sections">
@@ -89,6 +112,8 @@ export function ComponentsSections() {
           </div>
         </Panel>
         <RevealDemo />
+        <FullScreenSample />
+        <DesignerBlocksSample />
         <Panel title="Empty and error" className="col-span-12 md:col-span-6" bodyClassName="grid gap-2 sm:grid-cols-2">
           <EmptyState icon={UsersIcon} title="No users yet" description="Users appear here after you create the first one." />
           <ErrorState title="Couldn't load metrics" cause="The metrics source isn't responding. Try again in a minute." lastGood={Date.UTC(2026, 9, 16, 7, 2)} onRetry={() => undefined} />
@@ -101,7 +126,7 @@ export function ComponentsSections() {
                 <TooltipTrigger asChild><Button variant="secondary"><Icon icon={InfoIcon} />Hover for a tooltip</Button></TooltipTrigger>
                 <TooltipContent>Inverse tooltip: radius 10, 13 px text, at most 280 px wide.</TooltipContent>
               </Tooltip>
-              <Button variant="secondary" onClick={() => setDialog(true)}>Delete user</Button>
+              <Button variant="remove" onClick={() => setDialog(true)}>Delete user</Button>
               <BlockedButton variant="secondary" reason="This is the last active Superadmin. Make another user Superadmin first.">Deactivate user</BlockedButton>
               <span className="inline-flex items-center"><Checkbox checked label="Checked sample" /><Checkbox checked="mixed" label="Mixed sample" /><Checkbox checked={false} label="Unchecked sample" /><Checkbox checked readOnly label="Read-only sample" /><Checkbox checked={false} reason="Your role doesn't hold this permission." label="Read-only with reason sample" /></span>
               <Button variant="secondary" onClick={() => setSecret(true)}>Show one-time secret</Button>
@@ -110,10 +135,28 @@ export function ComponentsSections() {
             <p className="text-body-sm text-fg-3">Dialog for risky actions: impact, a required reason and audit note, and the typed name.</p>
           </div>
         </Panel>
+        {/* Page zones 40 px apart (gap-zone), panels 16 px apart inside one; actions as cards; editor rows on one grid */}
+        <div className="col-span-12 grid gap-zone">
+          <PageZone title="Act">
+            <div className="grid gap-gutter md:grid-cols-3">
+              <ActionCard title="Invite member" consequence="Sends a sign-up link that stays valid for 72 hours." meta="Email · Viewer role" action={<Button onClick={sample}>Invite member</Button>} />
+              <ActionCard title="Export users" consequence="Downloads the users this list matches as a CSV file." action={<Button variant="secondary" onClick={sample}><Icon icon={ExportIcon} />Export users</Button>} />
+              <ActionCard title="Transfer project" consequence="Makes another member the owner; you keep your role." meta="Superadmin only" action={<BlockedButton variant="secondary" reason="Only a Superadmin can transfer a project.">Transfer project</BlockedButton>} />
+            </div>
+          </PageZone>
+          <PageZone title="Edit">
+            <Panel title="Review steps" tone="quiet">
+              <div className="grid gap-3">
+                <EditorRow lead={<span className="text-body-sm text-fg-2">Step 1</span>}><Input aria-label="Reviewers of step 1" defaultValue="Admin" /></EditorRow>
+                <EditorRow lead={<span className="text-body-sm text-fg-2">Step 2</span>} trailing={<Button variant="remove" size="icon" aria-label="Remove step 2"><Icon icon={RemoveIcon} /></Button>}><Input aria-label="Reviewers of step 2" defaultValue="Superadmin" /></EditorRow>
+              </div>
+            </Panel>
+          </PageZone>
+        </div>
       </div>
 
       <section id="ds-navigation" className="grid scroll-mt-20 gap-6" aria-label="Navigation patterns">
-        <Panel title="Breadcrumb, route tabs and navigation tree" description="Grey fill marks the current route. Tree branches share the same curved connector as the app sidebar."><div className="grid gap-6"><Breadcrumb items={[{ id: "home", label: "Home", href: "#ds-navigation" }, { id: "settings", label: "Settings", href: "#ds-navigation" }, { id: "users", label: "Users", href: "#ds-navigation" }, { id: "detail", label: "Alex Morgan" }]} collapsed /><RouteTabs aria-label="Sample account tabs">{["Profile", "Security", "Sessions"].map(t => <a key={t} href="#ds-navigation" aria-current={t === tab ? "page" : undefined} onClick={e => { e.preventDefault(); setTab(t); }}>{t}</a>)}</RouteTabs><div className="w-full max-w-64"><p className="mb-2 px-2.5 text-label">Users</p><NavigationPreview items={[{ id: "all-users", label: "All users" }, { id: "active-users", label: "Active users" }, { id: "invited-users", label: "Invited users" }]} /></div></div></Panel>
+        <Panel title="Breadcrumb, route tabs and navigation tree" description="Grey fill marks the current route. Tree branches share the same curved connector as the app sidebar."><div className="grid gap-6"><Breadcrumb items={[{ id: "home", label: "Home", href: "#ds-navigation" }, { id: "settings", label: "Settings", href: "#ds-navigation" }, { id: "users", label: "Users", href: "#ds-navigation" }, { id: "detail", label: "Alex Morgan" }]} collapsed /><RouteTabs aria-label="Sample account tabs">{["Profile", "Security", "Sessions"].map(t => <a key={t} href="#ds-navigation" aria-current={t === tab ? "page" : undefined} onClick={e => { e.preventDefault(); setTab(t); }}>{t}</a>)}</RouteTabs><div className="w-full max-w-64"><p className="mb-2 px-2.5 text-label">Users</p><NavigationPreview items={[{ id: "all-users", label: "All users" }, { id: "active-users", label: "Active users" }, { id: "invited-users", label: "Invited users" }]} /></div><LiveCountSample /></div></Panel>
         <Panel title="Stepper layouts and states"><div className="grid gap-8"><Stepper steps={steps} label="Horizontal setup" /><div className="grid gap-6 md:grid-cols-2"><Stepper steps={steps} label="Vertical setup" layout="vertical" onStepSelect={sample} /><Stepper steps={steps} label="Compact setup" layout="compact" /></div><div className="grid gap-4 md:grid-cols-3">{(["todo", "current", "done", "error", "disabled"] as const).map((status, i) => <StepItem key={status} number={i + 1} step={{ id: status, label: status, status }} />)}<StepItem number={6} step={{ id: "optional", label: "Invite members", status: "todo", optional: true }} /></div></div></Panel>
       </section>
 
@@ -144,6 +187,66 @@ function RevealDemo() {
           <p className="text-body-sm text-fg-3">Alex Rivers, Sam Hale and Robin Lund are signed in.</p>
         </div>
       </Reveal>
+    </Panel>
+  );
+}
+
+/**
+ * Live counts beside nav items (LiveCountBadge): neutral (Invitations), progress (Reviews, waiting on you), down
+ * (Failed exports); "99+" past 99. Changing them pops each badge once while its number rolls; reduced motion fades.
+ */
+function LiveCountSample() {
+  const [n, setN] = useState(0);
+  const rows = [{ label: "Invitations", value: 37 + n * 5, tone: "neutral" }, { label: "Reviews", value: 3 + n, tone: "progress" }, { label: "Failed exports", value: n % 2 ? 0 : 120, tone: "down" }] as const;
+  return (
+    <div className="grid w-full max-w-64 gap-2">
+      <p className="px-2.5 text-label">Live counts</p>
+      <div className="grid gap-0.5">
+        {rows.map((r) => (
+          <div key={r.label} className="flex h-8 items-center gap-2.5 rounded-md px-2.5 text-body-sm text-fg-2">
+            <span className="min-w-0 flex-1 truncate">{r.label}</span>
+            <LiveCountBadge value={r.value} tone={r.tone} format={(v) => (v > 99 ? "99+" : String(Math.round(v)))} />
+          </div>
+        ))}
+      </div>
+      <Button variant="secondary" size="sm" className="justify-self-start" onClick={() => setN((x) => x + 1)}>Change counts</Button>
+    </div>
+  );
+}
+
+/** A builder's blocks: a searchable field list, section chips, a drop zone, an inspector with a format example. */
+function DesignerBlocksSample() {
+  const [q, setQ] = useState("");
+  const [on, setOn] = useState({ title: true, header: true, footer: false });
+  const groups = [{ label: "Users", fields: [{ ref: "user:name", label: "Name", type: "text" as const, customer: false, used: true }, { ref: "user:email", label: "Email", type: "text" as const, customer: true }, { ref: "user:last_sign_in", label: "Last sign-in", type: "date" as const, customer: false }] }];
+  return (
+    <Panel title="Builder blocks" className="col-span-12 md:col-span-6" bodyClassName="grid gap-3 sm:grid-cols-2">
+      <FieldList groups={groups} query={q} onQuery={setQ} onAdd={() => undefined} />
+      <div className="grid content-start gap-3">
+        <ToggleChips label="In the file" items={[{ key: "title", label: "Title", on: on.title }, { key: "header", label: "Header block", on: on.header }, { key: "footer", label: "Footer", on: on.footer }]}
+          onToggle={(k) => setOn((x) => ({ ...x, [k]: !x[k] }))} />
+        <DropZone active={false} label="Group by"><span>drag a field here</span></DropZone>
+        <Inspector title="Column" meta="3 of 6"><InspectorSection title="Format"><FormatExample items={["(1,500)", "98,000,000"]} /><SwitchRow label="Page numbers" description="In a PDF only." checked={on.footer} onChange={() => setOn((x) => ({ ...x, footer: !x.footer }))} /></InspectorSection></Inspector>
+      </div>
+    </Panel>
+  );
+}
+
+/** FullScreenEditor: a modal over the page with a settings rail, the work area, an inspector and a preview dock. */
+function FullScreenSample() {
+  const [open, setOpen] = useState(false);
+  return (
+    <Panel title="Full-screen editor" description="For work that needs the whole window: each part scrolls on its own" className="col-span-12 md:col-span-6">
+      <Button variant="secondary" onClick={() => setOpen(true)}>Open sample editor</Button>
+      {open && (
+        <FullScreenEditor open onOpenChange={setOpen} title="Welcome email" description="Sample only: nothing is saved"
+          actions={<><Button variant="ghost" onClick={() => setOpen(false)}>Cancel</Button><Button onClick={() => { setOpen(false); sample(); }}>Done</Button></>}
+          rail={<p className="p-4 text-body-sm text-fg-2">Settings: sender, subject, audience.</p>}
+          inspector={<p className="p-4 text-body-sm text-fg-2">The selected block&apos;s properties.</p>}
+          dock={<p className="p-4 text-body-sm text-fg-2">Preview of the email as sent.</p>}>
+          <p className="p-6 text-body text-fg">The work area: the blocks of the email, in order.</p>
+        </FullScreenEditor>
+      )}
     </Panel>
   );
 }

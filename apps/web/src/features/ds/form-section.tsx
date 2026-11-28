@@ -3,7 +3,9 @@
 import { FormActions } from "@starterkit/ui/ds/form-controls";
 
 import { useRef, useState } from "react";
-import { Field, FormErrorSummary, InputAffix, NumberInput, Panel, Wizard } from "@starterkit/ui/ds";
+import { Field, FormErrorSummary, InputAffix, NumberInput, Panel, SectionHeading, Wizard } from "@starterkit/ui/ds";
+import { Icon } from "@starterkit/ui/ui/icon";
+import { AddIcon } from "@starterkit/ui/ui/icons";
 import { Input } from "@starterkit/ui/ui/input";
 import { Button } from "@starterkit/ui/ui/button";
 import { formatNumber } from "@starterkit/ui/lib/format";
@@ -22,6 +24,12 @@ export function FormSectionGallery() {
     requestAnimationFrame(() => heading.current?.focus());
   }
   return <div className="grid gap-section">
+    <Panel title="Numbered sections" description="SectionHeading: the order to fill a long editor in, each part's purpose under its title">
+      <div className="grid gap-5">
+        <SectionHeading n={1} level={3} title="Who reviews" description="The steps every request goes through" />
+        <SectionHeading n={2} level={3} title="What happens next" description="Actions that run once approved" actions={<Button variant="create" size="sm"><Icon icon={AddIcon} />Add an action</Button>} />
+      </div>
+    </Panel>
     <Panel title="Form controls" description="Shared sizing, baseline alignment and accessible descriptions">
       <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-3">
         <Field id="affix-prefix" label="Monthly budget" note="Currency: USD"><InputAffix id="affix-prefix" prefix="USD" defaultValue="2,500" inputMode="decimal" /></Field>
@@ -40,7 +48,7 @@ export function FormSectionGallery() {
           {submitted ? <p role="status" className="text-body">Your example is ready. Restart to try another configuration.</p> : step === 0 ? <Field id="demo-team-name" label="Team name" note={errors.length ? "Enter a team name." : "Use a name your team will recognize."}><Input id="demo-team-name" value={name} onChange={(e) => setName(e.target.value)} aria-invalid={errors.length > 0 || undefined} /></Field>
             : step === 1 ? <Field id="wizard-seats" label="Seats" note="1–100 seats"><NumberInput id="wizard-seats" label="team seats" min={1} max={100} value={seats} onValueChange={setSeats} required /></Field>
               : <dl className="grid gap-4 text-body"><div className="flex justify-between gap-4"><dt className="text-fg-3">Team name</dt><dd>{name}</dd></div><div className="flex justify-between gap-4"><dt className="text-fg-3">Seats</dt><dd>{seats === "" ? "Not set" : formatNumber(seats)}</dd></div></dl>}
-          <FormActions>{submitted ? <Button type="button" onClick={() => { setSubmitted(false); setStep(0); setAttempted(false); }}>Restart example</Button> : <><Button type="button" variant="secondary" disabled={step === 0} onClick={() => { setStep(step - 1); requestAnimationFrame(() => heading.current?.focus()); }}>Back</Button><Button type="submit">{step === 2 ? "Finish example" : "Continue"}</Button></>}</FormActions>
+          <FormActions>{submitted ? <Button type="button" onClick={() => { setSubmitted(false); setStep(0); setAttempted(false); }}>Restart example</Button> : <><Button type="submit">{step === 2 ? "Finish example" : "Continue"}</Button><Button type="button" variant="secondary" disabled={step === 0} onClick={() => { setStep(step - 1); requestAnimationFrame(() => heading.current?.focus()); }}>Back</Button></>}</FormActions>
         </form>
       </Panel>
     </Wizard>

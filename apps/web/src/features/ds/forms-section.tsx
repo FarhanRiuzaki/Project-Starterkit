@@ -5,6 +5,9 @@ import {
   Checkbox, type ComboOption, Combobox, Disclosure, ErrorSummary, Field, FileUpload, FormActions, FormSection, FormWizard, Panel, Progress, RadioGroup,
   RequiredNote, ReviewList, Timeline,
   InputAffix, type TimelineItem, type UploadFn, useForm,
+  SqlEditor,
+  type SqlSuggest,
+  InfoTip,
 } from "@starterkit/ui/ds";
 import { rules } from "@starterkit/ui/lib/validate";
 import { Button } from "@starterkit/ui/ui/button";
@@ -53,6 +56,22 @@ const fakeUpload: UploadFn = (file, { onProgress, signal }) => new Promise((reso
   }, TICK_MS);
   signal.addEventListener("abort", () => { clearInterval(t); reject(new Error("aborted")); });
 });
+/** Options that say whether each can be used (Combobox option tone, design-system §5.12). */
+const SLOTS: ComboOption[] = [
+  { value: "am", label: "Morning, 08:00–12:00", tone: "ok" },
+  { value: "pm", label: "Afternoon, 13:00–17:00", tone: "ok" },
+  { value: "night", label: "Night, 19:00–22:00", tone: "bad", disabled: true, description: "Not served in this area" },
+];
+
+/** Tables and columns the SqlEditor sample suggests, as a connection would answer them. */
+const SQL_TABLES: Record<string, [string, string][]> = {
+  orders: [["id", "bigint"], ["total", "numeric"], ["placed_on", "date"], ["customer_id", "bigint"]],
+  customers: [["id", "bigint"], ["name", "text"], ["country", "text"]],
+};
+const sqlSample: SqlSuggest = (c) => c.want === "table"
+  ? Object.keys(SQL_TABLES).map((t) => ({ label: t, kind: "table" as const, detail: `table, ${SQL_TABLES[t]!.length} columns` }))
+  : (c.table ? [c.table] : c.tables).flatMap((t) => (SQL_TABLES[t] ?? []).map(([n, type]) => ({ label: n, kind: "column" as const, detail: type })));
+
 /** Simulated server search over CITIES. */
 const searchCities = (q: string, signal: AbortSignal) => new Promise<ComboOption[]>((resolve, reject) => {
   const t = setTimeout(() => resolve(CITIES.filter((c) => c.label.toLowerCase().includes(q.toLowerCase()))), TICK_MS);
@@ -185,8 +204,14 @@ function ComboDemo() {
   const [one, setOne] = useState<ComboOption | null>(CITIES[0]!);
   const [many, setMany] = useState<ComboOption[]>([TEAMS[1]!]);
   const [remote, setRemote] = useState<ComboOption | null>(null);
+  const [slot, setSlot] = useState<ComboOption | null>(null);
+  const [sql, setSql] = useState("-- the orders of one day\nSELECT id, total, 'USD' AS currency\nFROM orders\nWHERE placed_on = :day AND total > 0");
   return (
     <div className="grid gap-4">
+      <div className="grid gap-1.5"><span className="flex items-center gap-1"><label htmlFor="ds-sql" className="text-label text-fg">SQL (SqlEditor, action inside the box)</label>
+          <InfoTip label="SQL">Type a SELECT. Suggestions open as you type, or on Ctrl+Space: tables after FROM, the columns of a table after its name and a dot.</InfoTip></span>
+        <SqlEditor id="ds-sql" value={sql} onChange={(e) => setSql(e.target.value)} suggest={sqlSample} params={[":day"]} action={<Button type="button" variant="secondary" size="sm">Check query</Button>} /></div>
+      <div className="grid gap-1.5"><span className="text-label text-fg">Delivery slot (options with tone)</span><Combobox label="Delivery slot" options={SLOTS} value={slot} onChange={setSlot} placeholder="Pick a slot" /></div>
       <div className="grid gap-1.5"><span className="text-label text-fg">City (single, local)</span><Combobox label="City" options={CITIES} value={one} onChange={setOne} placeholder="Search a city" /></div>
       <div className="grid gap-1.5"><span className="text-label text-fg">Teams (multiple, create)</span>
         <Combobox label="Teams" multiple options={TEAMS} value={many} onChange={setMany} placeholder="Add a team" onCreate={(t) => ({ value: t.toLowerCase(), label: t })} />

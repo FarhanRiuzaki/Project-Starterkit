@@ -1,6 +1,6 @@
 import { writeTableFromSearch } from "./raw-table-state";
 import { describe, expect, it } from "vitest";
-import { historyMode, isoDate, multiChoice, oneOf, readTable, sortState, tableRequest, tableView, text, toSortParam, writeTable } from "./table-state";
+import { facetsRequest, historyMode, isoDate, multiChoice, oneOf, readTable, sortState, tableHref, tableRequest, tableView, text, toSortParam, type TableSpec, withCounts, withOtherTables, writeTable } from "./table-state";
 
 const SPEC = {
   sorts: ["at", "login"], defaultSort: "-at", search: ["user"] as const,
@@ -66,6 +66,15 @@ describe("writeTable", () => {
     expect(writeTable(base, { pageSize: 50 }, SPEC)!.get("page")).toBeNull();
     expect(writeTable(base, { sort: "login" }, SPEC)!.toString()).toBe("pageSize=25&sort=login&user=ann");
     expect(writeTable(base, { range: "30d" }, SPEC)!.get("page")).toBeNull();
+  });
+});
+
+describe("tableHref (a filter as a real link: the tab opens in a new tab too)", () => {
+  it("the URL set() would go to, keeping the refresh and the page's other keys; the same URL when nothing changes", () => {
+    const cur = new URLSearchParams("page=4&user=ann&refresh=30s&tab=x.y");
+    expect(tableHref("/users", cur, { user: "bob" }, { spec: SPEC })).toBe("/users?user=bob&refresh=30s");
+    expect(tableHref("/users", cur, { user: "ann" }, { spec: SPEC })).toBe("/users?page=4&user=ann&refresh=30s&tab=x.y");
+    expect(tableHref("/users", new URLSearchParams(), { page: 1 }, { spec: SPEC })).toBe("/users");
   });
 });
 
@@ -158,3 +167,37 @@ describe("raw exact filter edits", () => {
     expect(writeTableFromSearch(new URLSearchParams("actorId="), {}, spec, keys)).toBeNull();
   });
 });
+
+describe("two lists on one page (TableSpec.ns)", () => {
+  const VERSIONS: TableSpec<Record<never, string>> = { sorts: ["version"], defaultSort: "-version", filters: {}, ns: "v" };
+  const ACTIVITY: TableSpec<{ range: string }> = { sorts: [], defaultSort: "", filters: { range: oneOf(["7d", "90d"], "90d") }, ns: "a" };
+  const RECORDS: TableSpec<{ q: string }> = { sorts: [], defaultSort: "", filters: { q: text(200) } };
+  it("each pages on its own key; filters keep their plain names", () => {
+    const sp = new URLSearchParams("tab=history&v.page=3&a.page=2&range=7d");
+    expect([readTable(sp, VERSIONS).page, readTable(sp, ACTIVITY).page, readTable(sp, ACTIVITY).range]).toEqual([3, 2, "7d"]);
+    expect(writeTable(readTable(sp, VERSIONS), { page: 4 }, VERSIONS)!.toString()).toBe("v.page=4");
+  });
+  it("writing one keeps the other's state and the tab; a filter it cleared stays cleared", () => {
+    const current = new URLSearchParams("tab=history&v.page=3&a.page=2&range=7d");
+    const next = withOtherTables(writeTable(readTable(current, VERSIONS), { page: 4 }, VERSIONS)!, current, VERSIONS);
+    expect(Object.fromEntries(next)).toEqual({ "v.page": "4", tab: "history", "a.page": "2", range: "7d" });
+    const cleared = withOtherTables(writeTable(readTable(current, ACTIVITY), { range: "90d" }, ACTIVITY)!, current, ACTIVITY);
+    expect(Object.fromEntries(cleared)).toEqual({ tab: "history", "v.page": "3" });
+    // a plain list beside a namespaced one keeps the namespaced keys
+    const r = new URLSearchParams("q=abc&page=2&qr.page=5");
+    expect(Object.fromEntries(withOtherTables(writeTable(readTable(r, RECORDS), { page: 3 }, RECORDS)!, r, RECORDS))).toEqual({ q: "abc", page: "3", "qr.page": "5" });
+  });
+});
+
+describe("filter counts (facets)", () => {
+  it("read at <list>/facets with the list's own filters, no paging", () => {
+    expect(facetsRequest("/api/users", "status=active&status=inactive")).toBe("/api/users/facets?status=active&status=inactive");
+    expect(facetsRequest("/api/users", "")).toBe("/api/users/facets");
+  });
+  it("each option gets its count (0 when the facet has none); none while the counts load", () => {
+    const opts = [{ value: "new", label: "New" }, { value: "assigned", label: "Assigned" }];
+    expect(withCounts(opts, { new: 4 })).toEqual([{ value: "new", label: "New", count: 4 }, { value: "assigned", label: "Assigned", count: 0 }]);
+    expect(withCounts(opts, undefined)).toEqual(opts);
+  });
+});
+
