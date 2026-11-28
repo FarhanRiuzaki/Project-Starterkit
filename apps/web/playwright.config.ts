@@ -17,6 +17,12 @@ import { SCRATCH } from "./tests/e2e/global-setup";
 const PORT = Number(process.env.E2E_PORT ?? 3123);
 const API_PORT = Number(process.env.E2E_API_PORT ?? 4123);
 const ROOT = path.resolve(import.meta.dirname, "../..");
+const DIST = process.env.NEXT_DIST_DIR?.trim() || ".next-e2e";
+const devDist = path.resolve(import.meta.dirname, ".next");
+const testDist = path.resolve(import.meta.dirname, DIST);
+if (testDist === devDist || testDist.startsWith(`${devDist}${path.sep}`)) {
+  throw new Error("E2E NEXT_DIST_DIR must be outside the dev .next directory.");
+}
 
 /**
  * The E2E database: E2E_DATABASE_URL, else apps/api/.env's DATABASE_URL with `_e2e` appended to the name. Refused
@@ -41,6 +47,7 @@ process.env.E2E_DB = DB;
 
 export default defineConfig({
   testDir: "tests/e2e",
+  testIgnore: /product-capture\.spec\.ts/,
   outputDir: path.join(SCRATCH, "test-results"),
   reporter: [["list"]],
   workers: 1,
@@ -73,7 +80,7 @@ export default defineConfig({
       reuseExistingServer: process.env.E2E_REUSE === "1",
       timeout: 300_000,
       env: {
-        NEXT_DIST_DIR: ".next-e2e", SESSION_SECRET: randomBytes(32).toString("base64url"),
+        NEXT_DIST_DIR: DIST, SESSION_SECRET: randomBytes(32).toString("base64url"),
         API_BASE_URL: `http://127.0.0.1:${API_PORT}`, APP_URL: `http://localhost:${PORT}`, INTERNAL_API_TOKEN, OAUTH_MOCK: "true",
       },
     },
