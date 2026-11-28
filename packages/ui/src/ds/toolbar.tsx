@@ -18,7 +18,19 @@ import { FilterSheet, InFilterSheet } from "./filter-sheet";
  * (secondary) right-most. Put the right-aligned group in `end`. Wraps under 1280 px; never scrolls sideways.
  * Module lists put saved views and columns here; FilterLayout owns its separate launcher. ToolbarFilters is the compact immediate variant.
  */
-export function Toolbar({ children, end, className }: { children: ReactNode; end?: ReactNode; className?: string }) {
+export function Toolbar({ children, end, className, bulk }: { children: ReactNode; end?: ReactNode; className?: string; bulk?: { active: boolean; pending: boolean; controls: ReactNode } }) {
+  if (bulk) return (
+    <div data-slot="toolbar" className={cn("grid min-w-0", bulk.active && "max-md:sticky max-md:top-(--topbar-h) max-md:z-20", className)}>
+      {/* Both modes reserve the same grid track, including wrapped phone actions. Inactive controls cannot receive focus. */}
+      <div inert={bulk.active} aria-hidden={bulk.active || undefined} className={cn("col-start-1 row-start-1 flex min-w-0 flex-wrap items-center gap-2 border-b border-line bg-card px-3 py-2", bulk.active && "invisible")}>
+        {children}{end && <div className="ml-auto flex flex-wrap items-center gap-2">{end}</div>}
+      </div>
+      <fieldset disabled={bulk.pending} inert={!bulk.active} aria-hidden={!bulk.active || undefined} role="region" aria-label="Bulk actions"
+        className={cn("col-start-1 row-start-1 flex min-w-0 flex-wrap items-center gap-2 border-b border-line bg-card px-3 py-2", !bulk.active && "invisible")}>
+        {bulk.controls}
+      </fieldset>
+    </div>
+  );
   return (
     <div data-slot="toolbar" className={cn("flex min-w-0 flex-wrap items-center gap-2", className)}>
       {children}

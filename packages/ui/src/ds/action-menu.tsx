@@ -1,10 +1,12 @@
 "use client";
 
+import { useContext } from "react";
 import { cn } from "../lib/cn";
 import { Icon } from "../ui/icon";
 import { MoreIcon } from "../ui/icons";
 import { Button } from "../ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "../ui/dropdown-menu";
+import { TableActionsPending } from "./data-table";
 
 /** `className` on the item, e.g. an item shown only on a phone or a touch screen, where it stands in for a row button. */
 type Action = { id: string; label: string; destructive?: boolean; disabled?: boolean; hint?: string; onSelect?: () => void; className?: string };
@@ -13,17 +15,19 @@ type Action = { id: string; label: string; destructive?: boolean; disabled?: boo
  *  top; an item's `hint` explains why that item alone is disabled.
  *  A disabled item dims only its label: the hint keeps full contrast (fg-3, 5.35:1). */
 export function ActionMenu({ label, actions, unavailableReason }: { label: string; actions: Action[]; unavailableReason?: string }) {
+  const pending = useContext(TableActionsPending);
+  const reason = pending ? "Wait for the current results before acting on a row." : unavailableReason;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button variant="ghost" size="icon-sm" aria-label={label} data-slot="action-menu-trigger"><Icon icon={MoreIcon} /></Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-64">
-        {unavailableReason && <><DropdownMenuLabel className="text-label font-normal text-fg-3">{unavailableReason}</DropdownMenuLabel><DropdownMenuSeparator /></>}
+        {reason && <><DropdownMenuLabel className="text-label font-normal text-fg-3">{reason}</DropdownMenuLabel><DropdownMenuSeparator /></>}
         {actions.map((a) => (
-          <DropdownMenuItem key={a.id} disabled={!!unavailableReason || a.disabled || !a.onSelect} onSelect={a.onSelect}
+          <DropdownMenuItem key={a.id} disabled={!!reason || a.disabled || !a.onSelect} onSelect={a.onSelect}
             variant={a.destructive ? "destructive" : "default"} className={cn("data-[disabled]:opacity-100", a.className)}>
-            <span className="grid min-w-0"><span className="in-data-[disabled]:opacity-50">{a.label}</span>{a.hint && !unavailableReason && <span className="text-caption text-fg-3">{a.hint}</span>}</span>
+            <span className="grid min-w-0"><span className="in-data-[disabled]:opacity-50">{a.label}</span>{a.hint && !reason && <span className="text-caption text-fg-3">{a.hint}</span>}</span>
           </DropdownMenuItem>
         ))}
       </DropdownMenuContent>

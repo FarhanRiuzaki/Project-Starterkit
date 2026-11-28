@@ -48,7 +48,7 @@ export function UsersActionDialog({ pending, role, onRole, roles, onClose, onCon
   onClose: () => void; onConfirm: () => Promise<void>;
 }) {
   const dialog = pending.kind === "bulk"
-    ? { title: `${VERB[pending.action]} ${formatNumber(pending.count)} ${pending.count === 1 ? "user" : "users"}`, description: BULK_NOTE[pending.action], label: LABEL[pending.action] }
+    ? { title: `${VERB[pending.action]} ${formatNumber(pending.count)} ${pending.count === 1 ? "user" : "users"}`, description: `${pending.filter ? "Scope: all users matching the current filters." : "Scope: selected users on this page only."} ${BULK_NOTE[pending.action]}`, label: LABEL[pending.action] }
     : { title: `${VERB[pending.action]} ${pending.user.name}`, description: pending.user.email, label: LABEL[pending.action].replace("users", "user") };
   const impact = pending.action === "delete" ? ["The account is removed and its sessions end.", "This can't be undone."]
     : pending.action === "deactivate" ? ["They are signed out and can't sign in until reactivated."]

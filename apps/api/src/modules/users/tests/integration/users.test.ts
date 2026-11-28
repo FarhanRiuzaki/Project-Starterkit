@@ -600,6 +600,20 @@ describe("POST /v1/users/bulk", () => {
     expect(await acts()).toHaveLength(0);
   });
 
+  it("all-matches submission reauthorizes after the settled list was read", async () => {
+    const admin = await signIn("admin");
+    const apple = await idOf("apple");
+    const filter = { q: "apple" };
+    expect((await call("GET", "/v1/users?q=apple", { token: admin })).status).toBe(200);
+    await setPerms("Admin", ["user.view"]);
+    const before = (await userRow(apple)).is_active;
+    const response = await bulk({ action: "deactivate", filter }, admin);
+    expect(response.status).toBe(403);
+    expect(await code(response)).toBe("forbidden");
+    expect((await userRow(apple)).is_active).toBe(before);
+    expect(await acts()).toHaveLength(0);
+  });
+
   it("bulk delete removes sessions of deleted users and logs only done ids", async () => {
     const admin = await signIn("admin");
     const me = await idOf("admin");

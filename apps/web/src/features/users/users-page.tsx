@@ -5,9 +5,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useMemo, useState } from "react";
-import { ActionMenu, ColumnsMenu, DataTable, FilterLayout, FilterSurface, Notice, Panel, Toolbar } from "@starterkit/ui/ds";
-import { cn } from "@starterkit/ui/lib/cn";
+import { useMemo, useState } from "react";
+import { ActionMenu, ColumnsMenu, DataTable, FilterLayout, FilterSurface, Notice, Panel, Toolbar, useTableSelection } from "@starterkit/ui/ds";
 import { formatNumber } from "@starterkit/ui/lib/format";
 import { HEALTH } from "@starterkit/ui/lib/status";
 import { Button } from "@starterkit/ui/ui/button";
@@ -55,35 +54,34 @@ export function UsersPage() {
   const f = t.state;
   const roles = useRoleNames();
   const lastSuperId = useLastSuperadminId();
-  // Selection belongs to the rows on screen: another page, size, sort or filter starts empty.
-  const shown = `${f.page}|${f.pageSize}|${f.sort}|${t.filterQuery}`;
-  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
-  // "Select all N users" (Polaris, Carbon): every user the search and filters match, not only this page's rows.
-  const [everyMatch, setEveryMatch] = useState(false);
-  const [selectedOn, setSelectedOn] = useState(shown);
-  if (selectedOn !== shown) { setSelectedOn(shown); setSelected(new Set()); setEveryMatch(false); }
+  const selection = useTableSelection({ ...t.selectionContext, keys: t.rows.map(u => u.id) });
+  const everyMatch = selection.scope.kind === "all";
   const [pending, setPending] = useState<Pending | null>(null);
   const [role, setRole] = useState("");
   const [changing, setChanging] = useState<string | null>(null);
+  const [pendingOn, setPendingOn] = useState(selection.revision);
+  if (pendingOn !== selection.revision || (pending && selection.pending)) {
+    setPendingOn(selection.revision);
+    if (pending) setPending(null);
+  }
 
   const rows = t.rows;
   const canAct = can("user.edit") || can("user.delete");
   const filtered = f.q !== "" || f.role !== "" || f.status !== "";
   const set = t.set;
-  const toggle = (id: string) => { setEveryMatch(false); setSelected((s) => { const n = new Set(s); if (!n.delete(id)) n.add(id); return n; }); };
-  const allOn = selected.size > 0 && rows.every((u) => selected.has(u.id));
-  const toggleAll = useCallback(() => { setEveryMatch(false); setSelected(allOn ? new Set() : new Set(rows.map((u) => u.id))); }, [allOn, rows]);
+  const allOn = selection.allOn;
   const total = t.total ?? 0;
-  const columns = useMemo(() => userColumns(canAct ? { has: (id) => selected.has(id), toggle, all: { checked: allOn, count: rows.length, toggle: toggleAll } } : undefined),
-    [canAct, selected, allOn, rows.length, toggleAll]);
+  const columns = useMemo(() => userColumns(), []);
 
   const refresh = () => qc.invalidateQueries({ queryKey: USERS_KEY });
 
   async function confirm() {
     const p = pending!;
+    const dialog = await loadDialog();
+    if (!selection.isCurrent(pendingOn)) throw new Error("The results changed. Select the current rows and try again.");
     if (p.kind === "one" && p.action === "deactivate") { await setStatus(p.user, false, true); return; }
-    await (await loadDialog()).confirmUserAction(p, role);
-    if (p.kind === "bulk") { setSelected(new Set()); setEveryMatch(false); }
+    await dialog.confirmUserAction(p, role);
+    if (p.kind === "bulk") selection.clear();
     await refresh();
   }
 
@@ -100,7 +98,7 @@ export function UsersPage() {
     finally { setChanging(null); void refresh(); }
   }
 
-  const ids = [...selected];
+  const ids = selection.scope.kind === "page" ? [...selection.scope.ids] : [];
   // What a bulk button acts on: the picked rows, or every match ("Select all N users"; the list's own search and filters).
   const scope = everyMatch
     ? { ids: [], count: total, filter: { ...(f.q ? { q: f.q } : {}), ...(f.role ? { role: selectionValues(f.role) } : {}), ...(f.status ? { status: selectionValues(f.status) } : {}) } }
@@ -116,36 +114,33 @@ export function UsersPage() {
       <FilterLayout busy={t.paging.busy} values={{ q: f.q, role: f.role, status: f.status }} defaults={FILTER_DEFAULTS} fields={FILTER_FIELDS}
         onApply={(values, options) => set(values, options)} description="Narrow this list to the people you need."
         filters={(draft, patch) => <UsersFilters draft={draft} patch={patch} facets={t.facets} />}>
-      {({ summary }) => <Panel toolbar={<Toolbar end={<><SavedViewsMenu /><ColumnsMenu columns={columns} hidden={t.hidden} onChange={t.setHidden} /></>}>{null}</Toolbar>}
-        flush icon={UsersIcon} title={VIEW_TITLE[(selectionValues(f.status).length === 1 ? selectionValues(f.status)[0] : "") as keyof typeof VIEW_TITLE]} count={t.count} description="Select rows for bulk actions" legend={LEGEND}>
+      {({ summary }) => <Panel flush icon={UsersIcon} title={VIEW_TITLE[(selectionValues(f.status).length === 1 ? selectionValues(f.status)[0] : "") as keyof typeof VIEW_TITLE]} count={t.count} description="Select rows for bulk actions" legend={LEGEND}>
         {summary}
-        {canAct && rows.length > 0 && (
-          // On a phone, with rows selected, the bar sticks under the top bar so the actions stay in reach while scrolling the cards.
-          // From 768 px it shows only with a selection (the header checkbox selects the page); a phone has no header row.
-          <div role="region" aria-label="Bulk actions" className={cn("flex min-h-12 flex-wrap items-center gap-2 border-b border-line bg-card px-3 py-2",
-            selected.size > 0 ? "max-md:sticky max-md:top-(--topbar-h) max-md:z-20" : "md:hidden")}>
+        <Toolbar end={<><SavedViewsMenu /><ColumnsMenu columns={columns} hidden={t.hidden} onChange={t.setHidden} /></>}
+          bulk={canAct ? { active: selection.scope.count > 0, pending: selection.pending, controls: <>
             <label className="flex items-center gap-2 text-body-sm text-fg-2">
-              <input type="checkbox" className="size-4 cursor-pointer accent-primary" checked={allOn} onChange={toggleAll} />
-              {everyMatch ? `All ${formatNumber(total)} selected` : selected.size > 0 ? `${selected.size} selected` : `Select all ${rows.length} on this page`}
+              <input type="checkbox" aria-label={`Select all ${rows.length} on this page`} className="size-4 cursor-pointer accent-primary" checked={allOn} onChange={selection.togglePage} />
+              {everyMatch ? `All ${formatNumber(total)} selected · matching current filters` : `${selection.scope.count} selected · on this page`}
             </label>
             {allOn && total > rows.length && (everyMatch
-              ? <Button size="sm" variant="link" className="mx-1" onClick={() => setEveryMatch(false)}>Select this page only</Button>
+              ? <Button size="sm" variant="link" className="mx-1" onClick={selection.selectPage}>Select this page only</Button>
               : total <= BULK_ALL_MAX
-                ? <Button size="sm" variant="link" className="mx-1" onClick={() => setEveryMatch(true)}>Select all {formatNumber(total)} users</Button>
+                ? <Button size="sm" variant="link" className="mx-1" onClick={selection.selectAll}>Select all {formatNumber(total)} users</Button>
                 : <span className="text-caption text-fg-3">Up to {formatNumber(BULK_ALL_MAX)} users at a time. Narrow the search or filters to select them all.</span>)}
-            {selected.size > 0 && <>
+            <>
               {can("user.edit") && <>
                 <Button size="sm" variant="secondary" onClick={() => setPending({ kind: "bulk", action: "activate", ...scope })}><Icon icon={ActiveUserIcon} />Activate</Button>
                 <Button size="sm" variant="caution" onClick={() => setPending({ kind: "bulk", action: "deactivate", ...scope })}><Icon icon={ErrorIcon} />Deactivate</Button>
                 <Button size="sm" variant="secondary" onClick={() => { setRole(roles.more ? "" : roles.names[0] ?? ""); setPending({ kind: "bulk", action: "assignRole", ...scope }); }}><Icon icon={KeyIcon} />Assign role</Button>
               </>}
               {can("user.delete") && <Button size="sm" variant="destructive" onClick={() => setPending({ kind: "bulk", action: "delete", ...scope })}>Delete</Button>}
-              <Button size="sm" variant="ghost" onClick={() => { setSelected(new Set()); setEveryMatch(false); }}>Clear selection</Button>
-            </>}
-          </div>
-        )}
+              <Button size="sm" variant="ghost" onClick={selection.clear}>Clear selection</Button>
+            </>
+          </> } : undefined}>
+          {canAct && rows.length > 0 && <label className="flex items-center gap-2 text-body-sm text-fg-2 md:hidden"><input type="checkbox" aria-label={`Select all ${rows.length} on this page`} disabled={selection.pending} checked={allOn} onChange={selection.togglePage} className="size-4 cursor-pointer accent-primary" />Select page</label>}
+        </Toolbar>
         <DataTable label="Users" rowHeight="identity" columns={columns} hidden={t.hidden} rows={rows} rowKey={(u) => u.id} loading={t.loading}
-          isSelected={(u) => selected.has(u.id)} sort={t.sort} onSortChange={t.onSortChange} paging={t.paging}
+          selection={canAct ? selection : undefined} rowLabel={(u) => u.name} sort={t.sort} onSortChange={t.onSortChange} paging={t.paging}
           error={t.loadError ? { title: "Couldn't load users", cause: errorText(t.loadError), onRetry: () => void t.query.refetch() } : null}
           empty={filtered
             ? { icon: UsersIcon, title: "No users match", description: "Change the search or filters, or clear them to see every user." }

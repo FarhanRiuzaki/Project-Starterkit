@@ -1,6 +1,6 @@
 "use client";
 
-import { type FocusEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { createContext, type FocusEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { Icon, type IconData } from "../ui/icon";
 import { ArrowDownIcon, ArrowUpIcon, ChevronsUpDownIcon } from "../ui/icons";
 import { cn } from "../lib/cn";
@@ -12,6 +12,10 @@ import { pageCount } from "../lib/paging";
 import { InfoTip } from "./info-tip";
 import { Pagination } from "./pagination";
 import { EmptyState, ErrorState } from "./states";
+import type { TableSelection } from "./use-table-selection";
+
+/** Also reaches a row menu's portalled items if the results start changing while it is open. */
+export const TableActionsPending = createContext(false);
 
 export type Column<T> = {
   key: string; header: string; cell: (r: T) => ReactNode;
@@ -134,6 +138,9 @@ type Props<T> = {
   paging?: DataTablePaging;
   /** Selected rows: --row-selected tint + 2 px primary mark on the left edge (spec §5.7). */
   isSelected?: (r: T) => boolean;
+  /** Shared selection owns the checkbox column on desktop and phone. */
+  selection?: TableSelection;
+  rowLabel?: (r: T) => string;
   /**
    * Row height (spec §5.7): `default` 44 (compact 36) for single-line rows; `identity` 52 (compact 44) for rows
    * whose first cell is an identity (28 px avatar + name + secondary line, e.g. developer + NIP). Use `identity`
@@ -167,7 +174,13 @@ type Props<T> = {
  * difference. The table semantics stay (explicit ARIA roles, which survive the phone's display change), so a screen
  * reader meets the same rows and cells on every width; on the card each meta value is preceded by its header.
  */
-export function DataTable<T>({ columns: all, rows, rowKey, label, loading, error, empty, sort, onSortChange, rowActions, paging, isSelected, rowHeight = "default", highlightNew = false, highlightScope, skeletonRows, hidden }: Props<T>) {
+export function DataTable<T>({ columns: supplied, rows, rowKey, label, loading, error, empty, sort, onSortChange, rowActions, paging, isSelected, selection, rowLabel, rowHeight = "default", highlightNew = false, highlightScope, skeletonRows, hidden }: Props<T>) {
+  const pending = !!paging?.busy || !!loading || !!error || !!selection?.pending;
+  const all: Column<T>[] = selection ? [{
+    key: "select", header: "Select", mobile: "lead", className: "w-8",
+    headerCell: <label className="inline-grid size-7 cursor-pointer place-items-center"><input type="checkbox" aria-label={`Select all ${rows.length} on this page`} disabled={pending} checked={selection.allOn} onChange={selection.togglePage} className="size-4 cursor-pointer accent-primary" /></label>,
+    cell: (row) => <label className="inline-grid size-7 cursor-pointer place-items-center"><input type="checkbox" aria-label={`Select ${rowLabel?.(row) ?? rowKey(row)}`} disabled={pending} checked={selection.has(rowKey(row))} onChange={() => selection.toggle(rowKey(row))} className="size-4 cursor-pointer accent-primary" /></label>,
+  }, ...supplied] : supplied;
   const fresh = useNewKeys(rows.map(rowKey), { enabled: highlightNew, scope: highlightScope });
   const allRoles = mobileRoles(all);
   const hide = hiddenColumns(hidden, all);
@@ -303,7 +316,7 @@ export function DataTable<T>({ columns: all, rows, rowKey, label, loading, error
                     <button type="button" onClick={() => toggle(c)} className={cn("inline-flex cursor-pointer items-center gap-1 rounded-xs hover:text-fg focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-primary outline-none", active && "text-fg-2")}>
                       {c.header}<Icon icon={sortIcon} className="size-3" />
                     </button>
-                  ) : c.headerCell ?? c.header}
+                  ) : roles[i] === "lead" ? <fieldset disabled={pending} inert={pending} className="contents">{c.headerCell ?? c.header}</fieldset> : c.headerCell ?? c.header}
                   {c.help && <InfoTip label={c.header}>{c.help}</InfoTip>}
                 </TableHead>
               );
@@ -317,18 +330,18 @@ export function DataTable<T>({ columns: all, rows, rowKey, label, loading, error
             : data.map((r) => {
                 const isNew = fresh.has(rowKey(r));
                 return (
-                <TableRow key={rowKey(r)} data-key={rowKey(r)} role="row" data-state={isSelected?.(r) ? "selected" : undefined}
+                <TableRow key={rowKey(r)} data-key={rowKey(r)} role="row" data-state={(selection ? selection.has(rowKey(r)) : isSelected?.(r)) ? "selected" : undefined}
                   data-new={isNew ? "true" : undefined}
                   className={cn(CARD_ROW, isNew && "motion-safe:animate-row-new")}>
                   {columns.map((c, i) => (
                     <TableCell key={c.key} role="cell" data-mobile={roles[i]} style={stickStyle(i)}
                       className={cn("max-w-80", rowHeight === "identity" && "h-(--row-h-identity)", ALIGN[c.align ?? "left"], c.align === "right" && "tabular", c.className, stickClass(i) && cn(stickClass(i), STICK_BODY), CARD_CELL, CARD_PLACE[roles[i]!])}>
-                      {roles[i] === "meta" && <MetaLabel>{c.header}</MetaLabel>}{c.cell(r)}
+                      {roles[i] === "meta" && <MetaLabel>{c.header}</MetaLabel>}{roles[i] === "lead" ? <fieldset disabled={pending} inert={pending} className="contents">{c.cell(r)}</fieldset> : c.cell(r)}
                     </TableCell>
                   ))}
                   {rowActions && (
                     <TableCell role="cell" data-mobile="actions" className={cn("w-px text-right", rowHeight === "identity" && "h-(--row-h-identity)", STICK.end, STICK_BODY, CARD_CELL, CARD_PLACE.actions)}>
-                      <div className="flex justify-end gap-1 opacity-0 transition-opacity duration-(--dur-fast) group-hover/row:opacity-100 group-focus-within/row:opacity-100 has-data-[state=open]:opacity-100 pointer-coarse:opacity-100 max-md:opacity-100">{rowActions(r)}</div>
+                      <TableActionsPending.Provider value={pending}><fieldset disabled={pending} inert={pending} className="contents"><div className="flex justify-end gap-1 opacity-0 transition-opacity duration-(--dur-fast) group-hover/row:opacity-100 group-focus-within/row:opacity-100 has-data-[state=open]:opacity-100 pointer-coarse:opacity-100 max-md:opacity-100">{rowActions(r)}</div></fieldset></TableActionsPending.Provider>
                     </TableCell>
                   )}
                 </TableRow>
