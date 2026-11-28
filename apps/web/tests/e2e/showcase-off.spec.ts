@@ -123,7 +123,7 @@ test("signed in: a hidden catalog page answers like a page the role can't open, 
   await expect(page.getByRole("navigation", { name: "Menu" }).getByRole("link", { name: "Dashboard" })).toBeVisible();
   await expect(designLinks(page)).toHaveCount(0);
   await page.keyboard.press("ControlOrMeta+k");
-  const palette = page.getByRole("dialog", { name: "Search pages" });
+  const palette = page.getByRole("dialog", { name: "Go to a page or task" });
   await palette.getByRole("combobox").fill("Design");
   await expect(palette.getByText("No pages or actions match.")).toBeVisible();
   await page.keyboard.press("Escape");
