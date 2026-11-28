@@ -98,6 +98,10 @@ test("zero: one line on Home and the same answer in the queue, by keyboard; the 
   for (const q of ["mine=1", "", "status=pending"]) expect(await (await viewer.request.get(`/api/approvals?${q}`)).json()).toEqual({ items: [], total: 0, page: 1, pageSize: 15 });
   await viewer.goto("/approvals");
   await expect(viewer.getByText("No requests yet")).toBeVisible();
+  // a page past the end with no rows at all goes back to page 1
+  await viewer.goto("/approvals?mine=1&page=3");
+  await expect(viewer).toHaveURL(/\/approvals\?mine=1$/);
+  await expect(waitingPanel(viewer)).toContainText("Nothing waits for your decision");
   await viewer.context().close();
 });
 
@@ -190,6 +194,8 @@ test("capped zero: Home and the queue say more may be waiting, with Narrow and A
   await expect(waitingPanel(page).getByRole("link", { name: "All requests" })).toHaveAttribute("href", "/approvals");
   await waitingPanel(page).getByRole("link", { name: "Narrow in Waiting for me" }).click();
   await expect(page).toHaveURL(/\/approvals\?mine=1$/);
+  // the page transition shows Home's copy over the queue for a moment: wait until only the queue's is left
+  await expect(page.getByText("More requests may be waiting for you.")).toHaveCount(1);
   await expect(page.getByText("More requests may be waiting for you.")).toBeVisible();
   await expect(page.getByText("None of the checked requests waits for you")).toBeVisible();
   await expect(page.getByText("Nothing waits for your decision")).toHaveCount(0);
