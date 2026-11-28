@@ -38,7 +38,7 @@ test("Users is one direct destination in expanded/collapsed navigation, palette 
   await expect(page.getByRole("menu", { name: "Users", exact: true })).toHaveCount(0);
   await page.getByRole("heading", { level: 1 }).click();
   await page.keyboard.press("Control+k");
-  const palette = page.getByRole("dialog", { name: "Search pages", exact: true });
+  const palette = page.getByRole("dialog", { name: "Go to a page or task", exact: true });
   await expect(palette.getByRole("option", { name: /^Users/ })).toHaveCount(1);
   await expect(palette.getByRole("option", { name: /^(All|Active|Inactive) users/ })).toHaveCount(0);
   await palette.getByRole("option", { name: /^Users/ }).click();

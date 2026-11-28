@@ -10,10 +10,10 @@ import { settleAnimations, signIn } from "./helpers";
  */
 test.use({ storageState: AUTH_STATE });
 
-const palette = (page: Page) => page.getByRole("dialog", { name: "Search pages", exact: true });
+const palette = (page: Page) => page.getByRole("dialog", { name: "Go to a page or task", exact: true });
 const h1 = (page: Page, name: string) => page.getByRole("heading", { level: 1, name, exact: true });
 const nav = (page: Page) => page.getByRole("navigation", { name: "Menu", exact: true });
-const searchButton = (page: Page) => page.getByRole("button", { name: "Search pages", exact: true });
+const searchButton = (page: Page) => page.getByRole("button", { name: "Go to a page or task", exact: true });
 
 async function load(page: Page, path: string, title: string) {
   await page.goto(path);

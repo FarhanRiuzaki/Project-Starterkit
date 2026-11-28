@@ -17,7 +17,7 @@ import { NavGlyph } from "./nav-icon";
 import { useNavHref } from "./sidebar";
 
 const PLACEHOLDER = "Search pages";
-const SEARCH_BUTTON = `[data-shell-header] button[aria-label="${PLACEHOLDER}"]`;
+const SEARCH_BUTTON = '[data-shell-header] button[aria-label="Go to a page or task"]';
 
 /**
  * The ⌘K dialog (cmdk). Loaded on first open by CommandPalette, so cmdk is not in any route's first load. On a phone it
@@ -32,9 +32,9 @@ const SEARCH_BUTTON = `[data-shell-header] button[aria-label="${PLACEHOLDER}"]`;
  */
 export function PaletteDialog({ open, onOpenChange, noSpace }: { open: boolean; onOpenChange: (o: boolean) => void; noSpace: boolean }) {
   const router = useRouter();
-  const { perms } = useAuth();
+  const { perms, showcase } = useAuth();
   const navHref = useNavHref();
-  const actions = actionsFor(perms, noSpace);
+  const actions = actionsFor(perms, noSpace, showcase);
   const opener = useRef<HTMLElement | null>(null);
   const leaving = useRef(false);
   const go = (href: string) => {
@@ -54,7 +54,7 @@ export function PaletteDialog({ open, onOpenChange, noSpace }: { open: boolean; 
           // Not when the focus is already elsewhere: the shortcut list opened from the palette holds it.
           if (!leaving.current && document.activeElement === document.body) focusBack(opener.current, document, { fallbacks: [SEARCH_BUTTON] });
         }}>
-        <DialogTitle className="sr-only">Search pages</DialogTitle>
+        <DialogTitle className="sr-only">Go to a page or task</DialogTitle>
         <Command label="Command palette">
           <CommandInput placeholder={PLACEHOLDER} aria-label={PLACEHOLDER} />
           <CommandCount />
@@ -62,7 +62,7 @@ export function PaletteDialog({ open, onOpenChange, noSpace }: { open: boolean; 
             <CommandEmpty>No pages or actions match.</CommandEmpty>
             <CommandGroup heading="Pages">
               {/* A submenu's pages follow their item ("Design system / Forms"); a child on the item's own path is the item. */}
-              {navFor(perms, noSpace).flatMap((s) => s.items).flatMap((n) => [n, ...(n.children ?? []).filter((c) => c.href !== n.href)
+              {navFor(perms, noSpace, showcase).flatMap((s) => s.items).flatMap((n) => [n, ...(n.children ?? []).filter((c) => c.href !== n.href)
                 .map((c) => ({ href: c.href, label: `${n.label} / ${c.label}`, icon: n.icon, shortcut: "" }))]).map((n) => (
                 <CommandItem key={n.href} value={`${n.label} ${n.href}`} onSelect={() => go(n.href)}>
                   <NavGlyph icon={n.icon} />{n.label}{n.shortcut && <span className="ml-auto"><Kbd keys={goKeys(n.shortcut)} /></span>}

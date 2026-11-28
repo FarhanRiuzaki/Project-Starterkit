@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { openSpace } from "@/lib/server/page-guard";
+import { SpaceScopeProvider } from "@/lib/client/page-scope";
 
 /**
  * Every page of one space (/spaces/<id>/…): a caller who can't open the space (not a member, no `space.view`, no such
@@ -8,6 +9,7 @@ import { openSpace } from "@/lib/server/page-guard";
  * the response has started). openSpace is cached per request, so the page's own read costs no second call.
  */
 export default async function SpaceLayout({ children, params }: { children: React.ReactNode; params: Promise<{ spaceId: string }> }) {
-  if (!(await openSpace((await params).spaceId))) notFound();
-  return children;
+  const space = await openSpace((await params).spaceId);
+  if (!space) notFound();
+  return <SpaceScopeProvider space={{ id: space.id, name: space.name }}>{children}</SpaceScopeProvider>;
 }
