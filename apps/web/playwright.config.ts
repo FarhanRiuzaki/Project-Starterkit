@@ -41,6 +41,7 @@ process.env.E2E_DB = DB;
 
 export default defineConfig({
   testDir: "tests/e2e",
+  testIgnore: /product-capture\.spec\.ts/,
   outputDir: path.join(SCRATCH, "test-results"),
   reporter: [["list"]],
   workers: 1,
@@ -73,7 +74,7 @@ export default defineConfig({
       reuseExistingServer: process.env.E2E_REUSE === "1",
       timeout: 300_000,
       env: {
-        NEXT_DIST_DIR: ".next-e2e", SESSION_SECRET: randomBytes(32).toString("base64url"),
+        NEXT_DIST_DIR: process.env.NEXT_DIST_DIR ?? ".next-e2e", SESSION_SECRET: randomBytes(32).toString("base64url"),
         API_BASE_URL: `http://127.0.0.1:${API_PORT}`, APP_URL: `http://localhost:${PORT}`, INTERNAL_API_TOKEN, OAUTH_MOCK: "true",
       },
     },

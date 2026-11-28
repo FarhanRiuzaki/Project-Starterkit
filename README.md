@@ -246,6 +246,10 @@ visual change, update the macOS ones with `bunx playwright test ds --update-snap
 Linux ones from the `playwright-<shard>` artifact of the failing CI run (`test-results/ds-*/ds-*-actual.png`); review both by
 eye and commit them next to the others.
 
+Product screenshots (Users list, User detail and Dashboard, desktop and phone, light and dark) use a separate
+[capture fixture](apps/web/tests/e2e/capture/README.md) with fixed seeded dates and matched server/browser clocks.
+Its dedicated database, regeneration command and zero-diff repeat check are documented there.
+
 ## Architecture
 
 ```
