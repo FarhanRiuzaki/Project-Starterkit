@@ -32,6 +32,9 @@ export function TopBar({ mark, wordmark, space }: { mark: ReactNode; wordmark: R
   const list = crumbs(path, perms, showcase);
   const sub = isSubPage(path);
   const trail = useTrail(path);
+  // A sub-page opened from a view of its own nav page (an approval request from the queue's filters and page) sends
+  // the nav crumb there too: on a phone the nav crumb is the only one shown, so it must not lose the view.
+  const view = sub && trail[0]?.href && list[0] && new URL(trail[0].href, "http://x").pathname === list[0].href ? trail[0].href : null;
   const headerTime = refreshScope(path) && (path === "/" || path === "/me/sessions");
   return (
     <div data-shell-header data-time-controls={headerTime ? "visible" : undefined} data-print="hide" className="flex min-h-14 shrink-0 flex-wrap items-center gap-3 border-b border-line px-6 max-md:sticky max-md:top-0 max-md:z-30 max-md:gap-x-2 max-md:gap-y-0 max-md:min-h-(--topbar-h) max-md:bg-sheet max-md:px-3 max-md:pt-safe">
@@ -39,7 +42,7 @@ export function TopBar({ mark, wordmark, space }: { mark: ReactNode; wordmark: R
       <span className="contents md:hidden">{mark}</span>
       {/* A route without crumbs keeps the spacer but no empty landmark. */}
       {list.length === 0 ? <div className="flex-1" /> : <nav aria-label="Breadcrumb" className="min-w-0 flex-1 max-md:min-h-14 max-md:content-center">
-        <CrumbList items={[...list, ...(sub ? trail : [])]} sub={sub} navHref={navHref} />
+        <CrumbList items={[...list, ...(sub ? trail : [])]} sub={sub} navHref={view ? (href) => (href === list[0]!.href ? view : navHref(href)) : navHref} />
       </nav>}
       <div className={cn("md:flex md:h-10 md:w-100 xl:w-128 md:shrink-0 md:items-center md:justify-end", headerTime ? "max-md:order-last max-md:w-full max-md:pb-2" : "max-md:hidden")}><TimeControls /></div>
       <button type="button" onClick={openPalette} aria-label={SEARCH}

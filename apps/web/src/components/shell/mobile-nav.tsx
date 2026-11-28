@@ -9,7 +9,7 @@ import { markNavigation } from "./arrival-focus";
 import { usePathname, useSearchParams } from "next/navigation";
 import type { ReactNode } from "react";
 import { useAuth } from "@/lib/client/auth-context";
-import { activeChild, navFor, onItem } from "@/lib/shared/nav";
+import { activeChild, listsViews, navFor, onItem } from "@/lib/shared/nav";
 import { NavGlyph } from "./nav-icon";
 import { AccountMenu } from "./account-menu";
 import { useNavHref, useNoSpace } from "./sidebar";
@@ -61,7 +61,7 @@ export function MobileNav({ wordmark, space }: { wordmark: ReactNode; space?: Re
                       <span className="min-w-0 flex-1 truncate">{n.label}</span>
                     </Link>
                   </DrawerClose>
-                  {active && n.children && (
+                  {(active || listsViews(n)) && n.children && (
                     <div className="nav-tree ml-4.5 grid gap-0.5 pl-3">
                       {n.children!.map((c) => (
                         <DrawerClose key={c.href} asChild>

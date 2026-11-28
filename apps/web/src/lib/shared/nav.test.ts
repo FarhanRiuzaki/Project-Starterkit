@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { actionsFor, activeChild, crumbs, isActive, isShowcasePath, isSubPage, NAV, navFor, onItem, pagePerm, spaceEntry, type NavItem } from "./nav";
+import { actionsFor, activeChild, crumbs, isActive, isShowcasePath, isSubPage, listsViews, NAV, navFor, onItem, pagePerm, spaceEntry, type NavItem } from "./nav";
 import { DEFAULT_PREFS, viewHref } from "./prefs";
 import { PERMISSIONS } from "@starterkit/shared/permissions";
 
@@ -224,5 +224,11 @@ describe("palette actions (actionsFor)", () => {
       expect(a.href.startsWith(`${n.href}/`)).toBe(true);
       expect(pagePerm(a.href)).not.toBeNull();
     }
+  });
+});
+
+describe("listsViews: children listed at all times", () => {
+  it("only Approvals, whose children are views of its own page (Waiting for me is always in the navigation, D5)", () => {
+    expect(NAV.filter(listsViews).map((n) => n.label)).toEqual(["Approvals"]);
   });
 });
