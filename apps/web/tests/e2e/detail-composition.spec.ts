@@ -1,7 +1,7 @@
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
 import type { RequestViewDto } from "@starterkit/shared/contracts/approvals";
 import { AUTH_STATE } from "./global-setup";
-import { axeSerious, csrfOf, expectNoHorizontalScroll, SEED, settleAnimations, signIn } from "./helpers";
+import { axeSerious, csrfOf, demoIds, expectNoHorizontalScroll, SEED, settleAnimations, signIn } from "./helpers";
 
 // W2-1 (D9 composition): User detail puts what an admin acts on before reference, and an empty section is one line;
 // the approval request shows what was said before the decision, and its facts stay label-beside-value on a phone.
@@ -80,6 +80,26 @@ test("User detail: empty sections are one line with their action, and come back 
     // Leave the shared users list as it was for the specs that measure it.
     expect((await page.request.delete(`/api/users/${user.id}`, { headers })).ok()).toBe(true);
   }
+});
+
+test("User detail: the pointer to Spaces shows only to a viewer who sees the Spaces section", async ({ page, browser, baseURL }) => {
+  const { admin } = await demoIds(baseURL);
+  const pointer = "Roles inside a space are under Spaces above.";
+  // Superadmin (space.view): Spaces is there, and so is the pointer to it.
+  await page.goto(`/users/${admin}`);
+  await expect(section(page, "Spaces")).toBeVisible();
+  await expect(section(page, "Effective permissions").getByText(pointer, { exact: true })).toBeVisible();
+  // Viewer (user.view and audit.view, no space.view): no Spaces section, so no pointer to it.
+  const context = await browser.newContext({ baseURL, storageState: { cookies: [], origins: [] } });
+  try {
+    const viewer = await context.newPage();
+    await signIn(viewer, "viewer@example.com");
+    await viewer.waitForURL("/");
+    await viewer.goto(`/users/${admin}`);
+    await expect(section(viewer, "Effective permissions")).toBeVisible();
+    await expect(viewer.getByRole("heading", { name: "Spaces", exact: true, level: 2 })).toHaveCount(0);
+    await expect(viewer.getByText(pointer, { exact: true })).toHaveCount(0);
+  } finally { await context.close(); }
 });
 
 test.describe("approval request", () => {

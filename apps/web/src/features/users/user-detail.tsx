@@ -169,7 +169,8 @@ export function UserDetail({ id }: { id: string }) {
           const have = [...m.actions.filter((a) => granted.has(`${m.key}.${a}`)), ...added];
           return { label: m.key === "space" ? "Space (app-wide)" : permissionLabel(m.key), value: have.length ? have.map(permissionLabel).join(", ") : "No access" };
         })} />
-        <p className="mt-3 text-caption text-fg-3">Roles inside a space are under Spaces above.</p>
+        {/* Only when the Spaces section above is there for this viewer (space.view). */}
+        {can("space.view") && <p className="mt-3 text-caption text-fg-3">Roles inside a space are under Spaces above.</p>}
       </Panel>
       {/* History last; with no entries it is its one header line (ui-standard §1b), View history still there. */}
       {can("audit.view") && u.recentActivity && (
