@@ -213,4 +213,32 @@ describe("waiting for me at scale", () => {
     expect(facets.queries).toBeLessThan(15);
     expect(ms).toBeLessThan(budget(2000));
   });
+
+  it("past the 500-request window the answer is incomplete (totalCapped), never an empty complete one; narrowing finds a request beyond it; who sees nothing gets no hint", async () => {
+    const asker = (await db.select({ id: users.id }).from(users).where(eq(users.username, "asker")))[0]!.id;
+    const chain = (who: string): Level[] => [{ name: "", groups: [{ roles: [], users: [who], need: { kind: "any" } }] }];
+    const at = (i: number) => new Date(Date.UTC(2026, 0, 1) + i * 1000);
+    const row = (i: number, label: string, who: string) => ({
+      id: Bun.randomUUIDv7(), module: "projects", kind: "archive", subjectId: Bun.randomUUIDv7(), label, href: null, context: {},
+      requestedBy: asker, workflowName: "Archive check", ruleName: "Otherwise", chain: chain(who), requestedAt: at(i),
+    });
+    // 501 older requests a2 can see but not decide (a1 decides them), then one a2 decides, newer than all of them
+    const beyond = row(600, "Beyond the window", ids.a2);
+    await db.insert(approvalRequests).values([...Array.from({ length: 501 }, (_, i) => row(i, `Project ${i}`, ids.a1)), beyond]);
+    const page = (q: string, token: string) => json<Page<ApprovalRowDto>>(call("GET", `/v1/approvals?${q}`, { token }));
+
+    const capped = await page("mine=1", t.a2);
+    expect(capped).toMatchObject({ items: [], total: 0, totalCapped: true });
+    const narrowed = await page(`mine=1&q=${encodeURIComponent("Beyond")}`, t.a2);
+    expect(narrowed.items.map((x) => x.id)).toEqual([beyond.id]);
+    expect(narrowed.total).toBe(1);
+    expect(narrowed.totalCapped).toBeUndefined();
+    // a1 decides the first 500 of them: the result has rows, yet stays incomplete
+    const some = await page("mine=1", t.a1);
+    expect(some.total).toBe(500);
+    expect(some.totalCapped).toBe(true);
+    // the viewer can't open projects: nothing, complete, and no sign that 502 requests wait
+    for (const q of ["mine=1", "", "status=pending"]) expect(await page(q, t.viewer)).toEqual({ items: [], total: 0, page: 1, pageSize: 15 });
+    expect(await json(call("GET", "/v1/approvals/facets?mine=1", { token: t.viewer }))).toEqual({ status: {}, trigger: {} });
+  });
 });
