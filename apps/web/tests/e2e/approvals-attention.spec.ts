@@ -44,11 +44,11 @@ async function as(browser: Browser, state: string): Promise<Page> {
 }
 const home = (page: Page) => page.getByRole("region", { name: "Waiting for me" });
 const waitingPanel = (page: Page) => page.locator("section").filter({ has: page.getByRole("heading", { level: 2, name: "Waiting for me" }) });
-/** The panel's count badge, or undefined when it shows none. */
-const countOf = async (page: Page) => {
-  const badge = waitingPanel(page).locator("header [data-slot=count-badge]");
-  return (await badge.count()) ? (await badge.first().textContent())?.trim() : undefined;
-};
+/**
+ * The visible Waiting for me panel's count badge, read through retrying assertions only: the panel filter goes by the
+ * heading's role, so a page still held hidden by the page transition (rows and count already in the DOM) never matches.
+ */
+const countBadge = (page: Page) => waitingPanel(page).locator("header [data-slot=count-badge]");
 /** The row the focused element sits in (its data-key), or the focused element's tag when it is not in a row. */
 const focusedRow = (page: Page) => page.evaluate(() => document.activeElement?.closest<HTMLElement>("tr[data-key]")?.dataset.key ?? document.activeElement?.tagName ?? null);
 const rowOf = (page: Page, label: string) => page.locator("tr[data-key]").filter({ hasText: label });
@@ -106,12 +106,11 @@ test("one and more: Home and the queue show the same rows and exact count; a dec
   await page.goto("/");
   await expect(waitingPanel(page)).toContainText("Borobudur");
   for (const name of PROJECTS) await expect(waitingPanel(page)).toContainText(name);
-  const onHome = await countOf(page);
-  expect(onHome).toBe("4");
+  await expect(countBadge(page)).toHaveText("4");
   await waitingPanel(page).getByRole("link", { name: "Open Waiting for me" }).click();
   await expect(page).toHaveURL(/\/approvals\?mine=1$/);
-  await expect(page.locator("tr[data-key]")).toHaveCount(4);
-  expect(await countOf(page)).toBe(onHome);
+  await expect(waitingPanel(page).locator("tr[data-key]")).toHaveCount(4);
+  await expect(countBadge(page)).toHaveText("4");
 
   // decide Alpha from Home: Home is not the queue, so the page stays and focus goes to its heading, not the body
   await page.goto("/");
@@ -122,7 +121,7 @@ test("one and more: Home and the queue show the same rows and exact count; a dec
   await page.getByRole("navigation", { name: "Menu" }).getByRole("link", { name: "Dashboard" }).click();
   await expect(page).toHaveURL("/");
   await expect(waitingPanel(page)).not.toContainText("W1-8 Alpha");
-  expect(await countOf(page)).toBe("3");
+  await expect(countBadge(page)).toHaveText("3");
   await page.context().close();
 });
 
@@ -186,11 +185,13 @@ test("capped zero: Home and the queue say more may be waiting, with Narrow and A
   const notice = waitingPanel(page).getByText("More requests may be waiting for you.");
   await expect(notice).toBeVisible();
   await expect(page.getByText("Nothing waits for your decision")).toHaveCount(0);
-  expect(await countOf(page), "no count for an incomplete zero").toBeUndefined();
+  await expect(countBadge(page), "no count for an incomplete zero").toHaveCount(0);
   await expect(waitingPanel(page).getByRole("link", { name: "All requests" })).toHaveAttribute("href", "/approvals");
   await waitingPanel(page).getByRole("link", { name: "Narrow in Waiting for me" }).click();
   await expect(page).toHaveURL(/\/approvals\?mine=1$/);
-  // the page transition shows Home's copy over the queue for a moment: wait until only the queue's is left
+  // the page transition shows Home's copy over the queue for a moment: wait for the queue to be shown (its heading
+  // is readable by role only then), then until Home's leaving copy is gone
+  await expect(page.getByRole("heading", { level: 1, name: "Approvals" })).toBeVisible();
   await expect(page.getByText("More requests may be waiting for you.")).toHaveCount(1);
   await expect(page.getByText("More requests may be waiting for you.")).toBeVisible();
   await expect(page.getByText("None of the checked requests waits for you")).toBeVisible();
