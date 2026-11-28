@@ -100,12 +100,13 @@ function ProjectForm({ project }: { project?: ProjectDto }) {
           { value: "active", label: "Active", description: "In use." },
           { value: "archived", label: "Archived", description: "Put away. It can be made active again later." },
         ]} />}
+        </fieldset>
         {error && <p role="alert" className="text-body-sm text-down-ink">{error}</p>}
+        {/* Outside the busy fieldset: a disabled fieldset disables its buttons natively, which drops their focus. */}
         <FormFooter className="md:-mx-6 md:-mb-6 md:px-6"
-          primary={<Button type="submit" disabled={busy} aria-busy={busy || undefined}>{busy && <Icon icon={SpinnerIcon} className="motion-safe:animate-spin" />}{project ? "Save project" : "Create project"}</Button>}
+          primary={<Button type="submit" pending={busy}>{busy && <Icon icon={SpinnerIcon} className="motion-safe:animate-spin" />}{project ? "Save project" : "Create project"}</Button>}
           cancel={busy ? <Button type="button" variant="ghost" disabled>Cancel</Button>
             : <Button asChild variant="ghost"><Link href={project ? projectPage(project.id) : "/projects"}>Cancel</Link></Button>} />
-        </fieldset>
       </form>
       {guard.leaving && (
         <LazyConfirmActionDialog open onOpenChange={(o) => { if (!o) guard.stay(); }} auditFields={false} reasons={[]} destructive title="Leave without saving"

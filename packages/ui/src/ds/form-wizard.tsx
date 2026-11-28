@@ -104,7 +104,7 @@ export function FormWizard({ steps, check, onSubmit, submitLabel, error, label, 
         <div key={s.id} className="grid max-w-xl gap-4">{s.content}</div>
         {error && <p role="alert" className="text-body-sm text-down-ink">{error}</p>}
         <FormFooter sticky={stickyActions} className="md:-mx-6 md:-mb-6 md:px-6"
-          primary={<Button type="submit" disabled={busy} aria-busy={busy || undefined}>
+          primary={<Button type="submit" pending={busy}>
             {busy && <Icon icon={SpinnerIcon} className="motion-safe:animate-spin" />}{last ? submitLabel : "Continue"}
           </Button>}
           back={current > 0 && <Button type="button" variant="secondary" disabled={busy} onClick={() => go(current - 1)}>Back</Button>} />

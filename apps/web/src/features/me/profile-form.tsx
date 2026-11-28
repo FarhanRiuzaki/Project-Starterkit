@@ -98,7 +98,7 @@ function Form({ user }: { user: MeDto }) {
       </FormSection>
       {error && <p role="alert" className="mb-4 text-body-sm text-down-ink">{error}</p>}
       <FormFooter className="md:-mx-6 md:-mb-6 md:px-6"
-        primary={<BlockedButton type="submit" reason={dirty ? null : "Change a field to save."} disabled={busy} aria-busy={busy || undefined}>{busy && <Icon icon={SpinnerIcon} className="motion-safe:animate-spin" />}Save profile</BlockedButton>}
+        primary={<BlockedButton type="submit" reason={dirty ? null : "Change a field to save."} pending={busy}>{busy && <Icon icon={SpinnerIcon} className="motion-safe:animate-spin" />}Save profile</BlockedButton>}
         cancel={<Button type="button" variant="ghost" disabled={busy} onClick={() => { f.reset(); setCurrentPassword(""); setPwError(false); setError(null); }}>Cancel</Button>} />
       {guard.leaving && (
         <LazyConfirmActionDialog open onOpenChange={(o) => { if (!o) guard.stay(); }} auditFields={false} reasons={[]} destructive title="Leave without saving"
