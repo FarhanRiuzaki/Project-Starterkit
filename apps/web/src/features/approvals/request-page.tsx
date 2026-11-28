@@ -105,7 +105,7 @@ export function RequestPage({ id }: { id: string }) {
                       placeholder={r.blocked ? "Why you approve what is left" : "What you checked"} />
                   </Field>
                   {r.blocked && <Notice>{r.blocked} As Superadmin you can approve what is left by override, with a reason; it is recorded.</Notice>}
-                  <span className="flex flex-wrap gap-2">
+                  <span className={busy ? "flex flex-wrap gap-2 [&_button[aria-disabled=true]]:opacity-40" : "flex flex-wrap gap-2"}>
                     {r.blocked ? (
                       <BlockedButton type="button" variant="secondary" reason={note.trim() ? null : "Give the reason for the override."} aria-disabled={!!busy || undefined} aria-busy={busy === "override" || undefined} onClick={() => void decide("override")}>{spin("override")}Override and approve</BlockedButton>
                     ) : <>

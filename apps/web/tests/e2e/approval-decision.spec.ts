@@ -87,14 +87,23 @@ for (const failure of ["network", "conflict", "validation"] as const) test(`${fa
   if (testInfo.project.use.hasTouch) await approve.tap(); else await page.keyboard.press("Enter");
   await expect(approve).toHaveAttribute("aria-busy", "true");
   await expect(approve).toBeFocused();
+  const reject = page.getByRole("button", { name: "Reject", exact: true });
+  // Pending aria-disabled actions match Button's native disabled opacity without dropping focus.
+  for (const button of [approve, reject]) {
+    await expect(button).toHaveAttribute("aria-disabled", "true");
+    await expect(button).toHaveCSS("opacity", "0.4");
+  }
   // Native dispatch exercises the busy guard without Playwright refusing an aria-disabled control.
   await approve.evaluate(el => (el as HTMLButtonElement).click());
+  await reject.evaluate(el => (el as HTMLButtonElement).click());
   expect(attempts).toBe(1);
   release();
   const alert = panel(page, "Your decision").getByRole("alert");
   await expect(alert).toBeVisible();
   await expect(note).toHaveValue(text);
   await expect(approve).toBeFocused();
+  await expect(approve).toHaveCSS("opacity", "1");
+  await expect(reject).toHaveCSS("opacity", "1");
   expect(await scroll(page)).toEqual(before);
   expect(await approve.boundingBox()).toEqual(position);
   await unobscured(approve);
