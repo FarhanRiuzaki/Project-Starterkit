@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activeChild, crumbs, isActive, isSubPage, NAV, navFor, onItem, pagePerm, spaceEntry, type NavItem } from "./nav";
+import { actionsFor, activeChild, crumbs, isActive, isSubPage, NAV, navFor, onItem, pagePerm, spaceEntry, type NavItem } from "./nav";
 import { DEFAULT_PREFS, viewHref } from "./prefs";
 import { PERMISSIONS } from "@starterkit/shared/permissions";
 
@@ -179,5 +179,23 @@ describe("Approvals and Workflows", () => {
     for (const p of ["/workflows", "/workflows/rules", "/workflows/0190f5a0-0000-7000-8000-000000000001"]) expect(pagePerm(p)).toBe("workflow.view");
     expect(pagePerm("/approvals/0190f5a0-0000-7000-8000-000000000001")).toBeNull();
     expect(labels(new Set(["user.view"]))).not.toContain("Workflows");
+  });
+});
+
+describe("palette actions (actionsFor)", () => {
+  it("Create user only for user.create; a viewer with user.view alone sees the Users page but not the action", () => {
+    const labels = (perms: string[]) => actionsFor(new Set(perms) as Parameters<typeof actionsFor>[0]).map((a) => a.label);
+    expect(labels(["user.view", "user.create"])).toEqual(["Create user"]);
+    expect(labels(["user.view"])).toEqual([]);
+    expect(labels(["user.view", "audit.view"])).toEqual([]); // the demo Viewer
+    expect(labels(["project.view", "project.create", "user.view", "user.create"])).toEqual(["Create project", "Create user"]);
+    expect(labels([])).toEqual([]);
+  });
+
+  it("every action is a page below its item whose page permission pagePerm names (architecture.test.ts checks its page.tsx)", () => {
+    for (const n of NAV) for (const a of n.actions ?? []) {
+      expect(a.href.startsWith(`${n.href}/`)).toBe(true);
+      expect(pagePerm(a.href)).not.toBeNull();
+    }
   });
 });
