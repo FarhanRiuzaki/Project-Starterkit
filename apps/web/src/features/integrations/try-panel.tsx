@@ -93,9 +93,9 @@ export function TryPanel({ id, operations }: { id: string; operations: readonly 
                   ))}
                 </dl>
               )}
-              {(res.response !== null || res.raw) && (
+              {res.response !== null && (
                 <ScrollFade className="max-h-96 rounded-lg border border-line bg-tray" tabIndex={0} aria-label="The provider's answer">
-                  <pre className="p-3 font-mono text-caption text-fg">{res.response !== null ? JSON.stringify(res.response, null, 2) : res.raw}</pre>
+                  <pre className="p-3 font-mono text-caption text-fg">{JSON.stringify(res.response, null, 2)}</pre>
                 </ScrollFade>
               )}
             </div>

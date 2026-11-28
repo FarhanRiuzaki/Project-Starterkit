@@ -14,6 +14,7 @@ import { decryptSecret, encryptSecret } from "../../kernel/crypto";
 import { db } from "../../kernel/db";
 import { connectorTokenLock } from "../../kernel/locks";
 import { CallDraft, type CallMeta, type FullCall, tokenTail } from "./call-log";
+import { egressProblem, redirected } from "./egress";
 import { openResponse, sealRequest } from "./profile";
 import { connectorExternalIds, connectorTokens, tokenAad } from "./schema";
 import type { Secrets } from "./service";
@@ -63,6 +64,8 @@ export async function accessToken(connectorId: string, env: Environment, setting
   const refuse = (m: string): never => { logged.finish({ outcome: "not_sent", message: m }); throw new NotSent(m); };
   if (!settings.baseUrl) refuse("Enter this environment's address first.");
   if (!secrets.clientId || !secrets.clientSecret) refuse("Set the client ID and client secret of this environment first.");
+  const blocked = await egressProblem(settings.baseUrl);
+  if (blocked) refuse(blocked);
   const out: { done?: Finish } = {};
   try {
     return await db.transaction(async (tx) => {
@@ -77,7 +80,7 @@ export async function accessToken(connectorId: string, env: Environment, setting
       let res: Response;
       logged.send(); // its time and duration count from here, not from the wait for the token lock
       try {
-        res = await fetch(url, { method: "POST", body: TOKEN_BODY, signal: AbortSignal.timeout(TOKEN_TIMEOUT_MS), ...tlsOf(settings, secrets), headers });
+        res = await fetch(url, { method: "POST", body: TOKEN_BODY, redirect: "manual", signal: AbortSignal.timeout(TOKEN_TIMEOUT_MS), ...tlsOf(settings, secrets), headers });
       } catch (e) {
         const f = failure(e, TOKEN_TIMEOUT_MS);
         const message = f.message.replace("No answer from the provider", "No token from the provider");
@@ -92,6 +95,7 @@ export async function accessToken(connectorId: string, env: Environment, setting
       const shown = body ? { ...pick(body, TOKEN_KEPT), ...(token ? { access_token: tokenTail(token) } : {}) } : null;
       full.response = { status: res.status, headers: headersOf(res.headers), raw: shown ? JSON.stringify(shown) : null, json: shown };
       const answered = (outcome: "ok" | "rejected", message: string): Finish => ({ outcome, httpStatus: res.status, message, requestMasked, responseMasked: shown, full });
+      if (res.status >= 300 && res.status < 400) { out.done = answered("rejected", redirected(res.status)); throw new NotSent(out.done.message); }
       if (!res.ok) { out.done = answered("rejected", `The provider refused the credentials (HTTP ${res.status}).`); throw new NotSent(out.done.message); }
       if (!token) { out.done = answered("rejected", "The provider's token answer has no access token."); throw new NotSent(out.done.message); }
       const life = Math.min(3600, Math.max(1, Number(body?.expires_in) || 300)); // a token that claims longer is asked again within the hour
@@ -137,6 +141,8 @@ export async function sendOperation(i: { connectorId: string; env: Environment; 
   if (!s.clientId || !s.clientSecret || !s.publicKey) {
     return done({ outcome: "not_sent", status: null, externalId: null, json: null, raw: null, message: "Set this environment's client ID, client secret and the provider's public key first." });
   }
+  const blocked = await egressProblem(i.settings.baseUrl);
+  if (blocked) return done({ outcome: "not_sent", status: null, externalId: null, json: null, raw: null, message: blocked });
   let token: string;
   try {
     token = (await accessToken(i.connectorId, i.env, i.settings, s, i.call)).token;
@@ -169,10 +175,14 @@ export async function sendOperation(i: { connectorId: string; env: Environment; 
   let res: Response;
   logged.send();
   try {
-    res = await fetch(url, { method: i.op.method, ...(body === null ? {} : { body }), signal: AbortSignal.timeout(i.op.timeoutMs), ...tlsOf(i.settings, s), headers });
+    res = await fetch(url, { method: i.op.method, ...(body === null ? {} : { body }), redirect: "manual", signal: AbortSignal.timeout(i.op.timeoutMs), ...tlsOf(i.settings, s), headers });
   } catch (e) {
     const f = failure(e, i.op.timeoutMs);
     return done({ outcome: f.sent ? "timeout" : "not_sent", status: null, externalId, json: null, raw: null, message: f.message });
+  }
+  if (res.status >= 300 && res.status < 400) {
+    full.response = { status: res.status, headers: headersOf(res.headers), raw: null, json: null };
+    return done({ outcome: "rejected", status: res.status, externalId, json: null, raw: null, message: redirected(res.status) });
   }
   let text: string;
   try {

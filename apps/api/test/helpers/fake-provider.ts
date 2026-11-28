@@ -26,8 +26,11 @@ function selfSigned() {
 
 export type FakeProvider = { url: string; cert: string; publicKey: string; clientId: string; clientSecret: string; tokens: number; calls: string[]; stop: () => void };
 
-/** `tokenAnswer`: the token endpoint answers this text as it is (its own JSON spelling) instead of its token. */
-export function fakeProvider(o: { clientId?: string; clientSecret?: string; tokenAnswer?: string } = {}): FakeProvider {
+/**
+ * `tokenAnswer`: the token endpoint answers this text as it is (its own JSON spelling) instead of its token;
+ * `tokenRedirect`: it answers 302 to this address. `/redirect` answers 302 to the cloud metadata address.
+ */
+export function fakeProvider(o: { clientId?: string; clientSecret?: string; tokenAnswer?: string; tokenRedirect?: string } = {}): FakeProvider {
   const { cert: crt, key } = selfSigned();
   const pair = generateKeyPairSync("rsa", { modulusLength: 2048, publicKeyEncoding: { type: "spki", format: "pem" }, privateKeyEncoding: { type: "pkcs8", format: "pem" } });
   const p = { clientId: o.clientId ?? "client-1", clientSecret: o.clientSecret ?? "s3cret-value", tokens: 0, calls: [] as string[] };
@@ -38,6 +41,7 @@ export function fakeProvider(o: { clientId?: string; clientSecret?: string; toke
       const u = new URL(req.url);
       if (u.pathname === "/oauth/token") {
         p.tokens++;
+        if (o.tokenRedirect) return new Response(null, { status: 302, headers: { Location: o.tokenRedirect } });
         await Bun.sleep(50);
         const want = "Basic " + Buffer.from(`${p.clientId}:${p.clientSecret}`).toString("base64");
         if (req.headers.get("authorization") !== want) return Response.json({ error: "unauthorized", echo: req.headers.get("authorization") }, { status: 401 });
@@ -45,6 +49,7 @@ export function fakeProvider(o: { clientId?: string; clientSecret?: string; toke
         return Response.json({ access_token: token, expires_in: 300 });
       }
       p.calls.push(u.pathname);
+      if (u.pathname === "/redirect") return new Response(null, { status: 302, headers: { Location: "http://169.254.169.254/latest/meta-data/" } });
       if (u.pathname === "/html") return new Response("<html>bad gateway</html>", { status: 502 });
       if (u.pathname === "/slow") { await Bun.sleep(3000); return new Response("late"); }
       if (req.headers.get("authorization") !== `Bearer ${token}`) return Response.json({ error: "bad token" }, { status: 401 });

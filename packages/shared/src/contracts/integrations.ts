@@ -139,7 +139,7 @@ export const TryBody = z.strictObject({ operation: z.string().max(40), body: z.u
 export type TryBody = z.infer<typeof TryBody>;
 export const TryDto = z.object({
   ok: z.boolean(), outcome: z.enum(["ok", "rejected", "not_sent", "timeout"]), status: z.number().int().nullable(), ms: z.number().int(),
-  externalId: z.string().nullable(), success: z.boolean().nullable(), reference: z.string().nullable(), response: z.unknown().nullable(), raw: z.string().nullable(),
+  externalId: z.string().nullable(), success: z.boolean().nullable(), reference: z.string().nullable(), response: z.unknown().nullable(),
   message: z.string(),
   /** The auto values the system filled for this call (dot path → value). */
   filled: z.record(z.string(), z.string()),

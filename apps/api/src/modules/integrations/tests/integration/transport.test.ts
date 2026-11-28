@@ -5,6 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "bun:test"
 import type { ConnectorDetailDto, TokenCheckDto, TryDto } from "@starterkit/shared/contracts/integrations";
 import { call, platformAdmin, resetData, signIn } from "../../../../../test/helpers/app";
 import { type FakeProvider, fakeProvider } from "../../../../../test/helpers/fake-provider";
+import { config } from "../../../../kernel/config";
 import { db } from "../../../../kernel/db";
 import { connectors } from "../../schema";
 
@@ -20,7 +21,7 @@ async function connector(o: { devUrl?: string; prodUrl?: string; secret?: string
   const env = (url: string) => ({ baseUrl: url, host: "localhost", partnerId: "P1", channelId: "C1", verifyTls: o.verify ?? true });
   const spec = { name: `Provider ${Bun.randomUUIDv7().slice(-6)}`, profile: "sealed_hmac_v1", active: "dev",
     environments: { dev: env(o.devUrl ?? prov.url), prod: env(o.prodUrl ?? prov.url) },
-    operations: [op("ok", "/ok"), op("html", "/html"), op("slow", "/slow", { timeoutMs: 1000 }),
+    operations: [op("ok", "/ok"), op("html", "/html"), op("redirect", "/redirect"), op("slow", "/slow", { timeoutMs: 1000 }),
       op("auto", "/ok", { request: [{ name: "Amount", type: "string", required: true }, { name: "Currency", type: "string", required: false }, { name: "rqMsgId", type: "string", required: true }, { name: "rqMsgDate", type: "string", required: true }],
         auto: { rqMsgId: { kind: "external_id" }, rqMsgDate: { kind: "now", format: "yyyyMMdd" } } })] };
   const c = await json<ConnectorDetailDto>(call("POST", C, { token: t, body: { spec } }));
@@ -75,6 +76,44 @@ describe("tokens follow reviewed settings (final review C1)", () => {
   });
 });
 
+describe("only public provider addresses (SSRF)", () => {
+  /** With INTEGRATION_ALLOW_PRIVATE off, as in production (the tests' fake provider sits on localhost, so it is on otherwise). */
+  const strict = async <T>(fn: () => Promise<T>): Promise<T> => {
+    const c = config();
+    c.INTEGRATION_ALLOW_PRIVATE = false;
+    try { return await fn(); } finally { c.INTEGRATION_ALLOW_PRIVATE = true; }
+  };
+
+  it("a loopback, private, link-local or metadata address is refused after DNS resolution, before anything is sent", async () => {
+    const id = await connector();
+    const before = { tokens: prov.tokens, calls: prov.calls.length };
+    const r = await strict(() => tryIt(id, "ok"));
+    expect(r).toMatchObject({ ok: false, outcome: "not_sent" });
+    const refused = /^The address localhost points to a private or internal network \((127\.0\.0\.1|::1)\)\. Calls go to public addresses only\.$/;
+    expect(r.message).toMatch(refused);
+    const check = await strict(() => json<TokenCheckDto>(call("POST", `${C}/${id}/token-check`, { token: t, body: { environment: "dev" } })));
+    expect(check.ok).toBe(false);
+    expect(check.message).toMatch(refused);
+    expect({ tokens: prov.tokens, calls: prov.calls.length }).toEqual(before);
+    for (const url of ["https://169.254.169.254", "https://10.0.0.8:8443", "https://[::1]:15000", "https://[fd00::1]"]) {
+      const c = await connector({ devUrl: url });
+      expect((await strict(() => tryIt(c, "ok"))).message).toContain("points to a private or internal network");
+    }
+  });
+
+  it("a redirect is a failure in words, never followed", async () => {
+    const r = await tryIt(await connector(), "redirect");
+    expect(r).toMatchObject({ ok: false, outcome: "rejected", status: 302, message: "The provider answered with a redirect (HTTP 302). Calls never follow one: enter the address it points to, if it is the provider's." });
+    const moved = fakeProvider({ tokenRedirect: "http://169.254.169.254/latest/meta-data/" });
+    try {
+      const id = await connector({ devUrl: moved.url });
+      await call("PUT", `${C}/${id}/secrets`, { token: t, body: { environment: "dev", clientId: moved.clientId, clientSecret: moved.clientSecret, publicKey: moved.publicKey, caBundle: moved.cert } });
+      const check = await json<TokenCheckDto>(call("POST", `${C}/${id}/token-check`, { token: t, body: { environment: "dev" } }));
+      expect(check).toMatchObject({ ok: false, message: "The provider answered with a redirect (HTTP 302). Calls never follow one: enter the address it points to, if it is the provider's." });
+    } finally { moved.stop(); }
+  });
+});
+
 describe("Try it against dev", () => {
   it("a signed, encrypted call: success rule, reference, masked fields, presets, a new external id each time", async () => {
     const id = await connector();
@@ -99,7 +138,9 @@ describe("Try it against dev", () => {
   it("an answer that isn't encrypted is shown, never a 500", async () => {
     const r = await tryIt(await connector(), "html");
     expect(r).toMatchObject({ ok: false, outcome: "timeout", status: 502, message: "The provider answered 502 and the answer could not be read." });
-    expect(r.raw).toContain("bad gateway");
+    // the answer's text is kept only in the encrypted full call (integration.debug), never echoed by Try
+    expect("raw" in r).toBe(false);
+    expect(JSON.stringify(r)).not.toContain("bad gateway");
   });
 
   it("no answer within the operation's time is a timeout", async () => {

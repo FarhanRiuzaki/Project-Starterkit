@@ -39,6 +39,8 @@ const Fields = z.object({
   LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("info"),
   OAUTH_MOCK: flag,
   LDAP_MOCK: flag,
+  /** A dev lab only: connectors may call loopback and private addresses (modules/integrations/egress.ts). Refused in production. */
+  INTEGRATION_ALLOW_PRIVATE: flag,
   LDAP_URL: z.string().regex(/^ldaps?:\/\/\S+$/i, { message: "must start with ldap:// or ldaps://" }).optional(),
   LDAP_BIND_DN: z.string().optional(),
   LDAP_BIND_PASSWORD: z.string().optional(),
@@ -95,6 +97,7 @@ function crossKeyProblems(e: Record<string, string>): string[] {
     if (!e.APP_URL) out.push("APP_URL (required in production: the public origin the reset and invitation links point to)");
     if (e.OAUTH_MOCK === "true") out.push("OAUTH_MOCK (must be false in production)");
     if (e.LDAP_MOCK === "true") out.push("LDAP_MOCK (must be false in production)");
+    if (e.INTEGRATION_ALLOW_PRIVATE === "true") out.push("INTEGRATION_ALLOW_PRIVATE (must be false in production)");
     if (/^ldap:\/\//i.test(e.LDAP_URL ?? "") && e.LDAP_STARTTLS !== "true") out.push("LDAP_URL (production needs ldaps:// or LDAP_STARTTLS=true)");
     // smtp:// alone sends the password and the reset links in clear text whenever the server offers no STARTTLS.
     if (e.MAIL_TRANSPORT === "smtp" && e.SMTP_URL && !/^smtps:\/\//i.test(e.SMTP_URL) && !/[?&]requireTLS=true(&|$)/.test(e.SMTP_URL)) {

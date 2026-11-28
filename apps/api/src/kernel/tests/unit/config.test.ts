@@ -26,7 +26,7 @@ describe("loadConfig", () => {
     expect(c).toMatchObject({
       NODE_ENV: "development", API_HOST: "127.0.0.1", API_PORT: 4000, MIGRATION_DATABASE_URL: base.DATABASE_URL,
       DB_POOL_MAX: 10, SESSION_TTL_HOURS: 12, SESSION_IDLE_MINUTES: 120, APP_URL: "http://localhost:3000",
-      MAIL_TRANSPORT: "log", AUDIT_RETENTION_DAYS: 365, LOG_LEVEL: "info", OAUTH_MOCK: false, LDAP_MOCK: false,
+      MAIL_TRANSPORT: "log", AUDIT_RETENTION_DAYS: 365, LOG_LEVEL: "info", OAUTH_MOCK: false, LDAP_MOCK: false, INTEGRATION_ALLOW_PRIVATE: false,
     });
   });
 
@@ -55,6 +55,8 @@ describe("loadConfig", () => {
     expect(loadConfig(prod).NODE_ENV).toBe("production");
     expect(failure({ ...prod, OAUTH_MOCK: "true" })).toContain("OAUTH_MOCK");
     expect(failure({ ...prod, LDAP_MOCK: "true" })).toContain("LDAP_MOCK");
+    expect(failure({ ...prod, INTEGRATION_ALLOW_PRIVATE: "true" })).toContain("INTEGRATION_ALLOW_PRIVATE (must be false in production)");
+    expect(loadConfig({ ...base, INTEGRATION_ALLOW_PRIVATE: "true" }).INTEGRATION_ALLOW_PRIVATE).toBe(true);
   });
 
   it("names cross-key problems next to field problems", () => {

@@ -288,7 +288,8 @@ export async function tokenCheck(ctx: Ctx, id: string, b: TokenCheckBody): Promi
 
 /**
  * POST …/{id}/try: one operation of the version being worked on, to the dev environment only, with the typed body
- * (fixed values filled in). The answer is masked; the activity keeps the operation, outcome, status and external id.
+ * (fixed values filled in). The answer is masked; an answer that can't be read is never echoed (its text is only in the
+ * encrypted full call); the activity keeps the operation, outcome, status and external id.
  */
 export async function tryOperation(ctx: Ctx, id: string, b: TryBody): Promise<TryDto> {
   const wait = await tries.hit(ctx.user.id);
@@ -297,7 +298,7 @@ export async function tryOperation(ctx: Ctx, id: string, b: TryBody): Promise<Tr
   const op = w.spec.operations.find((o) => o.key === b.operation);
   if (!op) throw new ApiError("bad_request", "This connector has no such operation. Pick one of its operations.");
   const r = w.disabled !== null
-    ? { outcome: "not_sent" as const, status: null, externalId: null, ms: 0, json: null, raw: null, message: `This connector is turned off: ${w.disabled}`, filled: {} }
+    ? { outcome: "not_sent" as const, status: null, externalId: null, ms: 0, json: null, message: `This connector is turned off: ${w.disabled}`, filled: {} }
     : await sendOperation({
       connectorId: id, env: "dev", op, settings: w.spec.environments.dev, secrets: w.secrets, body: b.body,
       call: { origin: { module: "integrations", kind: "try", refId: id, label: op.name, href: connectorHref(id) }, actorId: ctx.user.id, connectorVersion: w.version, connectorName: w.name },
@@ -309,7 +310,7 @@ export async function tryOperation(ctx: Ctx, id: string, b: TryBody): Promise<Tr
   }));
   return {
     ok: r.outcome === "ok" && success !== false, outcome: r.outcome, status: r.status, ms: r.ms, externalId: r.externalId, success,
-    reference: ref === null || ref === undefined ? null : String(ref), response: r.json === null ? null : maskTree(r.json, op.masked), raw: r.raw, message: r.message,
+    reference: ref === null || ref === undefined ? null : String(ref), response: r.json === null ? null : maskTree(r.json, op.masked), message: r.message,
     filled: r.filled,
   };
 }

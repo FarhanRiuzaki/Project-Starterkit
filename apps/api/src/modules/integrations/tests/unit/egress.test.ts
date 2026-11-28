@@ -1,0 +1,20 @@
+// Which addresses a connector may call (SSRF): public only, unless INTEGRATION_ALLOW_PRIVATE (dev labs).
+import { describe, expect, it } from "bun:test";
+import { privateAddress } from "../../egress";
+
+describe("privateAddress", () => {
+  it.each([
+    "127.0.0.1", "127.255.0.9", "10.0.0.8", "172.16.0.1", "172.31.255.255", "192.168.1.1", "169.254.169.254", "100.64.0.1", "0.0.0.0", "224.0.0.1", "255.255.255.255",
+    "::", "::1", "fe80::1", "fd00::1", "fc00::1", "fd00:ec2::254", "ff02::1", "::ffff:127.0.0.1", "::ffff:a9fe:a9fe", "64:ff9b::a9fe:a9fe",
+  ])("%s is private or internal", (ip) => {
+    expect(privateAddress(ip)).toBe(true);
+  });
+
+  it.each(["93.184.216.34", "8.8.8.8", "172.32.0.1", "100.128.0.1", "2606:4700::1111", "2001:4860:4860::8888", "::ffff:8.8.8.8"])("%s is public", (ip) => {
+    expect(privateAddress(ip)).toBe(false);
+  });
+
+  it("what isn't an address counts as private (refused)", () => {
+    expect(privateAddress("not-an-ip")).toBe(true);
+  });
+});

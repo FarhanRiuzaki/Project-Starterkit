@@ -58,12 +58,6 @@
         }
       ]
     },
-    "raw": {
-      "type": [
-        "string",
-        "null"
-      ]
-    },
     "message": {
       "type": "string"
     },
@@ -86,7 +80,6 @@
     "success",
     "reference",
     "response",
-    "raw",
     "message",
     "filled"
   ],
