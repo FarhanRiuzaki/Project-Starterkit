@@ -19,6 +19,11 @@ import { deviceOf } from "./sessions";
 export const TRUST_IDLE_DAYS = 30;
 /** … and never later than this after it was created. */
 export const TRUST_CAP_DAYS = 90;
+/**
+ * A directory (LDAP) account's trust ends this many hours after it was made: the app holds no password hash for it,
+ * so nothing it is bound to changes when the directory password changes or the directory account is disabled.
+ */
+export const TRUST_LDAP_CAP_HOURS = 12;
 /** Trusted devices per user; a new one evicts the oldest. */
 export const TRUST_MAX_PER_USER = 5;
 
@@ -34,10 +39,11 @@ const logDevice = (tx: Tx, client: Client, event: "device_trusted" | "device_rev
   recordAuth(tx, { event, method: "device", login: user.email, userId: user.id, ip: client.ip, device: label, location: null });
 
 /**
- * Trust this browser for `user` (after a full sign-in, inside its transaction, the user's row locked): beyond
+ * Trust this browser for `user` (after a full sign-in, inside its transaction, the user's row locked; a directory
+ * account for TRUST_LDAP_CAP_HOURS only): beyond
  * TRUST_MAX_PER_USER the oldest trusts go (each logged `device_revoked`). Returns the token for the cookie.
  */
-export async function trustDevice(tx: Tx, user: { id: string; email: string; passwordHash: string | null; totpSecret: string | null }, client: Client): Promise<string> {
+export async function trustDevice(tx: Tx, user: { id: string; email: string; isLdap: boolean; passwordHash: string | null; totpSecret: string | null }, client: Client): Promise<string> {
   const keep = await tx.select({ id: d.id }).from(d).where(eq(d.userId, user.id)).orderBy(desc(d.createdAt), desc(d.id)).limit(TRUST_MAX_PER_USER - 1);
   const evicted = await tx.delete(d).where(and(eq(d.userId, user.id), keep.length ? notInArray(d.id, keep.map((k) => k.id)) : undefined))
     .returning({ label: d.label });
@@ -46,7 +52,9 @@ export async function trustDevice(tx: Tx, user: { id: string; email: string; pas
   const label = deviceOf(client.ua);
   await tx.insert(d).values({
     id: Bun.randomUUIDv7(), tokenHash: hashToken(token), userId: user.id, label, ip: client.ip, boundHash: boundHash(user),
-    expiresAt: sql`now() + make_interval(days => ${TRUST_IDLE_DAYS})`, capAt: sql`now() + make_interval(days => ${TRUST_CAP_DAYS})`,
+    ...(user.isLdap
+      ? { expiresAt: sql`now() + make_interval(hours => ${TRUST_LDAP_CAP_HOURS})`, capAt: sql`now() + make_interval(hours => ${TRUST_LDAP_CAP_HOURS})` }
+      : { expiresAt: sql`now() + make_interval(days => ${TRUST_IDLE_DAYS})`, capAt: sql`now() + make_interval(days => ${TRUST_CAP_DAYS})` }),
   });
   await logDevice(tx, client, "device_trusted", user, label);
   return token;

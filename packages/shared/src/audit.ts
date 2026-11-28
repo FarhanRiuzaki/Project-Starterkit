@@ -5,7 +5,7 @@ import type { AuthLogDto } from "./contracts/audit";
 
 /**
  * Sign-in log events. A full sign-in is `login_success` (no second factor) or `2fa_success`; `password_ok` = the
- * password step of a 2FA account passed and the code is still due; `password_reset` = a new password set by a reset or
+ * password step (or, method `device`, a trusted browser in its place) of a 2FA account passed and the code is still due; `password_reset` = a new password set by a reset or
  * invitation link (every session of the user ends).
  */
 export const AUTH_EVENTS = ["login_success", "password_ok", "login_failed", "logout", "2fa_success", "2fa_failed", "password_reset", "device_trusted", "device_revoked"] as const;
@@ -72,7 +72,7 @@ export const actionLabel = (action: string) => Object.hasOwn(ACTION_LABEL, actio
 export const ACTION_OPTIONS = Object.entries(ACTION_LABEL).map(([value, label]) => ({ value, label })).sort((a, b) => a.label.localeCompare(b.label));
 
 export const EVENT_LABEL: Record<AuthLogDto["event"], string> = {
-  login_success: "Signed in", password_ok: "Password accepted, waiting for 2FA", login_failed: "Sign-in failed", logout: "Signed out",
+  login_success: "Signed in", password_ok: "First step passed, waiting for 2FA", login_failed: "Sign-in failed", logout: "Signed out",
   "2fa_success": "One-time code accepted", "2fa_failed": "One-time code rejected", password_reset: "Password reset by link",
   device_trusted: "Device trusted", device_revoked: "Trusted device removed",
 };

@@ -220,6 +220,7 @@ export async function deviceLogin(b: DeviceLoginBody, client: Client): Promise<{
     await tx.insert(authChallenges).values({
       id: Bun.randomUUIDv7(), tokenHash: hashToken(challenge), userId: user.id, method: "device", deviceId: trust.id, expiresAt: sql`now() + interval '10 minutes'`,
     });
+    await logAuth(tx, client, "password_ok", "device", user.email, user.id); // the device stood in for the password; the code step logs 2fa_success
   });
   return { next: twoFactorPath(next), challenge };
 }

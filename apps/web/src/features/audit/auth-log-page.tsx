@@ -21,7 +21,7 @@ const MEANING: Record<Event, StatusMeaning> = {
 };
 const LEGEND = [
   { health: statusTone("success"), label: "Signed in, code accepted", description: "The sign-in step passed." },
-  { health: statusTone("in_progress"), label: "Password accepted, waiting for 2FA", description: "The password was right; the sign-in finishes after a one-time code." },
+  { health: statusTone("in_progress"), label: "First step passed, waiting for 2FA", description: "The password was right, or a trusted device stood in for it; the sign-in finishes after a one-time code." },
   { health: statusTone("failed"), label: "Sign-in failed, code rejected", description: "Wrong credentials or one-time code, or the account can't sign in." },
   { health: statusTone("signed_out"), label: "Signed out, password reset", description: "The session ended. A reset by link ends every session of the user." },
   { health: statusTone("on"), label: "Device trusted", description: "The browser signs in with the one-time code only, for 30 days after its last use." },

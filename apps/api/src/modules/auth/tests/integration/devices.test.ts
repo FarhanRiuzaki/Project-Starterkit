@@ -4,8 +4,8 @@ import { beforeEach, describe, expect, it } from "bun:test";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { call, resetData, signIn } from "../../../../../test/helpers/app";
 import { rows } from "../../../../../test/helpers/db";
-import { SEED_PASSWORD, TOTP_SECRET } from "../../../../db/seed/demo";
-import { hashToken } from "../../../../kernel/crypto";
+import { LDAP_PASSWORD, SEED_PASSWORD, TOTP_SECRET } from "../../../../db/seed/demo";
+import { encryptSecret, hashToken, totpAad } from "../../../../kernel/crypto";
 import { db } from "../../../../kernel/db";
 import { activity, authLog } from "../../../audit";
 import { users } from "../../../users";
@@ -64,6 +64,16 @@ describe("trust this device", () => {
     expect(await events("device_trusted")).toBe(1);
   });
 
+  it("a directory (LDAP) account's trust lasts 12 hours at most: nothing in the app changes when its directory password does", async () => {
+    await db.update(users).set({ totpSecret: encryptSecret(TOTP_SECRET, totpAad(await idOf("ldap"))), totpLastStep: null }).where(eq(users.username, "ldap"));
+    const { challenge } = await (await post("login", { login: "ldap", password: LDAP_PASSWORD, method: "ldap" })).json();
+    const r = await post("2fa", { code: totpCode(TOTP_SECRET), trust: true }, challenge);
+    expect(r.status).toBe(200);
+    const row = await deviceRow((await r.json()).device!);
+    const [{ idle, cap }] = await rows(db.select({ idle: sql<number>`round(extract(epoch from ${trustedDevices.expiresAt} - now()) / 3600)`, cap: sql<number>`round(extract(epoch from ${trustedDevices.capAt} - now()) / 3600)` }).from(trustedDevices).where(eq(trustedDevices.id, row.id)));
+    expect([Number(idle), Number(cap)]).toEqual([12, 12]);
+  });
+
   it("at most 5 per user: a sixth evicts the oldest (logged device_revoked)", async () => {
     const tokens: string[] = [];
     for (let i = 0; i < 6; i++) {
@@ -92,6 +102,16 @@ describe("sign-in on a trusted browser: login → one-time code", () => {
     expect(last).toEqual({ event: "2fa_success", method: "device" });
     const [{ days }] = await rows(db.select({ days: sql<number>`round(extract(epoch from ${trustedDevices.expiresAt} - now()) / 86400)` }).from(trustedDevices));
     expect(Number(days)).toBe(30);
+  });
+
+  it("the login step on a trusted browser logs password_ok with method device, like the password step", async () => {
+    const t = await trust();
+    const { step1 } = await deviceSignIn("twofa", [t]);
+    expect(step1.challenge).toBeString();
+    const log = await rows(db.select({ event: authLog.event, method: authLog.method, login: authLog.login, userId: authLog.userId }).from(authLog).orderBy(authLog.at, authLog.id));
+    const steps = log.filter((x) => x.method === "device" && x.event !== "device_trusted");
+    expect(steps.map((x) => x.event)).toEqual(["password_ok", "2fa_success"]);
+    expect(steps[0]).toMatchObject({ login: "twofa@example.com", userId: await idOf("twofa") });
   });
 
   it("the slide never passes the 90-day cap", async () => {

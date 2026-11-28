@@ -44,8 +44,11 @@ inactive account: no user enumeration.
   revokes their own devices from their account security page; an admin revokes a person's devices from the user page.
 - Every trust created, used and revoked is written to the sign-in log (actor, device label, IP).
 - Admin and Superadmin accounts follow the same rules unless the app has a stricter policy for them, which then wins.
-- Known gap with directory (LDAP) sign-in: a directory that only checks passwords can't tell the app that an account
-  was disabled there, so a live trust keeps working until it ends or the account is deactivated in the app.
+- Directory (LDAP) accounts: the app keeps no password hash for them, so nothing a trust is bound to changes when the
+  directory password changes or the account is disabled in the directory. Their trust therefore lasts 12 hours at most
+  from when it was made (no slide past it), against 30 days sliding and 90 days for an account with its own password
+  (`TRUST_LDAP_CAP_HOURS` in `apps/api/src/modules/auth/devices.ts`). Within those 12 hours a directory change still
+  doesn't reach a live trust; deactivating the account in the app ends it at once.
 
 ## Tests every implementation carries
 
