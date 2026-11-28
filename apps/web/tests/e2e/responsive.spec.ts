@@ -144,7 +144,7 @@ test.describe("design system submenu", () => {
     await open(page, "/me");
     const search = page.getByRole("button", { name: "Go to a page or task" });
     await (isMobile ? search.tap() : search.click());
-    const palette = page.getByRole("dialog", { name: "Search pages" });
+    const palette = page.getByRole("dialog", { name: "Go to a page or task" });
     await palette.getByRole("combobox").fill("Forms");
     await palette.getByRole("option", { name: "Design system / Forms", exact: true }).click();
     await expect(page).toHaveURL(/\/ds\/forms$/);
@@ -328,7 +328,7 @@ test.describe("phone", () => {
   test("the command palette hangs from the top edge, full width, its results at most half the screen", async ({ page }) => {
     await open(page, "/users");
     await page.getByRole("button", { name: "Go to a page or task" }).click();
-    const palette = page.getByRole("dialog", { name: "Search pages" });
+    const palette = page.getByRole("dialog", { name: "Go to a page or task" });
     await expect(palette).toBeVisible();
     await settleAnimations(page);
     const box = (await palette.boundingBox())!;

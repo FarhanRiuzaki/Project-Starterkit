@@ -97,7 +97,7 @@ export function MembersPage({ id }: { id: string }) {
     <div className="grid gap-section" onPointerDown={manage ? preloadDialogs : undefined} onFocus={manage ? preloadDialogs : undefined}>
       <PageHeader title="Members" more={more.length ? more : undefined}
         status={space?.status === "archived" ? <StatusChip health={statusTone("archived")} label="Archived" /> : undefined}
-        description={`People in the ${name} space and their roles.`}
+        description="People in this space and their roles."
         actions={manage ? <Button variant="create-solid" onClick={() => open({ kind: "add" })}><Icon icon={AddIcon} />Add member</Button> : undefined} />
       <FilterSurface>
       {t.staleError && <Notice tone="warn" live>Couldn&apos;t refresh the members; showing the ones loaded before. {errorText(t.staleError)}</Notice>}

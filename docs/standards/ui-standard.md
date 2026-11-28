@@ -50,11 +50,14 @@ through `next/font`.
    `StatusChip` if the page has a health concept, `actions` slot right-aligned in this order: `TimeRangePicker` (if the
    page is time-scoped) → one primary action or `ActionMenu`. Secondary actions go in `more` (`HeaderAction[]`: label,
    `href` or `onSelect`, `reason` when blocked, `destructive`, `busy`): buttons after the primary from 768 px, one
-   "More actions" menu below. Titles wrap. `PageHeader` derives "Organisation-wide" from the current organisation
+   "More actions" menu below. Titles wrap. `PageHeader` derives "Organization-wide" from the current organization
    navigation destination; space destinations use "Space: <name>" from the space layout's existing guard and page
    query. New navigation entries and their subpages inherit this without per-page copy. Personal, mixed-scope
    (Approvals), unknown and no-space destinations show no scope label. Scope and description share the existing
-   subtitle line and truncate when needed, retaining their full text in the DOM and title; without a description,
+   subtitle. Below 768 px the scope and description wrap as one paragraph, scope first, and are never truncated.
+   For ordinary names the header may grow by at most one body-sm line from its unlabeled height; legal long names
+   may exceed that cap so their full text remains visible. Descriptions do not repeat the space name. From 768 px the
+   existing single row retains its full text in the DOM and title without increasing header height; without a description,
    scope sits alongside the title. Description = one sentence: scope + freshness. No status
    legend here: legends belong to the card that shows the statuses (item 5). A list's panel names its view ("All users
    50"), not the page again. The top-bar palette trigger says "Go to a page or task" (⌘/Ctrl+K); on phone its full

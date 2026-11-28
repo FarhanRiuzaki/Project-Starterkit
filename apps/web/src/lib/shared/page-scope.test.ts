@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest";
 import { destinationScope } from "./page-scope";
 
 describe("destinationScope", () => {
-  it("uses the navigation's organisation destinations, including their new subpages", () => {
+  it("uses the navigation's organization destinations, including their new subpages", () => {
     for (const path of ["/", "/users", "/roles", "/permissions", "/projects", "/users/new", "/projects/a/edit", "/workflows/rules", "/integrations/calls", "/audit/activity"]) {
-      expect(destinationScope(path, null), path).toBe("Organisation-wide");
-      expect(destinationScope(path, { id: "one", name: "Remembered space" }), path).toBe("Organisation-wide");
+      expect(destinationScope(path, null), path).toBe("Organization-wide");
+      expect(destinationScope(path, { id: "one", name: "Remembered space" }), path).toBe("Organization-wide");
     }
   });
   it("names only the guarded space in this route, never a remembered or previous space", () => {

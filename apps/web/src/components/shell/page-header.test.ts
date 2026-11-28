@@ -26,7 +26,7 @@ describe("PageHeader destination scope", () => {
   it("adds scope through the shared header, preserving the description and title's accessible text", () => {
     route.path = "/users/new";
     const out = renderToStaticMarkup(h(PageHeader, { title: "New user", description: "Create an account." }));
-    expect(out).toContain('data-slot="page-scope">Organisation-wide</span>');
+    expect(out).toContain('data-slot="page-scope">Organization-wide</span>');
     expect(out).toContain("Create an account.");
     expect(out).toMatch(/<h1[^>]*>New user<\/h1>/);
     expect(out).not.toContain('aria-hidden="true"');
