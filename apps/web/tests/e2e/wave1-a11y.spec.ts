@@ -5,7 +5,7 @@ import { AUTH_STATE, SCRATCH } from "./global-setup";
 import { csrfOf, settleAnimations, signIn } from "./helpers";
 import { audit, evidence, keyboardSweep, notBody, paletteReference, reflow, tab, targets } from "./wave1-a11y-measure";
 import { cleanCapped as clean, seedCapped as capped, fixtureSql as sql } from "./wave1-a11y-fixture";
-import { reconcile } from "./wave1-a11y-ledger";
+import { defects, expectedDefect, reconcile } from "./wave1-a11y-ledger";
 
 test.use({ storageState: AUTH_STATE, reducedMotion: "reduce", actionTimeout: 10_000 });
 test.setTimeout(120_000);
@@ -312,6 +312,14 @@ test("ledger rejects new failures and stale entries", async ({}, info) => {
   expect(reconcile(["old", "new"], ["old"])).toEqual({ unexpected: ["new"], stale: [] });
   expect(reconcile([], ["old"])).toEqual({ unexpected: [], stale: ["old"] });
   expect(reconcile(["moved"], ["old"])).toEqual({ unexpected: ["moved"], stale: ["old"] });
+  const entry = defects.P1;
+  try {
+    delete defects.P1;
+    const expected = expectedDefect("P1", "users-pending", "desktop", "light");
+    expect(expected).toEqual([]);
+    expect(reconcile([], expected)).toEqual({ unexpected: [], stale: [] });
+    expect(reconcile(["regression"], expected)).toEqual({ unexpected: ["regression"], stale: [] });
+  } finally { if (entry) defects.P1 = entry; }
 });
 
 test("P6: settled keyboard focus under FormFooter at all triaged sizes", async ({ browser }, info) => {

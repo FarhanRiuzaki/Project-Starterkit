@@ -26,7 +26,7 @@ export async function settleFocus(page: Page) {
 export async function evidence(page: Page, state: string, criterion: string, failures: string[], known?: DefectId) {
   const expected = known ? expectedDefect(known, state, test.info().project.name, test.info().project.use.colorScheme ?? await page.evaluate(() => matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")) : [];
   const result = reconcile(failures, expected);
-  await test.info().attach(`${state}-${criterion}`, { body: JSON.stringify({ known: known ? defects[known] : null, failures, expected, ...result }), contentType: "application/json" });
+  await test.info().attach(`${state}-${criterion}`, { body: JSON.stringify({ known: known ? defects[known] ?? null : null, failures, expected, ...result }), contentType: "application/json" });
   if (result.unexpected.length || result.stale.length) {
     // S1: fullPage screenshots can reset Chromium's pointer emulation; viewport captures only.
     await test.info().attach(`${state}-failure`, { body: await page.screenshot({ scale: "css" }), contentType: "image/png" });

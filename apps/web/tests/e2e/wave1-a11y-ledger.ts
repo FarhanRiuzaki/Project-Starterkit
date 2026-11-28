@@ -10,7 +10,10 @@
  * Full per-call observations and screenshots: evidence/impl/W2-7/rework/pending-final-observations.json.
  * Every observation is an exact element key. Extra AND missing observations fail (including partial fixes).
  */
-export const defects = {
+// Keep measurement IDs stable after a fix: deleting its entry below changes the expectation to zero.
+// Historical signatures can then be removed separately; call sites continue measuring the same criterion.
+export type DefectId = "P1" | "P3a" | "P3c" | "P4" | "P5a" | "P5b" | "P6";
+export const defects: Partial<Record<DefectId, { page: string; state: string; criterion: string; element: string }>> = {
   P1: { page: "/users", state: "users-pending", criterion: "1.4.3", element: "Users tbody text under data-table.tsx opacity-60" },
   P3a: { page: "/users", state: "users-bulk", criterion: "44px-hit", element: "More bulk actions: right edge hits Clear selection" },
   P3c: { page: "/|/approvals", state: "waiting-incomplete", criterion: "44px-touch", element: "Narrow in Waiting for me and All requests links" },
@@ -18,10 +21,10 @@ export const defects = {
   P5a: { page: "/users", state: "bulk-cancel/escape", criterion: "2.4.3", element: "body, after closing desktop Deactivate confirmation" },
   P5b: { page: "/users", state: "bulk-submit-pending", criterion: "2.4.3", element: "body while POST /api/users/bulk is held (shared ConfirmActionDialog disables its focused submit)" },
   P6: { page: "/users/new|/users/:id/edit", state: "footer", criterion: "2.4.11", element: "focused form controls entirely covered by sticky FormFooter" },
-} as const;
-export type DefectId = keyof typeof defects;
+};
 
 export function expectedDefect(id: DefectId, state: string, project: string, theme: string): readonly string[] {
+  if (!defects[id]) return [];
   if (id === "P1" && state === "users-pending" && ["desktop", "mobile"].includes(project)) {
     return pending[`${project}-${theme}`] ?? ["UNRECORDED P1"];
   }
