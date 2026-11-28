@@ -1,0 +1,166 @@
+import { expect, type BrowserContext, type Locator, type Page, test } from "@playwright/test";
+import type { RequestViewDto } from "@starterkit/shared/contracts/approvals";
+import { NOTE_MAX } from "@starterkit/shared/workflows";
+import { AUTH_STATE } from "./global-setup";
+import { axeSerious, expectNoHorizontalScroll, settleAnimations, signIn, smallTouchTargets } from "./helpers";
+
+test.use({ storageState: AUTH_STATE, reducedMotion: "reduce" });
+let cookies: Awaited<ReturnType<BrowserContext["cookies"]>>;
+let request: RequestViewDto;
+test.beforeAll(async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, storageState: { cookies: [], origins: [] } });
+  const page = await context.newPage();
+  await signIn(page, "admin");
+  await page.waitForURL("/");
+  const list = await (await page.request.get("/api/approvals?q=Borobudur&status=pending")).json();
+  expect(list.items).toHaveLength(1);
+  request = await (await page.request.get(`/api/approval-requests/${list.items[0].id}`)).json();
+  expect(request.blocked).toBeNull();
+  cookies = await context.cookies();
+  await context.close();
+});
+test.beforeEach(async ({ page, context }, testInfo) => {
+  await context.addCookies(cookies);
+  if (testInfo.project.name === "tablet") await page.setViewportSize({ width: 1024, height: 900 });
+  await page.goto(`/approvals/${request.id}`);
+  await expect(page.getByRole("heading", { name: "Borobudur", level: 1 })).toBeVisible();
+  await settleAnimations(page);
+});
+const panel = (page: Page, title: string) => page.getByRole("heading", { name: title, exact: true, level: 2 }).locator("xpath=ancestor::section[1]");
+const scroll = (page: Page) => page.evaluate(() => ({ x: scrollX, y: scrollY }));
+async function unobscured(control: Locator) {
+  expect(await control.evaluate(el => {
+    const r = el.getBoundingClientRect();
+    return r.top >= 0 && r.bottom <= innerHeight && el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+  })).toBe(true);
+}
+
+for (const colorScheme of ["light", "dark"] as const) test(`populated ${colorScheme}: facts before decision before chain; keyboard and touch targets`, async ({ page }, testInfo) => {
+  await page.emulateMedia({ colorScheme });
+  const facts = panel(page, "Request"), decision = panel(page, "Your decision"), chain = panel(page, "Approval chain");
+  await expect(facts).toContainText("Archive a project");
+  await expect(facts).toContainText("Super Admin");
+  await expect(facts).toContainText("Age in days");
+  expect(await page.locator("h2").allTextContents()).toEqual(["Request", "Your decision", "Approval chain"]);
+  await expect(facts.locator("[tabindex], a, button, input")).toHaveCount(0);
+  expect(await facts.evaluate((el) => !!(el.compareDocumentPosition(document.querySelector("textarea")!) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
+  const f = (await facts.boundingBox())!, d = (await decision.boundingBox())!, c = (await chain.boundingBox())!;
+  if (page.viewportSize()!.width < 1280) {
+    expect(f.y + f.height).toBeLessThanOrEqual(d.y);
+    expect(d.y + d.height).toBeLessThanOrEqual(c.y);
+    await expect(facts).toContainText("Current step: 1 of 1 · Review");
+  } else { expect(f.x).toBeGreaterThan(d.x); expect(f.y).toBe(d.y); }
+  const note = page.getByRole("textbox", { name: "Note", exact: true });
+  await note.focus();
+  await note.fill("Checked the requester and every rule input.");
+  await page.keyboard.press("Tab");
+  const approve = page.getByRole("button", { name: "Approve", exact: true });
+  await expect(approve).toBeFocused();
+  await unobscured(approve);
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "Reject", exact: true })).toBeFocused();
+  await expectNoHorizontalScroll(page);
+  expect(await axeSerious(page)).toEqual([]);
+  if (testInfo.project.use.hasTouch) expect(await smallTouchTargets(page)).toEqual([]);
+});
+
+for (const failure of ["network", "conflict", "validation"] as const) test(`${failure}: failed submit keeps note, scroll and focus; retry stays at the controls`, async ({ page }, testInfo) => {
+  const note = page.getByRole("textbox", { name: "Note", exact: true });
+  const text = failure === "validation" ? "x".repeat(NOTE_MAX + 1) : "Checked all material inputs. Keep this note.";
+  await note.fill(text);
+  let attempts = 0;
+  let release = () => {};
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const url = `**/api/approval-requests/${request.id}/approve`;
+  await page.route(url, async route => {
+    attempts++;
+    await held;
+    if (failure === "validation") return route.continue(); // real BFF/API validation
+    if (failure === "network") return route.abort("failed");
+    return route.fulfill({ status: 409, json: { error: { code: "invalid_state", message: "This request changed. Review it and try again." } } });
+  });
+  const approve = page.getByRole("button", { name: "Approve", exact: true });
+  await approve.scrollIntoViewIfNeeded();
+  await approve.focus();
+  const before = await scroll(page);
+  const position = await approve.boundingBox();
+  if (testInfo.project.use.hasTouch) await approve.tap(); else await page.keyboard.press("Enter");
+  await expect(approve).toHaveAttribute("aria-busy", "true");
+  await expect(approve).toBeFocused();
+  const reject = page.getByRole("button", { name: "Reject", exact: true });
+  // Pending aria-disabled actions match Button's native disabled opacity without dropping focus.
+  for (const button of [approve, reject]) {
+    await expect(button).toHaveAttribute("aria-disabled", "true");
+    await expect(button).toHaveCSS("opacity", "0.4");
+  }
+  // Native dispatch exercises the busy guard without Playwright refusing an aria-disabled control.
+  await approve.evaluate(el => (el as HTMLButtonElement).click());
+  await reject.evaluate(el => (el as HTMLButtonElement).click());
+  expect(attempts).toBe(1);
+  release();
+  const alert = panel(page, "Your decision").getByRole("alert");
+  await expect(alert).toBeVisible();
+  await expect(note).toHaveValue(text);
+  await expect(approve).toBeFocused();
+  await expect(approve).toHaveCSS("opacity", "1");
+  await expect(reject).toHaveCSS("opacity", "1");
+  expect(await scroll(page)).toEqual(before);
+  expect(await approve.boundingBox()).toEqual(position);
+  await unobscured(approve);
+  await expect(alert).toBeInViewport();
+  await page.screenshot({ path: testInfo.outputPath(`failed-${failure}.png`), animations: "disabled", scale: "css" });
+  if (failure !== "validation") {
+    // A second failure exercises recovery without deciding the shared demo request.
+    await page.keyboard.press("Enter");
+    await expect.poll(() => attempts).toBe(2);
+    await expect(alert).toBeVisible();
+    await expect(note).toHaveValue(text);
+    expect(await scroll(page)).toEqual(before);
+  }
+});
+
+test("long rule list stays readable before reachable controls, including a reduced phone viewport", async ({ page }, testInfo) => {
+  const context = Array.from({ length: 50 }, (_, i) => ({ label: `Rule input ${i + 1}`, value: `Material value ${i + 1}: ${"review this value ".repeat(4)}` }));
+  await page.route(`**/api/approval-requests/${request.id}`, route => route.fulfill({ json: { ...request, context } }));
+  // A stale query reconnect uses the normal query refetch path, with only its answer controlled for this edge case.
+  await page.clock.setFixedTime(new Date(Date.now() + 20_000));
+  await page.evaluate(() => window.dispatchEvent(new Event("offline")));
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect(panel(page, "Request")).toContainText("Material value 50");
+  const last = page.getByText(context[49]!.value, { exact: true });
+  const note = page.getByRole("textbox", { name: "Note", exact: true });
+  expect(await last.evaluate(el => !!(el.compareDocumentPosition(document.querySelector("textarea")!) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
+  if (page.viewportSize()!.width < 1280) expect((await last.boundingBox())!.y).toBeLessThan((await note.boundingBox())!.y);
+  if (testInfo.project.use.isMobile) await page.setViewportSize({ width: 390, height: 400 }); // keyboard-sized viewport proxy
+  await note.focus();
+  await note.fill("All fifty inputs reviewed.");
+  await page.keyboard.press("Tab");
+  const approve = page.getByRole("button", { name: "Approve", exact: true });
+  await expect(approve).toBeFocused();
+  await unobscured(approve);
+  await expectNoHorizontalScroll(page);
+  await page.screenshot({ path: testInfo.outputPath("long-inputs-controls.png"), animations: "disabled", scale: "css" });
+});
+
+for (const returnToNote of [false, true]) test(`completed decision focuses its visible heading; focus was ${returnToNote ? "in note" : "on submit"}`, async ({ page }) => {
+  // Controlled completion leaves the shared waiting demo available to every project.
+  await page.route(`**/api/approval-requests/${request.id}`, route => route.fulfill({ json: { ...request, status: "approved" } }));
+  let release = () => {};
+  const held = new Promise<void>(resolve => { release = resolve; });
+  await page.route(`**/api/approval-requests/${request.id}/approve`, async route => {
+    await held;
+    await route.fulfill({ json: { status: "approved" } });
+  });
+  const note = page.getByRole("textbox", { name: "Note", exact: true });
+  await note.fill("Ready to approve.");
+  const approve = page.getByRole("button", { name: "Approve", exact: true });
+  await approve.focus();
+  await page.keyboard.press("Enter");
+  await expect(approve).toHaveAttribute("aria-busy", "true");
+  if (returnToNote) await note.focus();
+  release();
+  const heading = page.getByRole("heading", { name: "Borobudur", level: 1 });
+  await expect(heading).toBeFocused();
+  await expect(note).toHaveCount(0);
+  await unobscured(heading);
+});

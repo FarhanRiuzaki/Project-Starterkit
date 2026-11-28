@@ -8,8 +8,8 @@ import { SCRATCH } from "./tests/e2e/global-setup";
  * Playwright against the real stack: the API on E2E_API_PORT (4123) over its own database, reset and seeded at
  * start, and a production build of the web on E2E_PORT (3123) in .next-e2e; never the dev servers (:3000, :4000) or
  * their .next. Three projects (design-system §0): `desktop` 1440 × 900 runs every spec; `tablet` 834 × 1112 runs
- * responsive.spec, responsive-data.spec and a11y.spec; `mobile` 390 × 844 (touch, mobile emulation, 3× pixels) runs
- * those, no-flicker.spec (its sidebar navigations are desktop and tablet only), ds.spec (the phone baselines) and
+ * responsive.spec, responsive-data.spec, a11y.spec, palette-keyboard.spec (its palette cases) and approval-decision.spec; `mobile` 390 × 844
+ * (touch, mobile emulation, 3× pixels) runs those, no-flicker.spec (its sidebar navigations are desktop and tablet only), ds.spec (the phone baselines) and
  * reauth.spec (the password sheet before connecting an account). One worker (the database and the sign-in rate limits are shared by every test),
  * artifacts under .superpowers/scratch/ (gitignored; E2E_SCRATCH names the folder). Screenshot baselines are
  * committed next to their spec (`*.spec.ts-snapshots/`). E2E_REUSE=1 reuses servers already running on those ports.
@@ -17,6 +17,12 @@ import { SCRATCH } from "./tests/e2e/global-setup";
 const PORT = Number(process.env.E2E_PORT ?? 3123);
 const API_PORT = Number(process.env.E2E_API_PORT ?? 4123);
 const ROOT = path.resolve(import.meta.dirname, "../..");
+const DIST = process.env.NEXT_DIST_DIR?.trim() || ".next-e2e";
+const devDist = path.resolve(import.meta.dirname, ".next");
+const testDist = path.resolve(import.meta.dirname, DIST);
+if (testDist === devDist || testDist.startsWith(`${devDist}${path.sep}`)) {
+  throw new Error("E2E NEXT_DIST_DIR must be outside the dev .next directory.");
+}
 
 /**
  * The E2E database: E2E_DATABASE_URL, else apps/api/.env's DATABASE_URL with `_e2e` appended to the name. Refused
@@ -41,6 +47,7 @@ process.env.E2E_DB = DB;
 
 export default defineConfig({
   testDir: "tests/e2e",
+  testIgnore: /product-capture\.spec\.ts/,
   outputDir: path.join(SCRATCH, "test-results"),
   reporter: [["list"]],
   workers: 1,
@@ -48,8 +55,8 @@ export default defineConfig({
   use: { baseURL: `http://localhost:${PORT}`, trace: "retain-on-failure" },
   projects: [
     { name: "desktop", use: { viewport: { width: 1440, height: 900 } } },
-    { name: "tablet", testMatch: /(responsive|responsive-data|a11y)\.spec\.ts/, use: { viewport: { width: 834, height: 1112 } } },
-    { name: "mobile", testMatch: /(responsive|responsive-data|a11y|no-flicker|ds|reauth)\.spec\.ts/, use: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 3 } },
+    { name: "tablet", testMatch: /(responsive|responsive-data|a11y|palette-keyboard|approval-decision)\.spec\.ts/, use: { viewport: { width: 834, height: 1112 } } },
+    { name: "mobile", testMatch: /(responsive|responsive-data|a11y|palette-keyboard|no-flicker|ds|reauth|approval-decision)\.spec\.ts/, use: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 3 } },
   ],
   webServer: [
     {
@@ -73,7 +80,7 @@ export default defineConfig({
       reuseExistingServer: process.env.E2E_REUSE === "1",
       timeout: 300_000,
       env: {
-        NEXT_DIST_DIR: ".next-e2e", SESSION_SECRET: randomBytes(32).toString("base64url"),
+        NEXT_DIST_DIR: DIST, SESSION_SECRET: randomBytes(32).toString("base64url"),
         API_BASE_URL: `http://127.0.0.1:${API_PORT}`, APP_URL: `http://localhost:${PORT}`, INTERNAL_API_TOKEN, OAUTH_MOCK: "true",
       },
     },
