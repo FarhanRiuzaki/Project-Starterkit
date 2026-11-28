@@ -46,7 +46,7 @@ type Method = "" | "password" | "invite" | "directory";
 type Values = { name: string; username: string; email: string; method: Method; password: string };
 const SCHEMA: Schema<Values> = {
   name: [rules.required("Enter a name."), rules.maxLength(100)],
-  username: [rules.required("Enter a username."), rules.pattern(/^[a-zA-Z0-9._-]{3,32}$/, "Use 3–32 characters: letters, numbers, dot, dash or underscore.")],
+  username: [rules.required("Enter a username."), rules.pattern(/^[a-zA-Z0-9._-]{3,32}$/, "Use 3–32 letters, numbers, dots, dashes or underscores.")],
   email: [rules.required("Enter an email address."), rules.email(), rules.maxLength(254)],
   // Only a new user signing in with a password has one here ("" on edit).
   password: [(v, x) => (x.method !== "password" ? null : !v ? "Enter a password." : String(v).length < PASSWORD_MIN ? `Use at least ${PASSWORD_MIN} characters.` : null)],

@@ -373,7 +373,11 @@ their corners are large for the height and have not been reviewed by eye.
 Task-critical text has a 12/16 floor through `caption`: shared Field notes, RequiredNote, password checks,
 filter hints, disabled-action reasons and Textarea counters all inherit it. Section labels (`eyebrow`) use
 the same size and line height. Keep helper copy concise enough to preserve its line count at 390 px;
-the New user username hint lists the same allowed characters in a shorter sentence.
+the New user username hint lists the same allowed characters in a shorter sentence. Preserve the full behavior
+when shortening copy; the showcase pricing note may wrap to retain when taxes are calculated.
+Audit time cells use the sans caption so the 12 px absolute time does not add a line to narrow Comfortable rows.
+The source guard in `tokens.test.ts` checks px, rem and font shorthand; it also rejects em shrinking because a
+12 px caption parent would fall below the floor. Use a shared role instead of a relative font-size override.
 The only first-party 11 px exceptions are chart axis ticks (`charts/chart-theme.ts`, shared by the bar and
 time-series charts) and time-series threshold labels: their values and threshold notes also appear in the
 chart's accessible data table. They are redundant plot annotations, not the sole source of task information.

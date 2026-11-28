@@ -16,17 +16,28 @@ describe("task text and opt-in density", () => {
     expect(source).toContain("text-caption");
     expect(source).not.toMatch(/text-\[|fontSize|font-size/);
   });
-  const smallType = /(?:font-size:\s*|fontSize[:=]\s*["'{]?)(?:[1-9]|1[01])(?:\.\d+)?(?:px|[\s"'},;])/;
+  function smallType(source: string): boolean {
+    for (const [, property, value] of source.matchAll(/\b(font-size|fontSize|font)\s*[:=]\s*([^;}\n]+)/g)) {
+      // In a shorthand the first dimension is the font size, not the weight or line height.
+      const size = value!.match(/(?:^|[\s"'{])(\d*\.?\d+)(px|rem|em)(?=[\s/"'},;]|$)/)
+        ?? (property !== "font" ? value!.match(/^[\s"'{]*(\d*\.?\d+)(?=[\s"'},;]|$)/) : null);
+      if (!size) continue;
+      // rem uses the 16 px root. An em shrink can go below the 12 px caption parent: use a role instead.
+      const floor = size[2] === "rem" ? 0.75 : size[2] === "em" ? 1 : 12;
+      if (Number(size[1]) < floor) return true;
+    }
+    return false;
+  }
   it("11 px remains only on redundant plot annotations outside the vendored examples", () => {
     const roots = [path.resolve(import.meta.dirname, ".."), path.resolve(import.meta.dirname, "../../../../apps/web/src")];
     const small = roots.flatMap(root => readdirSync(root, { recursive: true }).map(String)
       .filter(file => /\.(tsx?|css)$/.test(file) && !file.includes(".test.") && !file.startsWith(`affect${path.sep}`))
-      .filter(file => smallType.test(readFileSync(path.join(root, file), "utf8"))));
+      .filter(file => smallType(readFileSync(path.join(root, file), "utf8"))));
     expect(small.sort()).toEqual(["charts/chart-theme.ts", "charts/time-series-chart.tsx"]);
   });
-  it("small-type checker catches literal task copy, including a decimal size", () => {
-    for (const sample of ['fontSize: 11', 'fontSize="10"', 'font-size: 11.5px;']) expect(smallType.test(`${sample} `)).toBe(true);
-    expect(smallType.test("font-size: 12px;")).toBe(false);
+  it("small-type checker catches px, rem, em and font shorthand without mistaking weight or line height", () => {
+    for (const sample of ['fontSize: 11', 'fontSize="10"', 'font-size: 11.5px;', 'font-size: .6875rem;', 'fontSize: ".6875em"', 'font-size: .85em;', 'font: italic 500 11px/16px sans-serif;', 'font: 500 .6875rem/1rem sans-serif;', 'font: "italic .6875em / 1.5 sans-serif"']) expect(smallType(sample), sample).toBe(true);
+    for (const sample of ['font-size: 12px;', 'fontSize: ".75rem"', 'font-size: 1em;', 'font: 500 12px/11px sans-serif;', 'font: ".75rem/1rem sans-serif"']) expect(smallType(sample), sample).toBe(false);
   });
   it("comfortable keeps 44/52 rows and 6 px padding; compact fits 36/44 with 3 px padding", () => {
     expect([decls(":root")["row-h"], decls(":root")["row-h-identity"], decls(":root")["table-cell-py"]]).toEqual(["44px", "52px", "6px"]);

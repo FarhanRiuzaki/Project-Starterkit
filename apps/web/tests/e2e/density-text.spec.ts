@@ -70,14 +70,45 @@ test("character counters keep the 12/16 role in normal, warning and error states
   }
 });
 
-test("showcase helper copy and spring values retain their phone line counts", async ({ page, isMobile }) => {
+for (const log of ["auth", "activity"]) {
+  test(`${log} audit keeps its pre-floor Comfortable row heights at 1024 px`, async ({ browser, baseURL }) => {
+    const context = await browser.newContext({ baseURL, storageState: AUTH_STATE, viewport: { width: 1024, height: 900 }, reducedMotion: "reduce" });
+    const page = await context.newPage();
+    try {
+      await page.goto(`/audit/${log}`);
+      await page.locator("html").evaluate(e => { e.dataset.density = "comfortable"; });
+      const rows = page.locator("table tbody tr");
+      await expect(rows).toHaveCount(15);
+      await page.evaluate(() => document.fonts.ready);
+      const caption = rows.first().locator("td").first().locator(".text-caption");
+      await expect(caption).toHaveCSS("font-size", "12px");
+      await expect(caption).toHaveCSS("line-height", "16px");
+      expect((await caption.boundingBox())!.height).toBeLessThanOrEqual(log === "auth" ? 48 : 32);
+      const heights = () => rows.evaluateAll(nodes => nodes.map(e => e.getBoundingClientRect().height));
+      const current = await heights();
+      // Compare the same records against the old 11 px caption + mono time, avoiding changing seed timestamps.
+      const reference = await page.addStyleTag({ content: ".text-caption { font-size: 11px !important; } td:first-child .text-caption { font-family: var(--font-mono) !important; }" });
+      const before = await heights();
+      await reference.evaluate(e => e.parentNode?.removeChild(e));
+      expect(current).toEqual(before);
+      expect(await heights()).toEqual(before);
+    } finally { await context.close(); }
+  });
+}
+
+test("showcase helper copy stays readable and spring values retain their phone line counts", async ({ page, isMobile }) => {
   test.skip(!isMobile, "the narrow reference where larger captions can wrap");
   await page.goto("/ds/forms");
-  for (const text of ["Uploads are unavailable during an import.", "Example: confirm before sending invitations.", "Example price · monthly billing · tax at checkout"]) {
+  for (const text of ["Uploads are unavailable during an import.", "Example. Nothing is sent until you confirm."]) {
     const note = page.getByText(text, { exact: true });
     await expect(note).toBeVisible();
     expect((await note.boundingBox())!.height).toBe(16);
   }
+  // Keep the full pricing behavior; wrapping this note is preferable to losing when taxes are calculated.
+  const terms = page.getByText("Example price · billed monthly · taxes calculated at checkout", { exact: true });
+  await expect(terms).toBeVisible();
+  await expect(terms).toHaveCSS("font-size", "12px");
+  expect((await terms.boundingBox())!.height).toBe(32);
   await page.goto("/ds/motion");
   await expect(page.locator('[data-token="SPRING_FLIP"]')).toBeVisible();
   expect((await page.locator('[data-token="SPRING_FLIP"]').boundingBox())!.height).toBeLessThanOrEqual(31);
