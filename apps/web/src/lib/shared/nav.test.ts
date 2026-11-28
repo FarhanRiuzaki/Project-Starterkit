@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activeChild, crumbs, isActive, isSubPage, NAV, navFor, onItem, pagePerm, spaceEntry, type NavItem } from "./nav";
+import { activeChild, crumbs, isActive, isSubPage, listsViews, NAV, navFor, onItem, pagePerm, spaceEntry, type NavItem } from "./nav";
 import { DEFAULT_PREFS, viewHref } from "./prefs";
 import { PERMISSIONS } from "@starterkit/shared/permissions";
 
@@ -179,5 +179,11 @@ describe("Approvals and Workflows", () => {
     for (const p of ["/workflows", "/workflows/rules", "/workflows/0190f5a0-0000-7000-8000-000000000001"]) expect(pagePerm(p)).toBe("workflow.view");
     expect(pagePerm("/approvals/0190f5a0-0000-7000-8000-000000000001")).toBeNull();
     expect(labels(new Set(["user.view"]))).not.toContain("Workflows");
+  });
+});
+
+describe("listsViews: children listed at all times", () => {
+  it("only Approvals, whose children are views of its own page (Waiting for me is always in the navigation, D5)", () => {
+    expect(NAV.filter(listsViews).map((n) => n.label)).toEqual(["Approvals"]);
   });
 });

@@ -15,7 +15,7 @@ import type { Page } from "@starterkit/shared/contracts/common";
 import { api } from "@/lib/client/api";
 import { useAuth } from "@/lib/client/auth-context";
 import { usePrefs } from "@/lib/client/prefs-context";
-import { activeChild, NAV, navFor, onItem, spaceEntry } from "@/lib/shared/nav";
+import { activeChild, listsViews, NAV, navFor, onItem, spaceEntry } from "@/lib/shared/nav";
 import { viewHref } from "@/lib/shared/prefs";
 import { spaceOptions } from "@/lib/shared/queries";
 import { goKeys } from "@/lib/shared/shortcuts";
@@ -129,7 +129,7 @@ export function Sidebar({ mark, wordmark, space }: { mark: ReactNode; wordmark: 
                   </TooltipTrigger>
                   <TooltipContent side="right" className={cn(!collapsed && "xl:hidden")}>{n.label}{n.shortcut && <Kbd keys={goKeys(n.shortcut)} />}</TooltipContent>
                 </Tooltip>}
-                {active && n.children && !collapsed && (
+                {(active || listsViews(n)) && n.children && !collapsed && (
                   <div className="nav-tree ml-4.5 hidden gap-0.5 pl-3 xl:grid">
                     {n.children!.map((c) => (
                       <Link key={c.href} href={c.href} aria-current={c === child ? "page" : undefined}
