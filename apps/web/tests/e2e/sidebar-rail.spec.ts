@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import path from "node:path";
 import { AUTH_STATE, SCRATCH } from "./global-setup";
-import { axeSerious, expectNoHorizontalScroll, signIn } from "./helpers";
+import { axeSerious, csrfOf, expectNoHorizontalScroll, signIn } from "./helpers";
 
 test.use({ storageState: AUTH_STATE });
 const remembered = "/users?role=Viewer&status=active&status=inactive";
@@ -192,5 +192,103 @@ test("1024 rail, fine pointer: every rail control and the page search button sho
     expect(names).toEqual(expect.arrayContaining(["Dashboard", "Approvals", "Members", "Users", "Workflows", "Integrations", "Design system", "Profile", "Go to a page or task"]));
     expect(names.some((n) => n.endsWith(", account menu"))).toBe(true);
     await page.screenshot({ path: path.join(SCRATCH, "w2-2-rail-1024.png"), animations: "disabled" });
+  } finally { await context.close(); }
+});
+
+/** A space for the caller to be in, so the rail carries the space switcher and its list overflows at 768 px high. */
+async function ensureSpace(page: import("@playwright/test").Page) {
+  const list = await (await page.request.get("/api/spaces")).json();
+  if (list.total > 0) return;
+  const created = await page.request.post("/api/spaces", { headers: { "x-csrf-token": await csrfOf(page) }, data: { code: "rail-label", name: "Rail label" } });
+  expect(created.ok()).toBe(true);
+}
+
+test("1024 x 768, a space, catalog on: Tab to Profile scrolls the rail and its label stays; Escape and blur still hide it", async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, storageState: AUTH_STATE, viewport: { width: 1024, height: 768 } });
+  try {
+    const page = await context.newPage();
+    await page.goto("/users");
+    await ensureSpace(page);
+    await page.reload();
+    const aside = page.getByRole("complementary", { name: "Main navigation" });
+    await expect(aside.locator('[data-slot="space-switcher"]')).toBeVisible();
+    await expect(aside).toHaveJSProperty("offsetWidth", 64);
+    await page.waitForLoadState("networkidle");
+    const nav = page.getByRole("navigation", { name: "Menu", exact: true });
+    const box = nav.locator('[class*="overflow-y"]').first();
+    await box.evaluate((b) => b.scrollTo(0, 0));
+    expect(await box.evaluate((b) => b.scrollHeight > b.clientHeight), "the rail overflows, so focus has to scroll it").toBe(true);
+    await nav.getByRole("link", { name: "Sign-in log", exact: true }).focus();
+    await page.keyboard.press("Tab"); // Design system (its menu button)
+    await page.keyboard.press("Tab"); // Profile, past the rail's edge
+    const profile = nav.getByRole("link", { name: "Profile", exact: true });
+    await expect(profile).toBeFocused();
+    await expect.poll(() => box.evaluate((b) => b.scrollTop)).toBeGreaterThan(0);
+    const tip = page.getByRole("tooltip", { name: "Profile", exact: true });
+    await expect(tip).toBeVisible();
+    await page.waitForTimeout(500); // the scroll's events have run: the label is still there
+    await expect(tip).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(tip).toHaveCount(0);
+    await expect(profile).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("Tab");
+    await expect(tip).toBeVisible();
+    await page.keyboard.press("Shift+Tab"); // blur
+    await expect(tip).toHaveCount(0);
+  } finally { await context.close(); }
+});
+
+for (const [label, options] of [
+  ["390 phone", { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }],
+  ["1024 touch tablet", { viewport: { width: 1024, height: 844 }, hasTouch: true }],
+] as const) test(`${label} drawer: one Escape on the account button closes the drawer, also after the account menu was opened and closed`, async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, storageState: AUTH_STATE, ...options });
+  try {
+    const page = await context.newPage();
+    await page.goto("/users");
+    await expect(page.getByRole("heading", { level: 1, name: "Users" })).toBeVisible();
+    const opener = page.getByRole("button", { name: "Open navigation", exact: true });
+    const drawer = page.getByRole("dialog", { name: "Navigation" });
+    const account = drawer.getByRole("button", { name: /, account menu$/ });
+    for (const viaMenu of [false, true]) {
+      await opener.tap();
+      await expect(drawer).toBeVisible();
+      await account.focus();
+      if (viaMenu) {
+        await page.keyboard.press("Enter");
+        await expect(page.getByRole("menu")).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(page.getByRole("menu")).toHaveCount(0);
+        await expect(account).toBeFocused();
+      }
+      await page.keyboard.press("Escape");
+      await expect(drawer, viaMenu ? "after the account menu" : "first Escape").toHaveCount(0);
+      await expect(opener).toBeFocused();
+    }
+  } finally { await context.close(); }
+});
+
+for (const colorScheme of ["light", "dark"] as const) test(`1024 rail, ${colorScheme}: the account button opened by keyboard keeps its open fill`, async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, storageState: AUTH_STATE, viewport: { width: 1024, height: 768 }, colorScheme });
+  try {
+    const page = await context.newPage();
+    await page.goto("/users");
+    await page.waitForLoadState("networkidle");
+    await page.mouse.move(600, 400);
+    // By CSS, not role: the open menu hides the rest of the page from the accessibility tree.
+    const account = page.locator('aside button[aria-label$=", account menu"]');
+    const fill = () => account.evaluate((b) => getComputedStyle(b).backgroundColor);
+    const resting = await fill();
+    await account.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("menu")).toBeVisible();
+    await expect(account).toHaveAttribute("aria-expanded", "true");
+    await expect(account).toHaveAttribute("data-state", "open");
+    const tray = await page.evaluate(() => { const d = document.createElement("div"); d.className = "bg-tray"; document.body.append(d); const c = getComputedStyle(d).backgroundColor; d.remove(); return c; });
+    await expect.poll(fill).toBe(tray);
+    expect(tray).not.toBe(resting);
+    await page.keyboard.press("Escape");
+    await expect(account).toBeFocused();
   } finally { await context.close(); }
 });
