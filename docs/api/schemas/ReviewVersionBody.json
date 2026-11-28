@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ReviewVersionBody",
+  "type": "object",
+  "properties": {
+    "comment": {
+      "type": "string",
+      "maxLength": 1000
+    },
+    "override": {
+      "type": "boolean"
+    }
+  },
+  "additionalProperties": false
+}

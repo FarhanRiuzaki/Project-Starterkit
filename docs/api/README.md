@@ -46,7 +46,7 @@ Dashboard and both audit GET endpoints accept either an inclusive calendar pair 
   `bad_request` 400, `duplicate` 409, `rate_limited` 429, `invalid_credentials` 401, `account_inactive` 403,
   `invalid_code` 400, `superadmin_locked` 409, `last_superadmin` 409, `self_action` 409, `role_in_use` 409,
   `ldap_password` 409, `already_enabled` 409, `only_sign_in_method` 409, `last_space_admin` 409, `space_archived` 409,
-  `password_change_required` 403, `internal` 500. One code is sent with another status on purpose:
+  `password_change_required` 403, `invalid_state` 409, `self_approval` 409, `internal` 500. One code is sent with another status on purpose:
   `invalid_credentials` is 400 when a signed-in user's current password is wrong (`PATCH /api/me`, `/api/me/password`,
   `/api/me/reauth`, `DELETE /api/me/2fa`), so the browser doesn't take it for an ended session.
 - A user whose password an admin set (Create user with a password, Reset password; `mustChangePassword` on
@@ -249,6 +249,32 @@ only: the stored snapshots, JSON DTO, CSV column order, filters and formula-safe
 | `space.update` | Space updated | space | changed fields only, of `name`, `status` | the same fields, new values |
 | `space.member_set` | Space roles set | space | `{ user: { id, name }, roles }` (`[]` for a new member) | `{ user: { id, name }, roles }` |
 | `space.member_remove` | Space member removed | space | `{ user: { id, name }, roles }` | – |
+| `workflow.create` | Workflow created | workflow | – | `{ name, levels }` (levels: how many) |
+| `workflow.save` | Workflow draft saved | workflow | – | `{ version, levels }`; a new draft: `{ version, from }` (the live version it copies) |
+| `workflow.submit` | Workflow sent for approval | workflow | – | `{ version }` |
+| `workflow.publish` | Workflow published | workflow | – | `{ version, comment? }`, or `{ version, override }` (a Superadmin's own, the reason) |
+| `workflow.reject` | Workflow sent back | workflow | – | `{ version, comment }` |
+| `workflow.discard` | Workflow draft discarded | workflow | `{ version }` | – |
+| `workflow.archive` | Workflow archived | workflow | `{ archived: false }` | `{ archived: true }` |
+| `binding.save` | Approval binding saved | approval_binding (id: `module.kind`, label: the trigger) | `{ spec }` ([BindingSpec](schemas/BindingSpec.json)); – for a new binding | `{ spec }` |
+| `binding.delete` | Approval binding removed | approval_binding (id: `module.kind`, label: the trigger) | `{ spec }` | – |
+| `approval.request` | Approval requested | approval_request (label: the subject) | – | `{ trigger, workflow, rule }` |
+| `approval.approve` | Approval given | approval_request (label: the subject) | – | `{ level, of, note? }`; the last level adds `final: true` and what the trigger answered |
+| `approval.reject` | Approval rejected | approval_request (label: the subject) | – | `{ level, note }` |
+| `approval.override` | Approval overridden | approval_request (label: the subject) | – | `{ level, reason }` and what the trigger answered |
+| `approval.cancel` | Approval request cancelled | approval_request (label: the subject) | – | `{ level }` |
+| `integration.create` | Connector created | connector | – | `{ name, operations }` (operations: how many) |
+| `integration.save` | Connector draft saved | connector | – | `{ version, operations }`; a new draft: `{ version, from }` |
+| `integration.submit` | Connector sent for approval | connector | – | `{ version }` |
+| `integration.publish` | Connector published | connector | – | `{ version, comment? }`, or `{ version, override }` |
+| `integration.reject` | Connector sent back | connector | – | `{ version, comment }` |
+| `integration.discard` | Connector draft discarded | connector | `{ version }` | – |
+| `integration.secrets` | Connector credentials replaced | connector | – | `{ environment, replaced }` (the names of the values replaced, never a value) |
+| `integration.disable` | Connector turned off | connector | `{ disabled: false }` | `{ disabled: true, reason }` |
+| `integration.enable` | Connector turned on | connector | `{ disabled: true }` | `{ disabled: false }` |
+| `integration.token_check` | Connector token checked | connector | – | `{ environment, ok }` |
+| `integration.try` | Connector operation tried | connector | – | `{ operation, outcome, status, externalId }` |
+| `integration.call_reveal` | Connector call shown in full | connector_call (label: connector · operation) | – | `{ connectorId, operation }` (never the call's content) |
 <!-- actions:end -->
 
 ### Backend notes
@@ -317,8 +343,46 @@ endpoint adds to the guard's 401/403 and the 400 for an invalid body or query.
 | GET | `/api/projects/facets` | permission `project.view` | the list's filters (paging and `sort` ignored) | [FacetsDto](schemas/FacetsDto.json): per filter (`status`), per value, the rows the list would show with that value, counted with the other filters applied but its own | `bad_request` |
 | POST | `/api/projects` | `project.create` | [CreateProjectBody](schemas/CreateProjectBody.json) | 201 [ProjectDto](schemas/ProjectDto.json) | `duplicate` (a project of that name, any case) |
 | GET | `/api/projects/{id}` | `project.view` | none | [ProjectDto](schemas/ProjectDto.json) | `not_found` |
-| PATCH | `/api/projects/{id}` | `project.edit` | [UpdateProjectBody](schemas/UpdateProjectBody.json) (nothing to change = no entry) | [ProjectDto](schemas/ProjectDto.json) | `not_found`, `duplicate` |
+| PATCH | `/api/projects/{id}` | `project.edit` | [UpdateProjectBody](schemas/UpdateProjectBody.json) (nothing to change = no entry; archiving waits for approval when `projects.archive` is bound: the status stays, `pendingApproval` names the request) | [ProjectDto](schemas/ProjectDto.json) | `not_found`, `duplicate`, `invalid_state` (a request already waits, or the bound workflow can't route it) |
 | DELETE | `/api/projects/{id}` | `project.delete` | none | [OkDto](schemas/OkDto.json) | `not_found` |
+| GET | `/api/approvals` | Signed in (the requests of triggers whose permission the caller holds, and their own) | [ApprovalListQuery](schemas/ApprovalListQuery.json) | [ApprovalPage](schemas/ApprovalPage.json) (`blocked`: why the caller can't decide it now; `mine=1` reads the 500 oldest waiting, `totalCapped` past them) | none |
+| GET | `/api/approvals/facets` | Signed in, as the list | the list's filters (paging and `sort` ignored) | [FacetsDto](schemas/FacetsDto.json): per filter (`status`, `trigger`), per value, counted with the other filters applied but its own | `bad_request` |
+| GET | `/api/approval-requests/{id}` | Signed in: its asker or a holder of its trigger's permission | none | [RequestViewDto](schemas/RequestViewDto.json) | `not_found` (also one the caller can't see) |
+| POST | `/api/approval-requests/{id}/approve` | Signed in: someone the current level names, not its asker, once per request | [ApproveBody](schemas/ApproveBody.json) (the last level makes the change through the trigger, in the same transaction) | [DecisionDto](schemas/DecisionDto.json) | `not_found`, `self_approval`, `forbidden` (not named now), `invalid_state` (decided, or the trigger's module is gone) |
+| POST | `/api/approval-requests/{id}/reject` | Signed in: as approve | [RejectBody](schemas/RejectBody.json) | [DecisionDto](schemas/DecisionDto.json) | `not_found`, `self_approval`, `forbidden`, `invalid_state` |
+| POST | `/api/approval-requests/{id}/override` | Superadmin, not its asker (DEC-052) | [OverrideBody](schemas/OverrideBody.json) | [DecisionDto](schemas/DecisionDto.json) | `not_found`, `forbidden`, `self_approval`, `invalid_state` |
+| POST | `/api/approval-requests/{id}/cancel` | Signed in: its asker | none | [DecisionDto](schemas/DecisionDto.json) | `not_found`, `forbidden`, `invalid_state` |
+| GET | `/api/workflows` | `workflow.view` | [WorkflowListQuery](schemas/WorkflowListQuery.json) | [WorkflowPage](schemas/WorkflowPage.json) | none |
+| POST | `/api/workflows` | `workflow.manage` | [CreateWorkflowBody](schemas/CreateWorkflowBody.json) (the first draft; unnamed = a placeholder name) | 201 [WorkflowDetailDto](schemas/WorkflowDetailDto.json) | `duplicate` |
+| GET | `/api/workflows/{id}` | `workflow.view` | none | [WorkflowDetailDto](schemas/WorkflowDetailDto.json) | `not_found` |
+| POST | `/api/workflows/{id}/draft` | `workflow.manage` | none (a new draft from the live version) | [WorkflowDetailDto](schemas/WorkflowDetailDto.json) | `not_found`, `invalid_state` (archived, or one is open) |
+| PATCH | `/api/workflows/{id}/draft` | `workflow.manage`, the draft's maker | [SaveChainBody](schemas/SaveChainBody.json) (autosave; unchanged = no entry) | [WorkflowDetailDto](schemas/WorkflowDetailDto.json) | `not_found`, `invalid_state`, `duplicate` |
+| POST | `/api/workflows/{id}/draft/submit` | `workflow.manage` | none (named, every group naming someone) | [WorkflowDetailDto](schemas/WorkflowDetailDto.json) | `not_found`, `invalid_state` |
+| POST | `/api/workflows/{id}/draft/discard` | `workflow.manage` | none (a workflow never published goes with it) | [WorkflowDetailDto](schemas/WorkflowDetailDto.json), or `null` | `not_found`, `invalid_state` |
+| POST | `/api/workflows/{id}/review/approve` | `workflow.manage`, not its maker (a Superadmin's own by `override` with a reason) | [ReviewVersionBody](schemas/ReviewVersionBody.json) | [WorkflowDetailDto](schemas/WorkflowDetailDto.json) | `not_found`, `self_approval`, `invalid_state`, `duplicate` |
+| POST | `/api/workflows/{id}/review/reject` | `workflow.manage`, not its maker | [ReviewVersionBody](schemas/ReviewVersionBody.json) (`comment` required) | [WorkflowDetailDto](schemas/WorkflowDetailDto.json) | `not_found`, `self_approval`, `invalid_state`, `bad_request` |
+| POST | `/api/workflows/{id}/archive` | `workflow.manage` | none | [WorkflowDetailDto](schemas/WorkflowDetailDto.json) | `not_found`, `invalid_state` (a binding picks it) |
+| GET | `/api/approval-triggers` | `workflow.view` | none | [TriggerListDto](schemas/TriggerListDto.json) (the triggers the modules registered, with their bindings) | none |
+| PUT | `/api/approval-triggers/{module}/{kind}` | `workflow.manage` | [SaveBindingBody](schemas/SaveBindingBody.json) (rules test only the trigger's fields; each workflow live, not archived; unchanged = no entry) | [TriggerDto](schemas/TriggerDto.json) | `not_found` (no such trigger), `bad_request`, `invalid_state` |
+| DELETE | `/api/approval-triggers/{module}/{kind}` | `workflow.manage` | none (unbound: the change needs no approval; waiting requests keep their chain) | [TriggerDto](schemas/TriggerDto.json) | `not_found` |
+| GET | `/api/integrations/connectors` | `integration.view` | [ConnectorListQuery](schemas/ConnectorListQuery.json) | [ConnectorPage](schemas/ConnectorPage.json) | none |
+| POST | `/api/integrations/connectors` | `integration.manage` | [CreateConnectorBody](schemas/CreateConnectorBody.json) | [ConnectorDetailDto](schemas/ConnectorDetailDto.json) | `duplicate`, `bad_request` |
+| GET | `/api/integrations/connectors/{id}` | `integration.view` | none | [ConnectorDetailDto](schemas/ConnectorDetailDto.json) (which secrets are set, never a value) | `not_found` |
+| POST | `/api/integrations/connectors/{id}/draft` | `integration.manage` | none | [ConnectorDetailDto](schemas/ConnectorDetailDto.json) | `not_found`, `invalid_state` |
+| PATCH | `/api/integrations/connectors/{id}/draft` | `integration.manage`, the draft's maker | [SaveConnectorBody](schemas/SaveConnectorBody.json) (unchanged = no entry) | [ConnectorDetailDto](schemas/ConnectorDetailDto.json) | `not_found`, `invalid_state`, `duplicate`, `bad_request` |
+| POST | `/api/integrations/connectors/{id}/draft/submit` | `integration.manage` | none | [ConnectorDetailDto](schemas/ConnectorDetailDto.json) | `not_found`, `invalid_state` |
+| POST | `/api/integrations/connectors/{id}/draft/discard` | `integration.manage` | none (a connector never published goes with it) | [ConnectorDetailDto](schemas/ConnectorDetailDto.json), or `null` | `not_found`, `invalid_state` |
+| POST | `/api/integrations/connectors/{id}/review/approve` | `integration.manage`, not its maker (a Superadmin's own by `override` with a reason) | [ReviewVersionBody](schemas/ReviewVersionBody.json) | [ConnectorDetailDto](schemas/ConnectorDetailDto.json) | `not_found`, `self_approval`, `invalid_state` |
+| POST | `/api/integrations/connectors/{id}/review/reject` | `integration.manage`, not its maker | [ReviewVersionBody](schemas/ReviewVersionBody.json) (`comment` required) | [ConnectorDetailDto](schemas/ConnectorDetailDto.json) | `not_found`, `self_approval`, `invalid_state`, `bad_request` |
+| PUT | `/api/integrations/connectors/{id}/secrets` | `integration.manage` | [ReplaceSecretsBody](schemas/ReplaceSecretsBody.json) (encrypted; the environment's cached token goes) | [ConnectorDetailDto](schemas/ConnectorDetailDto.json) | `not_found`, `bad_request` (not a public key) |
+| POST | `/api/integrations/connectors/{id}/disable` | `integration.manage` | [DisableConnectorBody](schemas/DisableConnectorBody.json) (calls stop: not sent) | [ConnectorDetailDto](schemas/ConnectorDetailDto.json) | `not_found` |
+| POST | `/api/integrations/connectors/{id}/enable` | `integration.manage` | none | [ConnectorDetailDto](schemas/ConnectorDetailDto.json) | `not_found` |
+| POST | `/api/integrations/connectors/{id}/token-check` | `integration.manage` | [TokenCheckBody](schemas/TokenCheckBody.json) (production: the published settings only; 20 a minute per user, with Try) | [TokenCheckDto](schemas/TokenCheckDto.json) | `not_found`, `rate_limited` |
+| POST | `/api/integrations/connectors/{id}/try` | `integration.manage` | [TryBody](schemas/TryBody.json) (dev only, the version being worked on) | [TryDto](schemas/TryDto.json) (masked) | `not_found`, `bad_request`, `rate_limited` |
+| GET | `/api/integrations/calls` | `integration.view` | [CallListQuery](schemas/CallListQuery.json) | [ConnectorCallPage](schemas/ConnectorCallPage.json) (newest first) | none |
+| GET | `/api/integrations/calls/facets` | permission `integration.view` | the list's filters (paging and `sort` ignored) | [FacetsDto](schemas/FacetsDto.json): per filter (`outcome`, `environment`, `origin`), counted with the other filters applied but its own | `bad_request` |
+| GET | `/api/integrations/calls/{id}` | `integration.view` | none | [ConnectorCallDto](schemas/ConnectorCallDto.json) (masked request and response) | `not_found` |
+| POST | `/api/integrations/calls/{id}/reveal` | `integration.debug` | none (writes `integration.call_reveal`) | [ConnectorCallFullDto](schemas/ConnectorCallFullDto.json) (never the client secret or a whole token) | `not_found`, `invalid_state` (cleared after `CALL_LOG_FULL_RETENTION_DAYS`) |
 | GET | `/api/spaces` | Signed in (every space with `space.view`, else the caller's own; a Superadmin every space with every role) | [SpaceListQuery](schemas/SpaceListQuery.json) | [SpacePage](schemas/SpacePage.json) (rows are [SpaceRowDto](schemas/SpaceRowDto.json): the space plus the caller's `roles` in it) | none |
 | POST | `/api/spaces` | `space.manage` | [CreateSpaceBody](schemas/CreateSpaceBody.json) (no members yet) | 201 [SpaceDto](schemas/SpaceDto.json) | `duplicate` (a space of that code, any case) |
 | GET | `/api/spaces/{spaceId}` | any role in the space, or `space.view` | none | [SpaceRowDto](schemas/SpaceRowDto.json) (the caller's `roles` in it; `[]` through `space.view`) | `not_found` |

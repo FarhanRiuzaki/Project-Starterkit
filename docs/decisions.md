@@ -450,7 +450,33 @@ Batas yang diketahui:
 - membuka setiap space yang ada seolah memegang keempat role space (`space_admin`, `maker`, `checker`, `viewer`); daftar space memuat semua space dengan semua role. Space yang tidak ada tetap 403 seperti untuk user lain;
 - boleh menyetujui atau menolak versi atau permintaan yang dia buat, ubah, atau kirim sendiri: pemeriksaan maker ≠ checker tidak menghalanginya. Pilihan pemilik dari dua opsi; opsi "akses penuh, SoD tetap" ditolak. Risiko yang diterima: kontrol maker ≠ checker bisa dilewati satu orang yang memegang Superadmin; jejaknya tetap di activity log (maker dan checker dengan user id yang sama). Bila nanti ada workflow approval, Superadmin lewat sebagai override dengan alasan.
 
+**Amandemen 28 November 2026:** bagian maker-checker diganti DEC-052 sejak engine approval masuk Starterkit: Superadmin tidak menyetujui permintaan atau versi buatannya sendiri lewat jalur biasa; ia memaksa approve dengan alasan wajib (override), tidak pernah untuk permintaannya sendiri.
+
 Yang **tidak** berubah: Superadmin tidak bisa menonaktifkan, menghapus, atau reset password dirinya sendiri, dan Superadmin aktif terakhir tetap dilindungi (`self_action`, `last_superadmin`), karena itu penjaga agar aplikasi tidak terkunci, bukan batas wewenang. Role global lain (Admin dengan `space.manage`) tetap tanpa akses data space.
+
+## DEC-052 — Approval jadi workflow engine generik; modul mendaftarkan trigger, Superadmin lewat override
+
+(from recon-system)
+
+28 November 2026, dibuat generik saat port core (pemilik: core generik masuk Starterkit, connector dan workflow jadi modul bawaan dipakai lebih dari satu produk). Modul `approvals`, global (tanpa space, tanpa RLS):
+
+- **Workflow** = rantai level bernama, berversi maker-checker (draft → in_review → published → retired). Tiap level satu atau lebih grup (role global per nama dan/atau user) dengan any / all / N; grup dalam satu level digabung AND. `workflow.manage` mengedit, pemegang `workflow.manage` lain mem-publish; hanya pembuat draft yang menyimpannya.
+- **Trigger** = perubahan sebuah modul yang boleh butuh approval. Modul mendaftarkannya di kode (`registerTriggers`, dipanggil `modules/index.ts`): `{ module, kind, label, description, viewPerm, fields, onApproved, onDropped? }`. `fields` = katalog field yang boleh diuji aturan; callback jalan di transaksi keputusan. Engine tidak tahu apa pun tentang modulnya; pemanggil mengirim subject (`subjectId`, `label`, `href`) dan `context` saat meminta (`requestApproval` di transaksinya sendiri).
+- **Binding** per trigger: aturan berurutan (kondisi atas `fields`, aturan pertama yang cocok memilih workflow), lalu `otherwise`. Trigger tanpa binding, atau tanpa aturan cocok dan `otherwise` kosong, = perubahan tanpa approval (aturan datang dari data, tidak diwajibkan menyeluruh). Request memakai versi published terbaru dan menyimpan salinan rantainya.
+- Lantai SoD tetap: peminta tidak menyetujui permintaannya sendiri, satu orang satu keputusan per request. Approver dihitung hanya bila aktif dan memegang `viewPerm` trigger. Reject di level mana pun mengakhiri request; peminta boleh cancel selama menunggu. Superadmin: override dengan alasan, tidak untuk permintaannya sendiri (mengganti bagian maker-checker DEC-051).
+- Konsumen rujukan: `projects.archive` (mengarsipkan project).
+
+Keputusan builder saat port: (1) global, bukan per space, karena konsumen rujukan global dan connector global (DEC-053); approval per space (role space di grup, inbox per space) ditambah saat modul milik space pertama butuh approval; (2) binding disimpan langsung oleh `workflow.manage` dengan activity entry, tanpa versi maker-checker sendiri (rantai yang bisa dipilih sudah direview); (3) tanpa outbox aksi setelah approval (panggilan connector dari event approval), lihat DEC-053.
+
+## DEC-053 — Connector Open API global, berversi maker-checker; rahasia per environment di luar versi; call log
+
+(from recon-system)
+
+28 November 2026, dibuat generik. Modul `integrations` (global, tanpa RLS; menu Access → Open API). Satu connector = versi yang direview berisi profil keamanan bawaan bernama netral `sealed_hmac_v1` (token client credentials di `tokenPath` environment; body JSON disegel AES-256-CBC dengan kunci acak per panggilan yang dikirim terbungkus RSA di `X-CREDENTIAL-KEY`; `X-SIGNATURE` HMAC-SHA512), environment dev dan prod (alamat, Host, partner id, channel id, `verifyTls` bawaan mati) dan operasinya (method, path, batas waktu, pohon field request/response dari contoh JSON, tabel spec atau file OpenAPI, aturan sukses, field referensi, field dimask, nilai tetap, nilai otomatis). `integration.manage` mengedit, orang lain mem-publish (Superadmin miliknya sendiri hanya override dengan alasan). Rahasia (client id, client secret, public key, CA bundle) per environment di `connector_secrets` (`encryptSecret`), tidak masuk versi, tidak pernah dijawab. Token di-cache per connector dan environment di bawah advisory lock; `X-EXTERNAL-ID` = tanggal zona aplikasi + 12 digit per connector dan hari, tidak pernah dipakai ulang. "Try" hanya ke dev, 20 per menit per user bersama Check token. Circuit breaker: 5 kegagalan transport berturut-turut menahan panggilan environment itu 60 detik.
+
+Call log: setiap panggilan keluar (token dan operasi, termasuk yang tidak terkirim) satu baris yang ditulis transport, dengan origin generik dari pemanggil `{ module, kind, refId, label, href }`, actor dan `onBehalfOf`. Body dimask untuk `integration.view`; panggilan lengkap terenkripsi, dibuka dengan `integration.debug` (hanya Superadmin secara bawaan) dan tercatat di activity log. Janitor menghapus panggilan lengkap setelah `CALL_LOG_FULL_RETENTION_DAYS` (30) dan baris setelah `CALL_LOG_RETENTION_DAYS` (90). Modul lain memanggil operasi live lewat `callOperation`.
+
+Tidak di-port: outbox aksi approval (panggilan connector yang dipicu event approval dengan mapping payload), posting group, dan batas body 512 KB untuk draft connector (Starterkit tetap 64 KB).
 
 ## DEC-065 — Sign-in dengan perangkat tepercaya: akun → one-time code
 

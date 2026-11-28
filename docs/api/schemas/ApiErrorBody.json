@@ -29,6 +29,8 @@
             "last_space_admin",
             "space_archived",
             "password_change_required",
+            "invalid_state",
+            "self_approval",
             "internal"
           ]
         },

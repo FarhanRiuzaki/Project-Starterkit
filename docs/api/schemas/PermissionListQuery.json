@@ -48,7 +48,9 @@
             "permission",
             "audit",
             "project",
-            "space"
+            "space",
+            "workflow",
+            "integration"
           ]
         },
         {
@@ -62,7 +64,9 @@
               "permission",
               "audit",
               "project",
-              "space"
+              "space",
+              "workflow",
+              "integration"
             ]
           }
         }
