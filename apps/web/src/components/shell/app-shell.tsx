@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { SunnyGoMark, SunnyGoWordmark } from "@/components/brand";
+import { ArrivalFocus } from "./arrival-focus";
 import { CommandPalette } from "./command-palette";
 import { Sidebar } from "./sidebar";
 import { ListToolbarProvider, TopBar } from "./top-bar";
@@ -26,6 +27,7 @@ export function AppShell({ children, space, drawerSpace }: { children: ReactNode
         </main>
       </div>
       <CommandPalette />
+      <ArrivalFocus />
     </div>
   );
 }
