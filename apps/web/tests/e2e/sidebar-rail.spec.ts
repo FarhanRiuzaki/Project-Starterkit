@@ -292,3 +292,79 @@ for (const colorScheme of ["light", "dark"] as const) test(`1024 rail, ${colorSc
     await expect(account).toBeFocused();
   } finally { await context.close(); }
 });
+
+/** Tab from the item before to `name` on the rail (a keyboard focus, so its label opens). */
+async function tabTo(page: import("@playwright/test").Page, before: string, name: string, role: "link" | "button" = "link") {
+  const nav = page.getByRole("navigation", { name: "Menu", exact: true });
+  await nav.getByRole("link", { name: before, exact: true }).focus();
+  await page.keyboard.press("Tab");
+  const item = nav.getByRole(role, { name, exact: true });
+  await expect(item).toBeFocused();
+  await expect(page.getByRole("tooltip", { name, exact: true })).toBeVisible();
+  return item;
+}
+
+for (const colorScheme of ["light", "dark"] as const) test(`1024 rail, ${colorScheme}: a click on the keyboard-focused current-page link closes its label, and it stays closed once the pointer leaves`, async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, storageState: AUTH_STATE, viewport: { width: 1024, height: 768 }, colorScheme });
+  try {
+    const page = await context.newPage();
+    await page.goto("/users");
+    await page.waitForLoadState("networkidle");
+    const users = await tabTo(page, "Members", "Users");
+    await expect(users).toHaveAttribute("aria-current", "page");
+    await users.click(); // the page it is on: no route change, focus stays
+    await expect(users).toBeFocused();
+    await page.mouse.move(600, 400, { steps: 4 });
+    await page.waitForTimeout(400);
+    await expect(page.getByRole("tooltip")).toHaveCount(0);
+  } finally { await context.close(); }
+});
+
+test("1024 rail: a pointer press closes the label of a keyboard-focused link to another page, a rail menu, the page search and the account; a tap does too", async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, storageState: AUTH_STATE, viewport: { width: 1024, height: 768 } });
+  try {
+    const page = await context.newPage();
+    const away = async () => { await page.mouse.move(600, 400, { steps: 4 }); await page.waitForTimeout(400); };
+    await page.goto("/users");
+    await page.waitForLoadState("networkidle");
+    // Another page: the route changes.
+    await (await tabTo(page, "Users", "Roles")).click();
+    await expect(page).toHaveURL(/\/roles$/);
+    await away();
+    await expect(page.getByRole("tooltip")).toHaveCount(0);
+    // A rail menu: the press opens its menu, the label goes and does not come back when the menu closes.
+    const workflows = await tabTo(page, "Permissions", "Workflows", "button");
+    await workflows.click();
+    await expect(page.getByRole("menu", { name: "Workflows" })).toBeVisible();
+    await expect(page.getByRole("tooltip")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(workflows).toBeFocused(); // the menu hands focus back after its exit animation
+    await away();
+    await expect(page.getByRole("tooltip")).toHaveCount(0);
+    // The page search button and the account avatar (plain tooltips): a press closes the label.
+    const search = page.locator("[data-shell-header]").getByRole("button", { name: "Go to a page or task", exact: true });
+    await search.focus();
+    await expect(page.getByRole("tooltip", { name: "Go to a page or task" })).toBeVisible();
+    await search.click();
+    await expect(page.getByRole("dialog", { name: "Go to a page or task" })).toBeVisible();
+    await expect(page.getByRole("tooltip")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    const account = page.locator('aside button[aria-label$=", account menu"]');
+    await account.focus();
+    await expect(page.getByRole("tooltip")).toHaveCount(1);
+    await account.click();
+    await expect(page.getByRole("menu")).toBeVisible();
+    await expect(page.getByRole("tooltip")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+  } finally { await context.close(); }
+  const touch = await browser.newContext({ baseURL, storageState: AUTH_STATE, viewport: { width: 1024, height: 768 }, hasTouch: true });
+  try {
+    const page = await touch.newPage();
+    await page.goto("/users");
+    await page.waitForLoadState("networkidle");
+    const users = await tabTo(page, "Members", "Users");
+    await users.tap();
+    await page.waitForTimeout(400);
+    await expect(page.getByRole("tooltip")).toHaveCount(0);
+  } finally { await touch.close(); }
+});
