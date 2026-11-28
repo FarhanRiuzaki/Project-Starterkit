@@ -138,6 +138,7 @@ test("palette action: Create user is listed under Actions, found by its label, a
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/\/users\/new$/);
   await arrivedAt(page, h1(page, "New user"));
+  await expect(page).toHaveTitle(/^New user · /); // the page's name, as its heading says: the action's verb names the task
   expect(mutations).toEqual([]);
 });
 
@@ -171,7 +172,10 @@ test("palette: aria-activedescendant names the option drawn as selected on open,
   await expect(palette(page).getByRole("option", { selected: true })).toHaveAccessibleName("Create project");
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/\/projects\/new$/);
+  // one name for the page: its heading, its title (what the route announcer reads) and the breadcrumb's last crumb
   await arrivedAt(page, h1(page, "New project"));
+  await expect(page).toHaveTitle(/^New project · /);
+  await expect(page.getByRole("navigation", { name: "Breadcrumb", exact: true }).locator('[aria-current="page"]')).toHaveText("New project"); // on a phone in the DOM, not shown
 });
 
 test("palette: choosing the page already open returns focus to the opener, not the body", async ({ page }) => {
