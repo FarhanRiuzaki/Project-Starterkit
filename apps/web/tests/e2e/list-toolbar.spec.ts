@@ -78,9 +78,10 @@ test("resting actions, phone refresh and selection preserve the base geometry", 
 });
 
 test("threefold bulk labels collapse at every width without overlap, scroll or unreachable actions", async ({ page, isMobile }, info) => {
-  for (const width of isMobile ? [390] : info.project.name === "desktop" ? [1440, 1024] : [834]) {
+  for (const density of ["comfortable", "compact"]) for (const width of isMobile ? [390] : info.project.name === "desktop" ? [1440, 1024] : [834]) {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
     await page.goto("/users");
+    await page.locator("html").evaluate((e, value) => { e.dataset.density = value; }, density);
     const table = page.getByRole("table", { name: "Users", exact: true });
     const first = table.locator("tbody tr").first();
     const top = (await first.boundingBox())!.y;

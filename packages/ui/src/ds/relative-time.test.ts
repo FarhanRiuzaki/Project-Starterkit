@@ -14,7 +14,7 @@ describe("RelativeTime on touch", () => {
     const out = html({ at: AT });
     expect(out).toContain(`>${formatRelative(AT)}</time>`);
     const line = new RegExp(`<span class="([^"]*)">${formatDateTime(AT)}</span>`).exec(out)?.[1]?.split(" ") ?? [];
-    expect(line).toEqual(expect.arrayContaining(["hidden", "pointer-coarse:block", "text-caption", "text-fg-3"]));
+    expect(line).toEqual(expect.arrayContaining(["hidden", "pointer-coarse:block", "whitespace-nowrap", "text-caption", "text-fg-3"]));
   });
 
   it("touchDate={false} leaves it out (a caller that already prints the absolute time)", () => {

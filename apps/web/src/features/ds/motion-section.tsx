@@ -271,7 +271,7 @@ function TokenRows({ rows }: { rows: readonly (readonly [string, string])[] }) {
   return (
     <dl className="grid">
       {rows.map(([k, v]) => (
-        <div key={k} data-token={k} className="flex justify-between gap-3 border-b border-dashed border-line py-1.5 text-body-sm last:border-b-0">
+        <div key={k} data-token={k} className="flex justify-between gap-1 border-b border-dashed border-line py-1.5 text-body-sm last:border-b-0">
           <dt className="font-mono text-caption text-fg-3">{k}</dt><dd className="text-fg-2 tabular">{v}</dd>
         </div>
       ))}
@@ -295,7 +295,7 @@ export function MotionSection() {
             <Segmented label="Preview reduced motion" value={preview} onChange={setPreview} options={[{ value: "off", label: "Off" }, { value: "reduced", label: "Reduced" }]} />
           </div>
           <p className="max-w-xl text-right text-caption text-fg-3">
-            Applies to the inline demos. Dialog, menu and toast render outside this section and follow your system setting. Count-ups and indicators follow this preview too; page transitions follow the system setting. The Reduced motion column below is the rule.
+            Applies to the inline demos. Dialog, menu and toast render outside this section and follow your system setting, as do page transitions. Count-ups and indicators follow this preview. The Reduced motion column below is the rule.
           </p>
         </div>
       </div>
