@@ -48,18 +48,25 @@ export function UserSpaces({ user, canManage }: { user: { id: string; name: stri
   const rows = q.data?.items ?? [];
   // Not while loading, after a failed refresh (the list may be out of date) or past the first page.
   const joined = q.error ? null : joinedSpaces(q.data);
+  /** Nothing to list: the section is its one header line saying so, with its action (ui-standard §1b); a row brings the table back. */
+  const empty = q.data?.total === 0 && !q.error;
   return (
-    <Panel flush icon={SurfacesIcon} title="Spaces" description="Where this user works and their roles there" count={q.data?.total}
-      actions={canManage && joined && (
-        <Button ref={addButton} variant="create" size="sm" onPointerDown={preloadDialog} onFocus={preloadDialog} onClick={() => setAdding(joined)}>Add to space</Button>
-      )}>
-      {q.error && q.data && <Notice tone="warn" live>Couldn&apos;t refresh the spaces; showing the last loaded list.</Notice>}
-      <DataTable label="Spaces" columns={COLUMNS} rows={rows} rowKey={(s) => s.spaceId} loading={q.isPending} skeletonRows={2}
-        error={q.error && !q.data ? { title: "Couldn't load the spaces", cause: errorText(q.error), onRetry: () => void q.refetch() } : null}
-        empty={{ icon: SurfacesIcon, title: "Not in any space yet", description: "Spaces appear here when someone adds this user to one." }} />
+    <>
+      <Panel flush={!empty} icon={SurfacesIcon} title="Spaces" count={empty ? undefined : q.data?.total}
+        description={empty ? "Not in any space yet. Spaces appear here when someone adds this user to one." : "Where this user works and their roles there"}
+        actions={canManage && joined && (
+          <Button ref={addButton} variant="create" size="sm" onPointerDown={preloadDialog} onFocus={preloadDialog} onClick={() => setAdding(joined)}>Add to space</Button>
+        )}>
+        {empty ? undefined : <>
+          {q.error && q.data && <Notice tone="warn" live>Couldn&apos;t refresh the spaces; showing the last loaded list.</Notice>}
+          <DataTable label="Spaces" columns={COLUMNS} rows={rows} rowKey={(s) => s.spaceId} loading={q.isPending} skeletonRows={2}
+            error={q.error && !q.data ? { title: "Couldn't load the spaces", cause: errorText(q.error), onRetry: () => void q.refetch() } : null}
+            empty={{ icon: SurfacesIcon, title: "Not in any space yet", description: "Spaces appear here when someone adds this user to one." }} />
+        </>}
+      </Panel>
       {adding && (
         <AddToSpaceDialog user={user} joined={adding} onClose={() => setAdding(null)} returnFocus={() => addButton.current?.focus()} />
       )}
-    </Panel>
+    </>
   );
 }

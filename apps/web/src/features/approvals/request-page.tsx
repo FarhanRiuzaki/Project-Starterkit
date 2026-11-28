@@ -25,6 +25,8 @@ import { REQUEST_SHAPE } from "./shapes";
 import { REQUEST_LEGEND, requestChip } from "./use-approvals";
 
 const LIST = { href: "/approvals", label: "Approvals" };
+/** Below 768 px each fact keeps its label beside its value, so the decision comes sooner without hiding a fact. */
+const PHONE_FACTS = "grid-cols-[fit-content(8rem)_minmax(0,1fr)]";
 type How = "approve" | "reject" | "override";
 const DONE: Record<How | "cancel", string> = { approve: "Approval given.", reject: "Request rejected.", override: "Request approved by override.", cancel: "Request cancelled." };
 
@@ -83,6 +85,14 @@ export function RequestPage({ id }: { id: string }) {
   const pending = r.status === "pending";
   const mayDecide = pending && (!r.blocked || r.canOverride);
   const spin = (how: How) => busy === how && <Icon icon={SpinnerIcon} className="motion-safe:animate-spin" />;
+  // What was said before this decision, above its controls (D9 within D6): the asker's note and the level before this
+  // one. The chain below keeps the whole record.
+  const before = r.levels[r.currentLevel - 1];
+  const said: [string, string][] = [
+    ...(r.note ? [["Asker's note", `“${r.note}”`] as [string, string]] : []),
+    ...(before ? [[before.name ? `Level ${r.currentLevel} · ${before.name}` : `Level ${r.currentLevel}`,
+      before.groups.flatMap((g) => g.approvals).map((a) => `Approved by ${a.user.name ?? "a removed user"}${a.note ? ` · “${a.note}”` : ""}`).join("; ")] as [string, string]] : []),
+  ];
 
   return (
     <div ref={page} className="grid gap-section">
@@ -98,7 +108,7 @@ export function RequestPage({ id }: { id: string }) {
           <span className={pending ? "hidden xl:inline" : undefined}>What it changes and the values its rule was checked on</span>
           {pending && <span className="wrap-anywhere xl:hidden">Current step: {r.currentLevel + 1} of {r.levels.length}{r.levels[r.currentLevel]?.name ? ` · ${r.levels[r.currentLevel]!.name}` : ""}</span>}
         </>}>
-          <Facts items={[
+          <Facts className={PHONE_FACTS} items={[
             ["Change", r.trigger], ["Subject", r.subject.label], ["Workflow", r.workflowName], ["Picked by", r.ruleName === "Otherwise" ? "Every other change" : `Rule “${r.ruleName}”`],
             ["Asked by", r.requester?.name ?? "A removed user"], ["Asked", <RelativeTime key="at" at={Date.parse(r.requestedAt)} />],
             ...r.context.map((c) => [c.label, c.value] as [string, string]),
@@ -107,6 +117,7 @@ export function RequestPage({ id }: { id: string }) {
         <div className="grid min-w-0 gap-section xl:col-start-1 xl:row-start-1">
           {pending && (
             <Panel icon={SuccessIcon} title="Your decision" description={r.blocked && !r.canOverride ? "You can't decide this request now." : "Each person decides one level; the one who asked never decides."}>
+              {said.length > 0 && <Facts className={`${PHONE_FACTS} mb-4 border-b border-line pb-4`} items={said} />}
               {!mayDecide ? <BlockedButton type="button" reason={r.blocked}>Approve</BlockedButton> : (
                 <div className="grid gap-3 md:max-w-xl">
                   <Field id="decision-note" label={r.blocked ? "Reason for the override" : "Note"} required={!!r.blocked}>
