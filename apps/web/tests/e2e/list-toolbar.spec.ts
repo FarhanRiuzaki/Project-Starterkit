@@ -18,6 +18,9 @@ test("record search is visible, named, URL owned and retained through empty and 
     [`/spaces/${space.id}/members`, "Search members", "q", "Super"],
   ]) {
     await page.goto(route!);
+    const filters = page.getByRole("button", { name: "Filters", exact: true });
+    await expect(filters).toBeVisible();
+    await expect(filters.locator('[data-slot="count-badge"]')).toHaveCount(0);
     const input = page.getByRole("textbox", { name: label, exact: true });
     await expect(input).toBeVisible(); await expect(input).toHaveAccessibleName(label!);
     await expect(page.locator('[data-slot="record-search"]:visible label')).toHaveText(label!);
@@ -26,6 +29,7 @@ test("record search is visible, named, URL owned and retained through empty and 
     await input.fill(term!); await request;
     await expect.poll(() => new URL(page.url()).searchParams.get(parameter!)).toBe(term);
     await expect(page.getByRole("button", { name: "Filters, 1 applied", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Filters, 1 applied", exact: true }).locator('[data-slot="count-badge"]')).toHaveText("1");
     await expectNoHorizontalScroll(page);
   }
   await page.goto("/users");
@@ -35,6 +39,7 @@ test("record search is visible, named, URL owned and retained through empty and 
   await page.getByRole("button", { name: "Clear all", exact: true }).click();
   await expect(search).toHaveValue("");
   await expect(search).toBeFocused();
+  await expect(page.getByRole("button", { name: "Filters", exact: true }).locator('[data-slot="count-badge"]')).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Admin User", exact: true })).toBeVisible();
   await page.route("**/api/users?**", r => r.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: { code: "internal", message: "Try again." } }) }));
   await search.fill("Failed query");

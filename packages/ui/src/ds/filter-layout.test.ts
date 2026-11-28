@@ -41,6 +41,22 @@ async function type(value: string) {
   });
 }
 describe("live FilterLayout", () => {
+  it("omits the zero badge and announces applied filters consistently through clearing", async () => {
+    const { publish } = await render();
+    const trigger = () => document.querySelector<HTMLButtonElement>('[data-slot="filter-panel-trigger"]')!;
+    const status = () => document.querySelector('[data-slot="filter-layout"] > [role="status"]')!.textContent;
+    expect(trigger().getAttribute("aria-label")).toBe("Filters");
+    expect(trigger().querySelector('[data-slot="count-badge"]')).toBeNull();
+    expect(status()).toBe("No filters applied.");
+    await publish({ q: "Alex", status: "" });
+    expect(trigger().getAttribute("aria-label")).toBe("Filters, 1 applied");
+    expect(trigger().querySelector('[data-slot="count-badge"]')?.textContent).toBe("1");
+    expect(status()).toBe("1 filter applied.");
+    await act(async () => button("Clear all").click());
+    expect(trigger().getAttribute("aria-label")).toBe("Filters");
+    expect(trigger().querySelector('[data-slot="count-badge"]')).toBeNull();
+    expect(status()).toBe("No filters applied.");
+  });
   it("renders the named record search in the toolbar before filters open and commits the existing field", async () => {
     const apply = vi.fn();
     const host = document.createElement("div"); document.body.append(host); root = createRoot(host);
@@ -66,6 +82,8 @@ describe("live FilterLayout", () => {
     const launcher = document.querySelector('[data-slot="filter-launcher"]')!;
     expect(launcher.querySelector("button")?.getAttribute("aria-expanded")).toBe("false");
     expect(launcher.querySelector("button")?.getAttribute("aria-label")).toBe("Filters, 3 applied");
+    expect(launcher.querySelector('[data-slot="count-badge"]')?.textContent).toBe("3");
+    expect(document.querySelector('[data-slot="filter-layout"] > [role="status"]')?.textContent).toBe("3 filters applied.");
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(document.querySelector('[data-slot="filter-results"]')?.textContent).toContain("Results");
   });

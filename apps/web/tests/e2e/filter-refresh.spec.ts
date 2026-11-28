@@ -118,7 +118,7 @@ test("early keyboard expansion survives a delayed primitive without moving the r
   });
   try {
     await page.goto("/permissions", { waitUntil: "domcontentloaded" });
-    const trigger = page.getByRole("button", { name: "Filters, 0 applied", exact: true });
+    const trigger = page.getByRole("button", { name: "Filters", exact: true });
     await trigger.focus(); await page.keyboard.press("Enter");
     await expect(page.getByText("Loading filters…", { exact: true })).toBeAttached();
     await expect(trigger).toBeFocused();

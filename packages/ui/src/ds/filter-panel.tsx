@@ -75,10 +75,10 @@ export function FilterPanel({ anchor, active, open, onOpenChange, description, c
       <panel.Root open={open} onOpenChange={onOpenChange} modal={phone}>
         <panel.Trigger asChild onClick={loading} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") loading(); }}>
           <Button ref={trigger} variant="ghost" aria-busy={busy || undefined}
-            aria-label={`Filters, ${active} applied`}
+            aria-label={active > 0 ? `Filters, ${active} applied` : "Filters"}
             className="filter-rail-button md:border-0 md:h-auto md:w-full md:flex-col md:items-center md:gap-3 md:px-1 md:py-3">
             <Icon icon={SidebarCollapseIcon} className="filter-rail-toggle max-md:hidden" /><Icon icon={FilterIcon} />
-            <CountBadge>{active}</CountBadge><span className="filter-rail-label md:h-11 md:[writing-mode:vertical-rl]">Filters</span>
+            {active > 0 && <CountBadge>{active}</CountBadge>}<span className="filter-rail-label md:h-11 md:[writing-mode:vertical-rl]">Filters</span>
           </Button>
         </panel.Trigger>
         {load && <span role={load === "failed" ? "alert" : "status"} className="text-caption text-fg-2 md:sr-only">{load === "failed" ? "Couldn't load filters. Try again." : "Loading filters…"}</span>}

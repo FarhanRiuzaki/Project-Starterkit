@@ -85,7 +85,7 @@ for (const kind of ["filter", "sort", "paging"] as const) {
     await page.route("**/api/users?**", async route => { requested = true; await held; await route.continue(); });
     try {
       if (kind === "filter") {
-        await page.getByRole("button", { name: "Filters, 0 applied", exact: true }).click();
+        await page.getByRole("button", { name: "Filters", exact: true }).click();
         await page.getByRole("dialog", { name: "Filters", exact: true }).getByRole("checkbox", { name: "Inactive", exact: true }).check();
         await page.keyboard.press("Escape");
       } else if (kind === "sort") await table.getByRole("button", { name: "User", exact: true }).click();

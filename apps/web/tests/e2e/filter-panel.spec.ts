@@ -218,7 +218,7 @@ for (const width of [834, 1440, 1920]) for (const theme of ["light", "dark"] as 
     const header = page.locator('[data-slot="page-header"]');
     await expect.poll(async () => (await rail.boundingBox())!.y - (await results.boundingBox())!.y).toBeCloseTo(0, 1);
     await page.screenshot({ path: path.join(SCRATCH, `permissions-rail-closed-${width}-${theme}.png`), animations: "disabled" });
-    await rail.getByRole("button", { name: "Filters, 0 applied", exact: true }).click();
+    await rail.getByRole("button", { name: "Filters", exact: true }).click();
     const panel = page.getByRole("dialog", { name: "Filters", exact: true });
     await expect(panel).toBeVisible();
     expect((await panel.boundingBox())!.y).toBeGreaterThanOrEqual((await header.boundingBox())!.y + (await header.boundingBox())!.height);

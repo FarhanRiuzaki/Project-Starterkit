@@ -134,7 +134,7 @@ export function FilterLayout<F extends Record<string, string>>({ values, default
       <FilterToolbarContext.Provider value={recordSearch(false)}>
         <div ref={setResults} data-slot="filter-results" className="min-w-0"><FilterResults render={children} summary={summary} isOpen={open} flush={flush} /></div>
       </FilterToolbarContext.Provider>
-      <span role="status" className="sr-only">{busy ? "Updating results…" : active.length ? `${active.length} active selections.` : "No active selections."}</span>
+      <span role="status" className="sr-only">{busy ? "Updating results…" : active.length ? `${active.length} filter${active.length === 1 ? "" : "s"} applied.` : "No filters applied."}</span>
     </div>
   </FilterGroups.Provider></FilterFocusId.Provider>;
 }
