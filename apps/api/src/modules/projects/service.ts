@@ -75,9 +75,9 @@ async function lockProject(tx: Tx, id: string): Promise<Row> {
 /**
  * Changes the fields sent; one `project.update` entry with the changed fields only. Nothing to change → the project, no
  * entry. Archiving asks for approval first (requestApproval): when a request holds it, the status stays and the other
- * fields still change.
+ * fields still change. `note` goes on that request (the route sends none; the approval demo seed marks its own with it).
  */
-export async function updateProject(ctx: Ctx, id: string, b: UpdateProjectBody): Promise<ProjectDto> {
+export async function updateProject(ctx: Ctx, id: string, b: UpdateProjectBody, note?: string): Promise<ProjectDto> {
   return db.transaction(async (tx) => {
     const locked = await lockProject(tx, id);
     const cur = dto(locked);
@@ -85,7 +85,7 @@ export async function updateProject(ctx: Ctx, id: string, b: UpdateProjectBody):
     let held: string | null = null;
     if (change?.after.status === "archived") {
       const next = { ...locked, name: b.name ?? locked.name, description: b.description === undefined ? locked.description : b.description || null };
-      held = (await requestApproval(tx, ctx, { module: "projects", kind: "archive", subjectId: id, label: next.name, href: `/projects/${id}`, context: archiveContext(next) }))?.id ?? null;
+      held = (await requestApproval(tx, ctx, { module: "projects", kind: "archive", subjectId: id, label: next.name, href: `/projects/${id}`, note, context: archiveContext(next) }))?.id ?? null;
       if (held) change = projectChanges(cur, { ...b, status: undefined });
     }
     if (!change) return (await withPending(tx, [locked]))[0]!;
