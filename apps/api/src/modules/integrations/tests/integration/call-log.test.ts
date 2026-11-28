@@ -147,7 +147,7 @@ describe("what a token call keeps", () => {
   });
 
   it("a token answer keeps token_type, expires_in, scope and the token's last 8, nothing else", async () => {
-    const srv = tokenEndpoint(JSON.stringify({ access_token: "tok-0123456789abcdef", expires_in: 300, token_type: "Bearer", scope: "openid", refresh_token: "refresh-secret-value", id_token: "id-token-value", session_state: "state-value" }));
+    const srv = tokenEndpoint(JSON.stringify({ access_token: "tok-0123456789abcdef", expires_in: 300, token_type: "Bearer", scope: "openid", refresh_token: "refresh-secret-value", id_token: "id-token-value", session_state: "state-value" })); // gitleaks:allow (a made-up token: the test proves only its last 8 are kept)
     try {
       const id = await apiConnector({ url: srv.url });
       await call("POST", `${C}/${id}/token-check`, { token: t, body: { environment: "dev" } });
