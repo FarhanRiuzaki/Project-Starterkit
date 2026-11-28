@@ -32,7 +32,7 @@ for (const width of [360, 390, 834, 1440, 1920]) for (const theme of ["light", "
       const box = (await panel.boundingBox())!;
       if (width >= 768) {
         expect(box.width).toBeCloseTo(320, 1); expect(box.x + box.width).toBeCloseTo(width - 16, 1);
-        expect(box.y + box.height).toBeCloseTo(884, 1);
+        expect(box.y + box.height).toBeLessThanOrEqual(884.05); // as tall as its fields, at most to 16 px above the window's bottom
         expect(box.y).toBeCloseTo(Math.max(16, (await results.boundingBox())!.y), 1);
         await expect(panel).not.toHaveAttribute("aria-modal", "true");
         await expect(page.locator('[data-slot="dialog-overlay"]')).toHaveCount(0);

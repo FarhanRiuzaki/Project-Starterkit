@@ -50,7 +50,7 @@ export function FieldList({ groups, query, onQuery, onAdd, wrap = (_, row) => ro
           {g.fields.map((f) => <div key={f.ref}>{wrap(f, (
             <div className="group flex min-h-8 items-center gap-2 rounded-sm border border-transparent px-2 py-1 hover:border-line hover:bg-inset">
               <TypeBadge type={f.type} />
-              <span className="min-w-0 flex-1 truncate text-body-sm">{f.label}{f.used && <span className="text-fg-4"> · In the report</span>}</span>
+              <span className="min-w-0 flex-1 truncate text-body-sm">{f.label}{f.used && <span className="text-fg-3"> · In the report</span>}</span>
               {f.customer && <span className="rounded-full border border-line px-1.5 text-caption text-fg-3" title="Customer data: masked unless an official report shows it in full">masked</span>}
               <Button type="button" variant="create" size="icon-sm" aria-label={`Add ${f.label} as a column`} className="opacity-60 group-hover:opacity-100 focus-visible:opacity-100" onClick={() => onAdd(f.ref)}>
                 <Icon icon={AddIcon} className="size-3.5" />

@@ -165,7 +165,8 @@ test("controlled held A cannot replace B and malformed first entry never fetches
   await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
   await expect(page.getByRole("dialog")).not.toContainText("Late evidence A");
   const detailRequests: string[] = [];
-  page.on("request", request => { if (/\/api\/audit\/activity\//.test(request.url())) detailRequests.push(request.url()); });
+  // the list's filter counts (`/facets`) are a collection request, not an entry's detail
+  page.on("request", request => { if (/\/api\/audit\/activity\/(?!facets\b)/.test(request.url())) detailRequests.push(request.url()); });
   await pushUrl(page, `/audit/activity?entry=&entry=${b}`);
   await expect(page.getByRole("dialog", { name: "Activity entry not found", exact: true })).toBeVisible();
   expect(detailRequests).toEqual([]);

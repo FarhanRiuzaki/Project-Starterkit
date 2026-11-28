@@ -164,7 +164,8 @@ for (const mode of ["create", "edit"] as const) {
       await expect.poll(() => mutations).toBe(1);
       await expect(name).toBeDisabled();
       await expect(description).toBeDisabled();
-      await expect(page.getByRole("radio", { name: "Archived", exact: true })).toBeDisabled();
+      // a new project is always active: only the edit form has Status
+      if (mode === "edit") await expect(page.getByRole("radio", { name: "Archived", exact: true })).toBeDisabled();
       const cancel = page.getByRole("button", { name: "Cancel", exact: true });
       await expect(cancel).toBeDisabled();
       const before = page.url();
@@ -174,7 +175,7 @@ for (const mode of ["create", "edit"] as const) {
       await page.locator('form[aria-label]').evaluate((form: HTMLFormElement) => { form.requestSubmit(); form.requestSubmit(); });
       expect(page.url()).toBe(before);
       expect(mutations).toBe(1);
-      expect(payload).toEqual({ name: `${label} saved`, description: "Frozen snapshot", status: "active" });
+      expect(payload).toEqual({ name: `${label} saved`, description: "Frozen snapshot", ...(mode === "edit" ? { status: "active" } : {}) });
       release();
       await heading(page, `${label} saved`);
       const detail = new URL(page.url()).pathname;
