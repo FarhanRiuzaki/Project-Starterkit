@@ -6,7 +6,7 @@ Diperbarui 8 November 2026. DEC-001–008 mempertahankan riwayat sesi Core; DEC-
 
 | ID | Status / sumber | Keputusan, alasan dan batas |
 | --- | --- | --- |
-| DEC-001 | Diterapkan; README/manifest | Template aplikasi internal/admin yang disalin per produk, paket workspace source-only, bukan penerbitan library. |
+| DEC-001 | Diterapkan; README/manifest | Template aplikasi internal/admin yang disalin per produk, paket monorepo source-only, bukan penerbitan library. |
 | DEC-002 | Diterapkan; source/tes arsitektur | Next BFF menjaga browser boundary, API modular privat memegang data/otorisasi, kontrak shared membatasi drift. |
 | DEC-003 | Diterapkan; kernel/modules dan tes concurrency | PostgreSQL menyimpan shared state; transaksi/lock menjaga invariant, tanpa Redis/broker. |
 | DEC-004 | Diterapkan; standar UI | Semantic tokens, reusable UI, lima state dan tiga viewport sebagai fondasi konsistensi/aksesibilitas. |
@@ -413,3 +413,53 @@ Batas yang diketahui:
 - Hasil run 44467962556 pada `b87ee04` (ubuntu-24.04, Chromium): gitleaks, check dan empat shard E2E sukses; 533 lulus, 99 dilewati, 0 gagal; budget lulus, tersempit `/users` 260 byte.
 - Tidak didiagnosis: osilasi tinggi screenshot galeri mobile (CI-DEV-002) dan first paint kosong `/users` gelap/reduced di mobile (CI-DEV-003). Galeri tunggal itu sudah dipecah jadi tujuh halaman (DEC-030) dan kasus `/users` lulus di kedua run PR; akar masalah lama tetap tidak diketahui, jadi keduanya dipantau, bukan ditutup.
 
+
+## DEC-034 — Space multi-tim + RLS (mengubah "Tidak ada tenant")
+
+(from recon-system)
+
+19 November 2026. Satu aplikasi dipakai banyak tim; tiap tim punya space dan membership sendiri. Model pool: tabel bersama dengan `space_id` + Row Level Security (`FORCE`, role app non-owner tanpa `BYPASSRLS`, `SET LOCAL` per transaksi), `space_id` di setiap unique/FK. Policy memeriksa baris lewat fungsi SQL `space_visible(space_id)`; tabel milik space diaktifkan dengan `enable_space_rls`, tabel volume besar dipartisi per bulan per `business_date` lewat `ensure_month_partitions` (`kernel/partitions.ts`, dipanggil sebelum menulis bulan baru atau dari job terjadwal). Role global yang ada tetap untuk administrasi aplikasi; per space ada empat role generik: `space_admin` (mengelola space dan anggotanya), `maker` (membuat dan mengubah record space), `checker` (menyetujui atau menolak buatan orang lain), `viewer` (membaca). Seorang user boleh memegang beberapa role dalam satu space. Dua permission global: `space.view` (melihat semua space dan anggotanya) dan `space.manage` (membuat space dan mengelola anggota space mana pun); keduanya tidak membuka data space. Produk turunan boleh menambah role space sendiri. `docs/architecture.md` bagian "Tidak ada tenant" perlu diperbarui saat modul `spaces` masuk. Terbuka per produk: penerimaan risiko atas isolasi logis (bukan database per tim).
+
+## DEC-035 — Proses worker + pg-boss, tanpa broker baru
+
+(from recon-system)
+
+`apps/api` punya dua entrypoint dari image yang sama: `api` (`src/index.ts`) dan `worker` (`src/worker.ts`, probe `GET /healthz` di `WORKER_HEALTH_PORT`). Job dan jadwal (`scheduleEvery`, cron) lewat `pg-boss` 12.38.2 di PostgreSQL yang sama (`kernel/jobs.ts`); bukan k8s CronJob, bukan Redis/broker, sesuai DEC-003. Schema pg-boss dipasang oleh `db:migrate` sebagai owner; saat jalan pg-boss memakai role app (`migrate: false`) dengan pool sendiri (`JOBS_POOL_MAX`, default 3). Handler job berjalan di pool worker (`kernel/worker-db.ts`, `WORKER_DB_POOL_MAX`, `JOB_STATEMENT_TIMEOUT_MS` default 120 s, terpisah dari batas 5 s pool api). Tiap job membawa kunci record yang dikerjakannya (`enqueue(queue, data, { key })`); queue dan konkurensinya didaftar di `QUEUES` / `CONCURRENCY`. Worker stateless: job yang workernya mati gagal dan diulang setelah heartbeat-nya basi. Starterkit hanya punya queue `maintenance`; modul menambah queue dan handler-nya sendiri.
+
+## DEC-039 — PostgreSQL untuk aplikasi dengan worker dan RLS
+
+(from recon-system)
+
+19 November 2026, dibuat generik. Bila produk mengelola PostgreSQL sendiri:
+- Replikasi synchronous (mis. Patroni dengan 1 standby sync), supaya aksi manual user (persetujuan, perubahan data) tidak hilang saat failover.
+- Tanpa PgBouncer mode transaction: kode memakai advisory lock per transaksi (`xactLock`, `LOCKS`) dan session-level (`pg_try_advisory_lock` di janitor dan migrasi); bila pooler diperlukan, mode session. Pool aplikasi dibatasi lewat `DB_POOL_MAX`, `WORKER_DB_POOL_MAX`, `JOBS_POOL_MAX`.
+- Role aplikasi bukan superuser dan tanpa `BYPASSRLS` (syarat RLS antar space, DEC-034); migrasi berjalan sebagai owner schema (`MIGRATION_DATABASE_URL`).
+
+## DEC-040 — Budget first-load JS: pagar, bukan target; UX dan library interaktif didahulukan
+
+(from recon-system)
+
+19 November 2026 — arahan pemilik: budget di atas 250 kB tidak masalah selama UI/UX bagus dan library interaktif yang tepat dipakai. Budget menjadi pagar terhadap pembengkakan yang tidak disengaja, bukan target. Produk turunan menaikkan angkanya lewat `--budget N` atau `BUNDLE_BUDGET_KB` (produk asal keputusan ini memakai 300 kB gzip per route). Starterkit sendiri tetap 250 kB: `apps/web/scripts/bundle-budget.mjs` memakai default 250 bila keduanya tidak diisi, dan AGENTS.md §9 mencatat angka yang sama. Pemeriksaan `next/dynamic` harus `ssr: false` tetap berlaku supaya angka budget jujur.
+
+## DEC-051 — Superadmin melakukan dan membuka semuanya, termasuk melewati maker-checker
+
+(from recon-system)
+
+22 November 2026 — pemilik. User yang memegang role global **Superadmin** (`isSuperadmin`, `packages/shared/src/permissions.ts`):
+
+- membuka setiap space yang ada seolah memegang keempat role space (`space_admin`, `maker`, `checker`, `viewer`); daftar space memuat semua space dengan semua role. Space yang tidak ada tetap 403 seperti untuk user lain;
+- boleh menyetujui atau menolak versi atau permintaan yang dia buat, ubah, atau kirim sendiri: pemeriksaan maker ≠ checker tidak menghalanginya. Pilihan pemilik dari dua opsi; opsi "akses penuh, SoD tetap" ditolak. Risiko yang diterima: kontrol maker ≠ checker bisa dilewati satu orang yang memegang Superadmin; jejaknya tetap di activity log (maker dan checker dengan user id yang sama). Bila nanti ada workflow approval, Superadmin lewat sebagai override dengan alasan.
+
+Yang **tidak** berubah: Superadmin tidak bisa menonaktifkan, menghapus, atau reset password dirinya sendiri, dan Superadmin aktif terakhir tetap dilindungi (`self_action`, `last_superadmin`), karena itu penjaga agar aplikasi tidak terkunci, bukan batas wewenang. Role global lain (Admin dengan `space.manage`) tetap tanpa akses data space.
+
+## DEC-065 — Sign-in dengan perangkat tepercaya: akun → one-time code
+
+(from recon-system)
+
+26 November 2026 — standar pemilik `docs/standards/sign-in-trusted-device.md`.
+
+- Setelah sign-in penuh (password, lalu one-time code dengan "Trust this device", default menyala) browser yang sama sign in dengan akun (dipilih dari maksimal 5 yang diingat, atau diketik) dan one-time code saja. Perangkat menggantikan password; dua faktor tetap. Hanya akun dengan two-factor yang boleh mempercayai browser.
+- `trusted_devices` (modul auth): hash SHA-256 token, user, label, IP, dibuat, terakhir dipakai, `expires_at` (30 hari setelah pemakaian terakhir) dan `cap_at` (90 hari); `bound_hash` mengikatnya ke hash password dan secret TOTP saat dibuat. ≤ 5 per user, yang tertua dibuang. Web menyimpan token di cookie tersegel `sk_device`, yang tidak dihapus saat sign out.
+- Tanpa enumerasi: langkah akun menjawab sama untuk setiap kasus tanpa trust yang hidup, dan melewati gerbang sign-in seperti password. Batas dan backoff langkah kode sama di kedua jalur.
+- Dicabut saat password diganti atau di-reset, reset oleh admin, two-factor dinyalakan atau dimatikan, dan penonaktifan; oleh user (halaman Sessions) dan admin (halaman user); "Forget on this device" di sign-in. Setiap pembuatan dan pencabutan masuk sign-in log (`device_trusted`, `device_revoked`), setiap pemakaian adalah sign-in dengan metode `device`.
+- Terbuka: direktori LDAP hanya memeriksa password, jadi akun yang dinonaktifkan di direktori tetapi masih aktif di aplikasi bisa memakai trust yang hidup sampai habis (≤ 30 hari tanpa pemakaian) atau akunnya dinonaktifkan di aplikasi.

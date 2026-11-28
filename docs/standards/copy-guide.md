@@ -106,6 +106,13 @@ summary under a ranking: "Top 5 total", "Share of all sign-ins", "Share of all f
 State the real thresholds from `packages/ui/src/lib/status.ts` (the glossary is the single source); never copy
 numbers from examples.
 
+**Help text** (an ⓘ beside a field label or a table header, `InfoTip`): short and plain, as a professional product
+writes it. One or two sentences, at most about 30 words. First what the thing is, in the reader's terms; then what it
+changes or what happens when it is off ("A session idle this long is signed out."). One concrete example when it helps
+("such as 0 3 * * *"). No "This column…", no "Here you can…", no marketing words, no internal names (table or column
+names, enum keys). Example: Retention: "How long the activity log keeps an entry, in days. Older entries are
+deleted."
+
 ## 5. Glossary (use exactly these terms)
 
 | Use | Not | Notes |
@@ -121,7 +128,7 @@ numbers from examples.
 | two-factor authentication | 2FA, MFA (in headings) | "2FA" is fine in a tight label |
 | recovery code | backup code | Shown once; never display it again |
 | active / inactive | enabled / disabled, on / off | A user's state; an inactive user can't sign in |
-| Healthy / Degraded / Down / Stopped / Unknown | OK, Warning, Error, Offline, N/A | The five health states |
+| Healthy / Degraded / Down / Stopped / Unknown / In progress | OK, Warning, Error, Offline, N/A, Pending | The six status tones (`packages/ui/src/lib/status.ts`); a chip picks its tone by meaning (design-system §5.8) |
 | Dashboard, Projects, Users, Roles, Permissions, Activity log, Sign-in log, Design system, Profile | Home, Admin, History, Account | The navigation labels: a new module adds its own (a plural noun, sentence case) to this row. Sessions live at /me/sessions and on a user's detail page, not in the nav |
 | Overview, Foundations, Components, Forms, Feedback, Data display, Illustrations, Motion | | The submenu labels under Design system, one per page; each is also its page's title, except Overview, whose page title is "Design system" |
 
