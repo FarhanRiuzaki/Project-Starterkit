@@ -268,10 +268,15 @@ test.describe("phone", () => {
     for (const n of NAV) {
       await menuButton(page).click();
       await expect(drawer(page)).toBeVisible();
-      await drawer(page).getByRole("link", { name: n.label, exact: true }).click();
-      await expect(page).toHaveURL((u) => u.pathname === n.href);
+      const link = drawer(page).getByRole("link", { name: n.label, exact: true });
+      const href = await link.getAttribute("href");
+      expect(href, `${n.label} has a destination`).toBeTruthy();
+      const destination = new URL(href!, page.url()).href;
+      await link.click();
+      await expect(page).toHaveURL(destination);
       await expect(drawer(page)).toBeHidden();
       await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      await expect(page.getByRole("heading", { level: 1 })).not.toHaveText("Page not found");
     }
   });
 
