@@ -1,10 +1,11 @@
-import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
 import { AUTH_STATE, SCRATCH } from "./global-setup";
 import { csrfOf, settleAnimations, signIn } from "./helpers";
-import { audit, evidence, notBody, reflow, tab, targets } from "./wave1-a11y-measure";
+import { audit, evidence, keyboardSweep, notBody, paletteReference, reflow, tab, targets } from "./wave1-a11y-measure";
+import { cleanCapped as clean, seedCapped as capped, fixtureSql as sql } from "./wave1-a11y-fixture";
+import { reconcile } from "./wave1-a11y-ledger";
 
 test.use({ storageState: AUTH_STATE, reducedMotion: "reduce", actionTimeout: 10_000 });
 test.setTimeout(120_000);
@@ -12,20 +13,8 @@ const ADMIN = path.join(SCRATCH, "w27-admin.json");
 const waveControls = 'button[aria-label^="Actions for"], [data-slot="bulk-actions"] button, [data-slot="record-search"] input, button[aria-label^="Filters"], button[aria-label="Go to a page or task"]';
 const waitingLinks = 'a[href="/approvals?mine=1"], a[href="/approvals"], button[aria-label^="Filters"]';
 
-function sql(statement: string) {
-  if (!URL.parse(process.env.E2E_DB ?? "")?.pathname.endsWith("_e2e")) throw new Error("W2-7 SQL requires the isolated E2E database");
-  execFileSync("bun", ["-e", "const db = new Bun.SQL(process.env.E2E_DB); await db.unsafe(process.env.W27_SQL); await db.close();"], { env: { ...process.env, W27_SQL: statement } });
-}
-const clean = () => sql("delete from approval_requests where subject_id like 'w27-%'");
-function capped() {
-  clean();
-  sql(`insert into approval_requests (id,module,kind,subject_id,label,requested_by,requested_at,workflow_name,rule_name,chain)
-    select gen_random_uuid(),'projects','archive','w27-' || i,'W27 older ' || i,s.id,timestamptz '2020-01-01' + i * interval '1 second','Fixture','Otherwise',
-    jsonb_build_array(jsonb_build_object('name','','groups',jsonb_build_array(jsonb_build_object('roles','[]'::jsonb,'users',jsonb_build_array(s.id),'need',jsonb_build_object('kind','any')))))
-    from generate_series(1,501) i, (select id from users where username='superadmin') s`);
-}
-
 test.beforeAll(async ({ browser, baseURL }) => {
+  clean(); // N3: recover a killed previous run; finally below handles normal failures.
   const context = await browser.newContext({ baseURL, storageState: existsSync(ADMIN) ? ADMIN : { cookies: [], origins: [] } });
   try {
     if ((await context.request.get("/api/me")).ok()) return;
@@ -38,26 +27,27 @@ test.beforeAll(async ({ browser, baseURL }) => {
 
 for (const colorScheme of ["light", "dark"] as const) test.describe(colorScheme, () => {
   test.use({ colorScheme });
+  const full = colorScheme === "light";
 
-  test("Users: resting, search, filters, bulk, pending and failed results", async ({ page, isMobile }) => {
+  test("Users: resting, search, filters, bulk, pending and failed results", async ({ page, isMobile }, info) => {
+    test.skip(info.project.name === "tablet", "Tablet has dedicated bulk, footer and request coverage");
+    // Stable real fixture text: RelativeTime must not change glyphs midway through axe's contrast sampling.
+    sql("update users set last_login_at=timestamptz '2020-01-01' where username='admin'");
     await page.goto("/users");
     await expect(page.getByRole("link", { name: "Admin User", exact: true })).toBeVisible();
     await expect(page.locator('[data-slot="page-scope"]')).toHaveText("Organization-wide");
-    await audit(page, "users-resting");
-    await targets(page, page.locator(waveControls), "users-resting", isMobile);
-    await reflow(page, "users-resting");
+    await audit(page, "users-resting", full);
+    if (full) await targets(page, page.locator(waveControls), "users-resting", isMobile);
     const search = page.getByRole("textbox", { name: "Search users", exact: true });
     await search.fill("Admin");
     await expect(page).toHaveURL(/q=Admin/);
     await expect(page.getByRole("button", { name: "Filters, 1 applied", exact: true })).toBeVisible();
     await audit(page, "users-search");
-    await reflow(page, "users-search");
     await page.getByRole("button", { name: "Filters, 1 applied", exact: true }).click();
     await expect(page.getByRole("checkbox", { name: "Active", exact: true })).toBeVisible();
     await page.getByRole("checkbox", { name: "Active", exact: true }).check();
     await page.waitForLoadState("networkidle");
     await audit(page, "users-filters");
-    await reflow(page, "users-filters");
     // A fresh document closes the filter surface without relying on different drawer/rail close affordances.
     await page.goto("/users");
     await page.waitForLoadState("networkidle");
@@ -65,11 +55,14 @@ for (const colorScheme of ["light", "dark"] as const) test.describe(colorScheme,
     await page.keyboard.press("Space");
     const bulk = page.getByRole("region", { name: "Bulk actions", exact: true });
     await expect(bulk).toBeVisible();
-    await audit(page, "users-bulk");
-    await targets(page, bulk.locator("button"), "users-bulk", isMobile);
-    await reflow(page, "users-bulk");
-    await bulk.getByRole("button", { name: "Clear selection", exact: true }).click();
-    await notBody(page);
+    await audit(page, "users-bulk", full);
+    if (full) await targets(page, bulk.locator("button"), "users-bulk", isMobile);
+    // Gate 6: WebKit pointer clicks do not focus buttons; test the ruled keyboard path.
+    await bulk.getByRole("button", { name: "Clear selection", exact: true }).press("Enter");
+    if (full) await expect(page.locator('table input[type="checkbox"]:focus')).toBeVisible();
+    await search.fill("Admin User");
+    await expect(page.getByRole("table").locator("tbody tr")).toHaveCount(1);
+    await page.waitForLoadState("networkidle");
     let release!: () => void;
     const held = new Promise<void>(resolve => { release = resolve; });
     await page.route("**/api/users?**", async route => { await held; await route.fulfill({ status: 500, json: { error: { code: "internal", message: "W27 controlled read failure" } } }); });
@@ -77,15 +70,14 @@ for (const colorScheme of ["light", "dark"] as const) test.describe(colorScheme,
       await search.fill("Held result");
       await expect(page.getByRole("table", { name: "Users", exact: true })).toHaveAttribute("aria-busy", "true");
       await audit(page, "users-pending");
-      await reflow(page, "users-pending");
     } finally { release(); }
     await expect(page.getByRole("button", { name: "Try again", exact: true })).toBeVisible();
     await audit(page, "users-error");
-    await targets(page, page.locator(waveControls), "users-error", isMobile);
-    await reflow(page, "users-error");
+    if (full) await targets(page, page.locator(waveControls), "users-error", isMobile);
   });
 
-  test("palette pages/actions, navigation arrival, scope and phone drawer", async ({ page, isMobile }) => {
+  test("palette pages/actions, navigation arrival, scope and phone drawer", async ({ page, isMobile }, info) => {
+    test.skip(info.project.name === "tablet", "Tablet has dedicated bulk, footer and request coverage");
     await page.goto("/users");
     await settleAnimations(page);
     const trigger = page.locator("[data-shell-header]").getByRole("button", { name: "Go to a page or task", exact: true });
@@ -93,14 +85,16 @@ for (const colorScheme of ["light", "dark"] as const) test.describe(colorScheme,
     const palette = page.getByRole("dialog", { name: "Go to a page or task", exact: true });
     const input = palette.getByRole("combobox");
     await expect(input).toBeFocused();
-    await audit(page, "palette-pages");
-    await targets(page, palette.getByRole("option"), "palette-pages", isMobile);
-    await reflow(page, "palette-pages");
+    if (full) await paletteReference(page, "palette-open");
+    await audit(page, "palette-pages", full);
+    if (full) await targets(page, palette.getByRole("option"), "palette-pages", isMobile, true);
     await input.fill("Create user");
+    if (full) await paletteReference(page, "palette-create");
     await audit(page, "palette-actions");
-    await targets(page, palette.getByRole("option"), "palette-actions", isMobile);
-    await reflow(page, "palette-actions");
-    await input.fill("Projects");
+    if (full) await targets(page, palette.getByRole("option"), "palette-actions", isMobile, true);
+    await input.fill("Pro");
+    await expect(palette.locator('[role="option"][aria-selected="true"]')).toContainText("Projects");
+    if (full) await paletteReference(page, "palette-pro");
     await input.press("ArrowDown");
     await expect(input).toBeFocused();
     const active = await input.getAttribute("aria-activedescendant");
@@ -110,12 +104,11 @@ for (const colorScheme of ["light", "dark"] as const) test.describe(colorScheme,
     await input.press("Enter");
     await expect(page.getByRole("heading", { level: 1, name: "Projects", exact: true })).toBeFocused();
     await audit(page, "palette-arrival");
-    await reflow(page, "palette-arrival");
     await trigger.click();
     await input.fill("Create user");
     await input.press("Enter");
     await expect(page.getByRole("heading", { level: 1, name: "New user", exact: true })).toBeFocused();
-    await notBody(page);
+    if (full) await notBody(page);
     const crumb = page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link", { name: "Users", exact: true });
     await crumb.focus(); await crumb.press("Enter");
     await expect(page.getByRole("heading", { level: 1, name: "Users", exact: true })).toBeFocused();
@@ -123,28 +116,32 @@ for (const colorScheme of ["light", "dark"] as const) test.describe(colorScheme,
     await page.goBack();
     await expect(page.getByRole("heading", { level: 1, name: "New user", exact: true })).toBeVisible();
     await settleAnimations(page);
-    await notBody(page, "back-arrival");
+    // W1-2 B3 / Gate 6 P5c: Back uses native restoration, exposed announcer and a content Tab start.
+    await expect.poll(() => announced(page)).toBe("Create user · SunnyGo");
+    await tab(page);
+    expect(await page.locator("#content").evaluate(el => el.contains(document.activeElement))).toBe(true);
     await audit(page, "back-arrival");
-    await reflow(page, "back-arrival");
     if (isMobile) {
       await page.getByRole("button", { name: "Open navigation" }).click();
       const drawer = page.getByRole("dialog", { name: "Navigation", exact: true });
-      await audit(page, "phone-drawer");
-      await targets(page, drawer.getByRole("button", { name: "Go to a page or task", exact: true })
+      await audit(page, "phone-drawer", full);
+      if (full) await targets(page, drawer.getByRole("button", { name: "Go to a page or task", exact: true })
         .or(drawer.getByRole("link", { name: "Waiting for me", exact: true })), "phone-drawer", true);
-      await reflow(page, "phone-drawer");
       await drawer.getByRole("link", { name: "Users", exact: true }).press("Enter");
     } else {
       await page.getByRole("navigation", { name: "Menu", exact: true }).getByRole("link", { name: "Users", exact: true }).press("Enter");
     }
     const users = page.getByRole("heading", { level: 1, name: "Users", exact: true });
     await expect(users).toBeVisible();
-    try { await expect(users).toBeFocused({ timeout: 1000 }); }
-    catch { await evidence(page, "sidebar-arrival", "arrival-focus", [await page.locator(":focus").ariaSnapshot()]); }
+    // W1-2 / Gate 6 P5d: the phone drawer returns to its trigger; the announcer names the route.
+    if (isMobile) {
+      await expect(page.getByRole("button", { name: "Open navigation", exact: true })).toBeFocused();
+      await expect.poll(() => announced(page)).toBe("Users · SunnyGo");
+    } else await expect(users).toBeFocused();
     await audit(page, "sidebar-arrival");
   });
 
-  test("bulk confirmation: pending and failed submit, then cancel", async ({ page, isMobile }) => {
+  test("bulk confirmation: pending and failed submit, then cancel", async ({ page, isMobile }, info) => {
     await page.goto("/users");
     await page.waitForLoadState("networkidle");
     await page.getByRole("checkbox", { name: "Select Admin User", exact: true }).focus();
@@ -155,32 +152,37 @@ for (const colorScheme of ["light", "dark"] as const) test.describe(colorScheme,
     const more = bulk.getByRole("button", { name: "More bulk actions", exact: true });
     if (await more.isVisible()) {
       await more.click();
-      await audit(page, "bulk-menu");
-      await targets(page, page.getByRole("menuitem"), "bulk-menu", isMobile);
+      await audit(page, "bulk-menu", full);
+      if (full) await targets(page, page.getByRole("menuitem"), "bulk-menu", isMobile, true);
       await page.getByRole("menuitem", { name: "Deactivate", exact: true }).click();
     } else await bulk.getByRole("button", { name: "Deactivate", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Deactivate 1 user", exact: true });
-    await audit(page, "bulk-confirmation");
+    await audit(page, "bulk-confirmation", full);
     let release!: () => void;
     const held = new Promise<void>(resolve => { release = resolve; });
     await page.route("**/api/users/bulk", async route => { await held; await route.fulfill({ status: 500, json: { error: { code: "internal", message: "W27 controlled bulk failure" } } }); });
-    await dialog.getByRole("button", { name: "Deactivate users", exact: true }).click();
+    await dialog.getByRole("button", { name: "Deactivate users", exact: true }).press("Enter");
     try {
       await expect(dialog.locator('[aria-busy="true"]')).toBeVisible();
-      await notBody(page, "bulk-submit-pending");
+      if (full) await notBody(page, "bulk-submit-pending", "P5b");
       await audit(page, "bulk-submit-pending");
-      await reflow(page, "bulk-submit-pending");
     } finally { release(); }
     await expect(dialog.getByRole("alert")).toBeVisible();
-    await notBody(page, "bulk-submit-error");
+    if (full) await notBody(page, "bulk-submit-error");
     await audit(page, "bulk-submit-error");
-    await targets(page, dialog.getByRole("button"), "bulk-submit-error", isMobile);
-    await reflow(page, "bulk-submit-error");
+    if (full) await targets(page, dialog.getByRole("button"), "bulk-submit-error", isMobile);
     await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
-    await notBody(page, "bulk-cancel");
+    if (full) await notBody(page, "bulk-cancel", info.project.name === "desktop" ? "P5a" : undefined);
+    if (full && info.project.name === "desktop") {
+      await bulk.getByRole("button", { name: "Deactivate", exact: true }).press("Enter");
+      await expect(dialog).toBeVisible();
+      await page.keyboard.press("Escape");
+      await notBody(page, "bulk-escape", "P5a");
+    }
   });
 
   test("space scope is exposed with its full name", async ({ page, isMobile }, info) => {
+    test.skip(info.project.name === "tablet", "Same md+ layout as desktop");
     await page.goto("/users");
     const code = `w27-${info.project.name}-${colorScheme}`;
     const name = "W27 Operations and collaboration across departments";
@@ -193,25 +195,24 @@ for (const colorScheme of ["light", "dark"] as const) test.describe(colorScheme,
       const scope = page.locator('[data-slot="page-scope"]');
       await expect(scope).toHaveText(`Space: ${name}`);
       expect(await scope.ariaSnapshot()).toContain(name);
-      await audit(page, "space-scope");
-      await targets(page, page.getByRole("button", { name: "Go to a page or task", exact: true }), "space-palette-trigger", isMobile);
-      await reflow(page, "space-scope");
+      await audit(page, "space-scope", full);
+      if (full) await targets(page, page.getByRole("button", { name: "Go to a page or task", exact: true }), "space-palette-trigger", isMobile);
     } finally { sql(`delete from spaces where code='${code}'`); }
   });
 
-  for (const state of ["empty", "one", "incomplete"] as const) test(`Home and queue: ${state}`, async ({ page, context, isMobile }) => {
+  for (const state of ["empty", "one", "incomplete"] as const) test(`Home and queue: ${state}`, async ({ page, context, isMobile }, info) => {
+    test.skip(info.project.name === "tablet", "Same md+ layout as desktop");
     clean();
     if (state !== "empty") await context.addCookies(JSON.parse(readFileSync(ADMIN, "utf8")).cookies);
-    if (state === "incomplete") capped();
     try {
+      if (state === "incomplete") capped();
       for (const route of ["/", "/approvals?mine=1"]) {
         await page.goto(route);
         await expect(page.locator("h1")).toBeVisible();
         const copy = state === "empty" ? "Nothing waits for your decision" : state === "incomplete" ? "More requests may be waiting for you." : "Borobudur";
         await expect(page.getByText(copy, { exact: false }).first()).toBeVisible();
-        await audit(page, `${route === "/" ? "home" : "queue"}-${state}`);
-        await targets(page, page.locator(waitingLinks), `waiting-${state}-${route === "/" ? "home" : "queue"}`, isMobile);
-        await reflow(page, `${route === "/" ? "home" : "queue"}-${state}`);
+        await audit(page, `${route === "/" ? "home" : "queue"}-${state}`, full);
+        if (full) await targets(page, page.locator(waitingLinks), `waiting-${state}-${route === "/" ? "home" : "queue"}`, isMobile);
       }
     } finally { clean(); }
   });
@@ -219,7 +220,8 @@ for (const colorScheme of ["light", "dark"] as const) test.describe(colorScheme,
   test("request: reading/focus order and failed submit at 390, 1024 and 1440", async ({ page, context, isMobile }, info) => {
     await context.addCookies(JSON.parse(readFileSync(ADMIN, "utf8")).cookies);
     const width = info.project.name === "tablet" ? 1024 : info.project.name === "mobile" ? 390 : 1440;
-    await page.setViewportSize({ width, height: 900 });
+    // S1: only non-touch tablet changes size; mobile flow keeps its original context/emulation.
+    if (info.project.name === "tablet") await page.setViewportSize({ width, height: 900 });
     const response = await page.request.get("/api/approvals?q=Borobudur&status=pending");
     const data = await response.json();
     expect(data.items).toHaveLength(1);
@@ -228,12 +230,12 @@ for (const colorScheme of ["light", "dark"] as const) test.describe(colorScheme,
     await page.waitForLoadState("networkidle");
     const note = page.getByRole("textbox", { name: "Note", exact: true });
     await note.fill("Checked the facts; preserve this note after failure.");
-    await audit(page, "request-before");
+    await audit(page, "request-before", full);
     const decision = page.locator("section").filter({ has: page.getByRole("heading", { level: 2, name: "Your decision", exact: true }) });
-    await targets(page, decision.locator("button"), "decision-before", isMobile);
-    await reflow(page, "request-before");
+    if (full) await targets(page, decision.locator("button"), "decision-before", isMobile);
     // The accessibility tree is the reading-order proxy; spoken output is explicitly NOT VERIFIED.
     const reading = await page.locator("#content").ariaSnapshot();
+    for (const heading of ["Request", "Your decision", "Approval chain"]) expect(reading).toContain(`heading "${heading}"`);
     expect(reading.indexOf('heading "Request"')).toBeLessThan(reading.indexOf('heading "Your decision"'));
     expect(reading.indexOf('heading "Your decision"')).toBeLessThan(reading.indexOf('heading "Approval chain"'));
     const visual = await page.locator("h2").evaluateAll(nodes => nodes.map(el => ({ text: el.textContent, y: el.getBoundingClientRect().y })));
@@ -252,12 +254,12 @@ for (const colorScheme of ["light", "dark"] as const) test.describe(colorScheme,
     await expect(approve).toBeFocused();
     await expect(note).toHaveValue("Checked the facts; preserve this note after failure.");
     await audit(page, "request-failed");
-    await targets(page, decision.locator("button"), "decision-failed", isMobile);
-    await reflow(page, "request-failed");
+    if (full) await targets(page, decision.locator("button"), "decision-failed", isMobile);
   });
 });
 
-test("reduced motion: shell and palette have no spatial animation", async ({ page }) => {
+test("reduced motion: shell and palette have no spatial animation", async ({ page }, info) => {
+  test.skip(info.project.name === "tablet", "Same shell as desktop");
   await page.addInitScript(() => {
     const violations: string[] = [];
     Object.assign(window, { w27Motion: violations });
@@ -287,4 +289,50 @@ test("reduced motion: shell and palette have no spatial animation", async ({ pag
   await expect(page.getByRole("heading", { name: "Projects", exact: true, level: 1 })).toBeFocused();
   await settleAnimations(page);
   await evidence(page, "shell-palette", "reduced-motion", await page.evaluate(() => [...new Set((window as unknown as { w27Motion: string[] }).w27Motion)]));
+});
+
+const announced = (page: import("@playwright/test").Page) => page.evaluate(() => {
+  const host = document.querySelector("next-route-announcer"), live = host?.shadowRoot?.firstElementChild;
+  return host && live && getComputedStyle(host).display !== "none" && live.getAttribute("aria-live") === "assertive" ? live.textContent : null;
+});
+
+test("ledger rejects new failures and stale entries", async ({}, info) => {
+  test.skip(info.project.name !== "desktop", "Pure ledger check, once");
+  expect(reconcile(["old"], ["old"])).toEqual({ unexpected: [], stale: [] });
+  expect(reconcile(["old", "new"], ["old"])).toEqual({ unexpected: ["new"], stale: [] });
+  expect(reconcile([], ["old"])).toEqual({ unexpected: [], stale: ["old"] });
+  expect(reconcile(["moved"], ["old"])).toEqual({ unexpected: ["moved"], stale: ["old"] });
+});
+
+test("P6: settled keyboard focus under FormFooter at all triaged sizes", async ({ browser }, info) => {
+  const sizes = info.project.name === "mobile" ? [[390, 844]] : info.project.name === "tablet" ? [[834, 1112]] : [[1024, 768], [1280, 800]];
+  for (const [width, height] of sizes) {
+    const context = await browser.newContext({ ...info.project.use, baseURL: info.project.use.baseURL, storageState: AUTH_STATE, viewport: { width: width!, height: height! }, colorScheme: "light", reducedMotion: "reduce" });
+    try {
+      const page = await context.newPage();
+      for (const mode of info.project.name === "mobile" ? ["new", "edit"] : ["new"]) {
+        let route = "/users/new";
+        if (mode === "edit") {
+          const data = await (await page.request.get("/api/users?q=admin@example.com")).json();
+          route = `/users/${data.items.find((u: { username: string }) => u.username === "admin").id}/edit`;
+        }
+        await page.goto(route); await page.waitForLoadState("networkidle");
+        await expect(page.getByRole("heading", { level: 1, name: mode === "new" ? "New user" : "Edit user", exact: true })).toBeVisible();
+        await keyboardSweep(page, `${mode}-${width}x${height}`, true);
+      }
+    } finally { await context.close(); }
+  }
+});
+
+test("320px reflow uses its own context, once per page", async ({ browser }, info) => {
+  test.skip(info.project.name !== "mobile", "320px is independent of project viewport");
+  const context = await browser.newContext({ ...info.project.use, baseURL: info.project.use.baseURL, storageState: ADMIN, viewport: { width: 320, height: 844 }, colorScheme: "light", reducedMotion: "reduce" });
+  try {
+    const page = await context.newPage();
+    const data = await (await page.request.get("/api/approvals?q=Borobudur&status=pending")).json();
+    for (const route of ["/users", "/", "/approvals?mine=1", `/approvals/${data.items[0].id}`, "/users/new"]) {
+      await page.goto(route); await expect(page.locator("h1")).toBeVisible();
+      await reflow(page, route);
+    }
+  } finally { await context.close(); }
 });

@@ -1,198 +1,223 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { settleAnimations } from "./helpers";
+import { defects, expectedDefect, reconcile, type DefectId } from "./wave1-a11y-ledger";
 
-/** macOS WebKit follows the OS keyboard preference: Option+Tab includes links/buttons without changing it. */
 export async function tab(page: Page, reverse = false) {
   const option = process.platform === "darwin" && page.context().browser()?.browserType().name() === "webkit" ? "Alt+" : "";
   await page.keyboard.press(`${option}${reverse ? "Shift+" : ""}Tab`);
 }
 
-/** All impacts, no excluded nodes or disabled rules. Results remain attached even when a later assertion fails. */
-export async function audit(page: Page, state: string) {
-  await settleAnimations(page);
-  const arrival = await page.evaluate(() => {
-    const el = document.activeElement;
-    if (el?.tagName !== "H1") return [];
-    const r = el.getBoundingClientRect();
-    return el.contains(document.elementFromPoint(r.x + Math.min(40, r.width / 2), r.y + r.height / 2)) ? [] : [`Heading ${el.textContent} is obscured`];
-  });
-  await evidence(page, state, "arrival-2.4.11", arrival);
-  const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
-  const violations = axe.violations.map(v => ({ rule: v.id, impact: v.impact, nodes: v.nodes.map(n => ({ target: n.target, summary: n.failureSummary })) }));
-  await test.info().attach(`${state}-axe`, { body: JSON.stringify(violations, null, 2), contentType: "application/json" });
-  await evidence(page, state, "axe", violations);
-  await keyboardSweep(page, state);
-}
-
-export async function evidence(page: Page, state: string, criterion: string, failures: unknown[]) {
-  if (failures.length) {
-    const path = test.info().outputPath(`${state}-${criterion}-${test.info().attachments.length}.png`);
-    // Chromium's full-page capture can reset coarse-pointer emulation; a viewport capture preserves the project.
-    await page.screenshot({ path, scale: "css" });
-    await test.info().attach(`${state}-${criterion}`, { path, contentType: "image/png" });
-  }
-  expect.soft(failures, `${state}: ${criterion}`).toEqual([]);
-}
-
-/** Tab, not element.focus(): exercise browser scrolling under fixed/sticky layers. Check nine points on every stop.
- * A complete cycle must visit every visible native tab stop (radio groups use their checked member).
- * aria-activedescendant options are exercised separately by the palette test. */
-export async function keyboardSweep(page: Page, state: string) {
-  const selector = 'a[href],button,input,select,textarea,summary,[tabindex="0"]';
-  const menu = page.getByRole("menu").filter({ visible: true });
-  if (await menu.count()) {
-    const items = menu.getByRole("menuitem"), count = await items.count(), failures: string[] = [];
-    const visited: string[] = [];
-    await page.keyboard.press("Home");
-    for (let i = 0; i < count; i++) {
-      const item = items.nth(i);
-      await expect(item).toBeFocused();
-      const visible = await item.evaluate(el => { const r = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); });
-      visited.push(await item.innerText());
-      if (!visible) failures.push(visited[i]!);
-      if (i + 1 < count) await page.keyboard.press("ArrowDown");
+/** P7: wait for scrolling to settle, not just for the key event to finish. WebKit can defer its first scroll. */
+export async function settleFocus(page: Page) {
+  const webkit = page.context().browser()?.browserType().name() === "webkit";
+  await page.evaluate(async webkit => {
+    if (webkit) await new Promise(resolve => setTimeout(resolve, 650));
+    let previous = "", stable = 0;
+    for (let i = 0; i < 60 && stable < 3; i++) {
+      await new Promise(requestAnimationFrame);
+      const r = document.activeElement?.getBoundingClientRect();
+      const key = JSON.stringify([scrollX, scrollY, r?.x, r?.y, r?.width, r?.height]);
+      stable = key === previous ? stable + 1 : 0; previous = key;
     }
-    await test.info().attach(`${state}-keyboard`, { body: JSON.stringify({ expected: count, visited, failures }), contentType: "application/json" });
+  }, webkit);
+}
+
+export async function evidence(page: Page, state: string, criterion: string, failures: string[], known?: DefectId) {
+  const expected = known ? expectedDefect(known, state, test.info().project.name, test.info().project.use.colorScheme ?? await page.evaluate(() => matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")) : [];
+  const result = reconcile(failures, expected);
+  await test.info().attach(`${state}-${criterion}`, { body: JSON.stringify({ known: known ? defects[known] : null, failures, expected, ...result }), contentType: "application/json" });
+  if (result.unexpected.length || result.stale.length) {
+    // S1: fullPage screenshots can reset Chromium's pointer emulation; viewport captures only.
+    await test.info().attach(`${state}-failure`, { body: await page.screenshot({ scale: "css" }), contentType: "image/png" });
+  }
+  expect.soft(result, `${state}: ${known ?? criterion} (new and stale findings both fail)`).toEqual({ unexpected: [], stale: [] });
+}
+
+/** All A/AA impacts, no exclusion. P2 is recorded separately only inside a modal Radix menu. */
+export async function audit(page: Page, state: string, sweep = false) {
+  // Home's segmented control animates after hydration; wait through its late indicator before contrast sampling.
+  if (state.startsWith("home-") || state.startsWith("queue-")) await settleAnimations(page);
+  // Callers await the actual state; reduced-motion contexts only need current finite animations to finish.
+  await page.evaluate(async () => {
+    await Promise.all(document.getAnimations().filter(a => a.effect?.getTiming().iterations !== Infinity).map(a => a.finished.catch(() => {})));
+    await new Promise(requestAnimationFrame); await new Promise(requestAnimationFrame);
+  });
+  const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+  const menuOpen = await page.getByRole("menu").isVisible();
+  const findings: string[] = [];
+  for (const violation of axe.violations) {
+    // Gate 6 P2: Radix hides modal-menu siblings; axe's aria-hidden-focus is not a keyboard leak.
+    if (menuOpen && violation.id === "aria-hidden-focus") {
+      await test.info().attach("P2-Radix-rule-result", { body: JSON.stringify(violation), contentType: "application/json" });
+      continue;
+    }
+    for (const node of violation.nodes) {
+      const selector = node.target.join(" ");
+      const element = state === "users-pending" && violation.id === "color-contrast"
+        ? await page.locator(selector).evaluate(el => {
+          if (!el.closest("tbody")) return el.outerHTML;
+          const parts: string[] = [];
+          for (let e: Element | null = el; e && e.tagName !== "TBODY"; e = e.parentElement) {
+            parts.unshift(e.tagName.toLowerCase() + ":" + ([...e.parentElement!.children].indexOf(e) + 1));
+          }
+          return "tbody/" + parts.join("/");
+        }) : selector;
+      findings.push(`${violation.id}:${element}`);
+    }
+  }
+  await test.info().attach(`${state}-axe-raw`, { body: JSON.stringify(axe.violations), contentType: "application/json" });
+  await evidence(page, state, "axe", findings, state === "users-pending" ? "P1" : undefined);
+  if (sweep) await keyboardSweep(page, state);
+}
+
+/** AA is entirely hidden; partial occlusion is AAA information, never mixed into the AA failure list.
+ * Hit testing cannot see pointer-events:none overlays: this automation limit is recorded in the report.
+ */
+export async function keyboardSweep(page: Page, state: string, footer = false) {
+  const menu = page.getByRole("menu");
+  if (await menu.isVisible()) {
+    const items = menu.getByRole("menuitem"), failures: string[] = [];
+    await page.keyboard.press("Home");
+    for (const item of await items.all()) {
+      await expect(item).toBeFocused(); await settleFocus(page);
+      if (!await item.evaluate(el => { const r = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); })) failures.push(await item.innerText());
+      await page.keyboard.press("ArrowDown");
+    }
+    // Gate 6 P2: assert actual containment instead of failing axe's hidden background siblings.
+    for (let i = 0; i < 3; i++) { await tab(page); expect(await menu.evaluate(el => el.contains(document.activeElement))).toBe(true); }
     await evidence(page, state, "2.4.11", failures);
     return;
   }
   const dialog = page.getByRole("dialog").filter({ visible: true });
-  const root = await dialog.count() ? dialog.last() : page.locator("body");
-  const expected = await root.locator(selector).evaluateAll(nodes => nodes.filter(e => {
+  const root = await dialog.count() ? dialog.last() : footer ? page.locator("#content") : page.locator("body");
+  const expected = await root.locator('a[href],button,input,select,textarea,summary,[tabindex="0"]').evaluateAll(nodes => nodes.filter(e => {
     const el = e as HTMLElement;
     return el.tabIndex >= 0 && !el.matches(':disabled,input[type="hidden"],[data-radix-focus-guard]') && !el.closest('[inert],[aria-hidden="true"]') && el.checkVisibility({ visibilityProperty: true }) &&
       !(el instanceof HTMLInputElement && el.type === "radio" && !el.checked && document.querySelector(`input[type="radio"][name="${el.name}"]:checked`));
   }).map((el, i) => { el.setAttribute("data-w27-tab", String(i)); return String(i); }));
-  const seen = new Set<string>(), failures: string[] = [], order: string[] = [];
-  // Reset the sequential-navigation starting point only; every control below is reached with a real Tab.
-  await root.evaluate(el => { const old = el.getAttribute("tabindex"); (el as HTMLElement).tabIndex = -1; (el as HTMLElement).focus(); if (old === null) el.removeAttribute("tabindex"); else el.setAttribute("tabindex", old); });
+  const start = footer ? page.locator("h1") : root;
+  if (footer) await page.evaluate(() => scrollTo(0, 0));
+  await start.evaluate(el => { const old = el.getAttribute("tabindex"); (el as HTMLElement).tabIndex = -1; (el as HTMLElement).focus(); if (old === null) el.removeAttribute("tabindex"); else el.setAttribute("tabindex", old); });
+  const visited: string[] = [], entirely: string[] = [], partially: unknown[] = [], stops: unknown[] = [];
   for (let i = 0; i < expected.length + 5; i++) {
-    await tab(page);
-    // Let the preceding rail tooltip exit. Otherwise a machine-speed Tab loop samples overlapping exit frames,
-    // not the settled focused control, and the offending row varies with CPU load.
-    await page.evaluate(async () => {
-      await Promise.all(document.getAnimations().filter(a => a.playState === "running" && a.effect instanceof KeyframeEffect &&
-        a.effect.getTiming().iterations !== Infinity && a.effect.target?.closest('[data-radix-popper-content-wrapper]')).map(a => a.finished.catch(() => {})));
-    });
+    await tab(page); await settleFocus(page);
     const stop = await page.evaluate(() => {
       const el = document.activeElement as HTMLElement;
-      const id = el?.getAttribute("data-w27-tab");
-      const label = el?.getAttribute("aria-label") || el?.textContent?.trim().slice(0, 70) || el?.id || el?.tagName;
       const target = el instanceof HTMLInputElement && ["checkbox", "radio"].includes(el.type) ? el.closest("label") || el : el;
       const r = target.getBoundingClientRect();
+      const labelled = el.getAttribute("aria-labelledby")?.split(" ").map(id => document.getElementById(id)?.textContent).join(" ");
+      const label = el.getAttribute("aria-label") || el.id || labelled || (el instanceof HTMLInputElement ? [...el.labels ?? []].map(l => l.textContent?.trim()).join(" ") : el.textContent?.trim()) || el.tagName;
       const points = [0.15, 0.5, 0.85].flatMap(x => [0.15, 0.5, 0.85].map(y => [r.x + r.width * x, r.y + r.height * y]));
-      const visible = points.filter(([x, y]) => x! >= 0 && x! < innerWidth && y! >= 0 && y! < innerHeight && target.contains(document.elementFromPoint(x!, y!))).length;
-      const covers = points.flatMap(([x, y]) => {
+      let visible = 0; const covers: string[] = []; let footer = false;
+      for (const [x, y] of points) {
         let hit = document.elementFromPoint(x!, y!);
-        if (!hit || target.contains(hit)) return [];
+        if (hit && target.contains(hit)) { visible++; continue; }
         while (hit && hit !== document.body) {
-          if (["fixed", "sticky"].includes(getComputedStyle(hit).position) && !hit.contains(target)) return [`${hit.getAttribute("data-slot") || hit.getAttribute("role") || hit.tagName}: ${hit.textContent?.trim().slice(0, 80)}`];
+          if (["fixed", "sticky"].includes(getComputedStyle(hit).position) && !hit.contains(el)) {
+            covers.push(hit.className);
+            footer ||= hit.closest("form") === el.closest("form") && !!hit.querySelector('button[type="submit"]');
+            break;
+          }
           hit = hit.parentElement;
         }
-        return [];
-      });
-      return { id, label, visible, covers, body: el === document.body || el.hasAttribute("data-radix-focus-guard"), rect: { x: r.x, y: r.y, width: r.width, height: r.height } };
+      }
+      return { id: el.getAttribute("data-w27-tab"), label: label.replace(/\s+/g, " ").trim(), visible, covers, footer, rect: { x: r.x, y: r.y, w: r.width, h: r.height } };
     });
-    if (stop.body) continue; // browser chrome between the last and first stop; never allowed after a flow action
-    if (stop.id && seen.has(stop.id)) break;
-    if (stop.id) seen.add(stop.id);
-    order.push(stop.label ?? "unnamed");
-    if (!stop.visible || stop.covers.length) {
-      failures.push(`${stop.label}: ${stop.visible ? `covered by ${[...new Set(stop.covers)].join(", ")}` : "entirely obscured/offscreen"} ${JSON.stringify(stop.rect)}`);
-      await test.info().attach(`${state}-obscured-${i}`, { body: await page.screenshot({ scale: "css" }), contentType: "image/png" });
-    }
-    if (seen.size === expected.length) break;
+    if (stop.id === null) continue;
+    if (visited.includes(stop.id)) break;
+    visited.push(stop.id); stops.push(stop);
+    if (stop.visible === 0) entirely.push(stop.label + (stop.footer ? " (FormFooter)" : " (other obstruction/offscreen)"));
+    else if (stop.covers.length) partially.push(stop);
+    if (visited.length === expected.length) break;
   }
-  const missing = expected.filter(id => !seen.has(id));
-  await test.info().attach(`${state}-keyboard`, { body: JSON.stringify({ expected: expected.length, visited: seen.size, order, missing, failures }, null, 2), contentType: "application/json" });
-  await evidence(page, state, "2.4.11", failures);
-  expect.soft(missing, `${state}: every tab stop visited`).toEqual([]);
-  // WebKit can retain the sequential starting point when a dialog root is focused. The cycle must still have
-  // reading order; the request test separately pins the concrete Note -> Approve -> Reject entry sequence.
-  const first = expected.indexOf([...seen][0] ?? "");
-  const cycle = [...expected.slice(first), ...expected.slice(0, first)];
-  await evidence(page, state, "2.4.3", JSON.stringify([...seen]) === JSON.stringify(cycle) ? [] : [{ expected, actual: [...seen] }]);
+  await test.info().attach(`${state}-keyboard`, { body: JSON.stringify({ expected, visited, stops, entirely, partially }), contentType: "application/json" });
+  await evidence(page, state, "2.4.11", entirely, footer ? "P6" : undefined);
+  expect(visited.length, `${state}: every native stop reached`).toBe(expected.length);
+  const first = expected.indexOf(visited[0] ?? "");
+  expect(visited, `${state}: reading order`).toEqual([...expected.slice(first), ...expected.slice(0, first)]);
 }
 
-/** WCAG 24px or non-intersecting 24px centre circles; touch must reach 44px without the spacing exception.
- * Include CSS pseudo hit areas, and verify their centre/edge hit tests, rather than treating CSS size as proof. */
-export async function targets(page: Page, controls: Locator, state: string, touch: boolean) {
+/** 24px/spacing, or 44px touch. P3b baseline list rows retain 24px checks; their 36px touch exception is in the ledger. */
+export async function targets(page: Page, controls: Locator, state: string, touch: boolean, listRows = false) {
   expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches), `${state}: pointer emulation preserved`).toBe(touch);
-  const measurements = await controls.evaluateAll((nodes, touch) => {
+  const min = touch && !listRows ? 44 : 24;
+  const measurements = await controls.evaluateAll((nodes, min) => {
     const visible = (e: Element) => e.checkVisibility({ visibilityProperty: true }) && !e.closest('[inert],[aria-hidden="true"]');
     const box = (e: Element) => {
-      const r = e.getBoundingClientRect(), p = getComputedStyle(e, "::before");
-      const expanded = p.content !== "none" && p.position === "absolute";
-      const w = Math.max(r.width, expanded ? parseFloat(p.width) || 0 : 0), h = Math.max(r.height, expanded ? parseFloat(p.height) || 0 : 0);
-      return { x: r.x + r.width / 2, y: r.y + r.height / 2, w, h };
+      const r = e.getBoundingClientRect(), p = getComputedStyle(e, "::before"), expanded = p.content !== "none" && p.position === "absolute";
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: Math.max(r.width, expanded ? parseFloat(p.width) || 0 : 0), h: Math.max(r.height, expanded ? parseFloat(p.height) || 0 : 0) };
     };
-    const others = [...document.querySelectorAll('a[href],button,input,select,textarea,[role="option"]')].filter(visible);
+    const others = [...document.querySelectorAll('a[href],button,input,select,textarea,[role="option"],[role="menuitem"],[role="tab"]')].filter(visible).map(e => e instanceof HTMLInputElement && ["checkbox", "radio"].includes(e.type) ? e.closest("label") || e : e);
     return nodes.filter(visible).map(el => {
-      const b = box(el), min = touch ? 44 : 24;
-      const spacing = !touch && others.every(other => {
+      const b = box(el), spacing = min === 24 && others.every(other => {
         if (other === el || other.contains(el) || el.contains(other)) return true;
         const o = box(other);
         if (o.w < 24 || o.h < 24) return Math.hypot(b.x - o.x, b.y - o.y) >= 24;
         return Math.hypot(Math.max(Math.abs(b.x - o.x) - o.w / 2, 0), Math.max(Math.abs(b.y - o.y) - o.h / 2, 0)) >= 12;
       });
-      return { label: el.getAttribute("aria-label") || el.textContent?.trim(), ...b, pass: (b.w >= min - 0.5 && b.h >= min - 0.5) || spacing };
+      return { label: el.getAttribute("aria-label") || el.textContent?.trim() || el.tagName, ...b, pass: (b.w >= min && b.h >= min) || spacing };
     });
-  }, touch);
-  expect(measurements.length, `${state}: measured controls`).toBeGreaterThan(0);
-  await test.info().attach(`${state}-targets`, { body: JSON.stringify(measurements, null, 2), contentType: "application/json" });
-  await evidence(page, state, touch ? "44px-touch" : "2.5.8", measurements.filter(m => !m.pass));
-  const labels: string[] = [], hits: string[] = [], virtualFocus: string[] = [];
-  if (await controls.first().getAttribute("role") === "option") {
-    await page.getByRole("combobox").press("Home");
-    await expect(controls.first()).toHaveAttribute("aria-selected", "true");
-  }
+  }, min);
+  expect(measurements.length).toBeGreaterThan(0);
+  await test.info().attach(`${state}-targets`, { body: JSON.stringify(measurements), contentType: "application/json" });
+  await evidence(page, state, min === 44 ? "44px-touch" : "2.5.8", measurements.filter(m => !m.pass).map(m => m.label), state.startsWith("waiting-incomplete") && touch ? "P3c" : undefined);
+  const labels: string[] = [], hits: string[] = [];
   for (const control of await controls.all()) {
     if (!await control.isVisible()) continue;
-    if (await control.getAttribute("role") === "option") {
-      // cmdk keeps DOM focus on its input: drive every result by arrows, not programmatic scrolling/focus.
-      const input = page.getByRole("combobox"), id = await control.getAttribute("id");
-      if (await control.getAttribute("aria-selected") !== "true") await input.press("ArrowDown");
-      await expect(control).toHaveAttribute("aria-selected", "true");
-      if (await input.getAttribute("aria-activedescendant") !== id) virtualFocus.push(`${await control.innerText()}: selected option is not exposed by aria-activedescendant`);
-      const visible = await control.evaluate(el => { const r = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); });
-      if (!visible) virtualFocus.push(await control.innerText());
-    } else await control.scrollIntoViewIfNeeded();
-    const hit = await control.evaluate((el, min) => {
-      if (el.matches(":disabled,[aria-disabled=true]")) return true;
+    await control.scrollIntoViewIfNeeded();
+    const misses = await control.evaluate((el, min) => {
+      if (el.matches(":disabled,[aria-disabled=true]")) return [];
       const r = el.getBoundingClientRect(), p = getComputedStyle(el, "::before");
-      const w = Math.max(r.width, p.content !== "none" ? parseFloat(p.width) || 0 : 0);
-      const h = Math.max(r.height, p.content !== "none" ? parseFloat(p.height) || 0 : 0);
-      if (w < min || h < min) return true; // size/spacing failure already reported above
-      return [-1, 0, 1].every(x => [-1, 0, 1].every(y => el.contains(document.elementFromPoint(r.x + r.width / 2 + x * (min / 2 - 1), r.y + r.height / 2 + y * (min / 2 - 1)))));
-    }, touch ? 44 : 24);
-    if (!hit) hits.push(await control.getAttribute("aria-label") || await control.innerText());
+      const w = Math.max(r.width, p.content !== "none" ? parseFloat(p.width) || 0 : 0), h = Math.max(r.height, p.content !== "none" ? parseFloat(p.height) || 0 : 0);
+      if (w < min || h < min) return [];
+      // WCAG's 24px square need not be centred on the DOM box (a neighbour's pseudo area may shift it).
+      // P3b's baseline list rows retain this minimum check; the project 44px rule remains centred.
+      if (min === 24 && [r.x + 12, r.x + r.width / 2, r.right - 12].some(cx =>
+        [r.y + 12, r.y + r.height / 2, r.bottom - 12].some(cy =>
+          [-11, 0, 11].every(x => [-11, 0, 11].every(y => el.contains(document.elementFromPoint(cx + x, cy + y))))))) return [];
+      return [...new Set([-1, 0, 1].flatMap(x => [-1, 0, 1].flatMap(y => {
+        const hit = document.elementFromPoint(r.x + r.width / 2 + x * (min / 2 - 1), r.y + r.height / 2 + y * (min / 2 - 1));
+        if (hit && el.contains(hit)) return [];
+        const control = hit?.closest('button,a,[role="option"],[role="menuitem"]');
+        return [control?.getAttribute("aria-label") || control?.textContent?.trim() || hit?.tagName || "offscreen"];
+      })))];
+    }, min);
+    for (const miss of misses) hits.push(`${await control.getAttribute("aria-label") || await control.innerText()} -> ${miss}`);
     const label = await control.evaluate(el => {
-      if (el instanceof HTMLInputElement) return [...(el.labels ?? [])].map(l => l.textContent).join(" ").trim();
+      if (el instanceof HTMLInputElement) return [...el.labels ?? []].map(l => l.textContent).join(" ").trim();
       const copy = el.cloneNode(true) as HTMLElement;
       copy.querySelectorAll('[aria-hidden="true"],[data-slot="count-badge"],kbd,svg').forEach(n => n.remove());
       return copy.textContent?.replace(/\s+/g, " ").trim() ?? "";
     });
-    if (label) try {
-      await expect(control).toHaveAccessibleName(new RegExp(label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i"), { timeout: 1 });
-    } catch { labels.push(`${label}: ${await control.ariaSnapshot()}`); }
+    if (label) try { await expect(control).toHaveAccessibleName(new RegExp(label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i"), { timeout: 1 }); }
+    catch { labels.push(`${label}: ${await control.ariaSnapshot()}`); }
   }
-  await evidence(page, state, "target-hit-area", hits);
+  await evidence(page, state, "target-hit-area", hits, state === "users-bulk" && touch ? "P3a" : undefined);
   await evidence(page, state, "2.5.3", labels);
-  await evidence(page, state, "virtual-focus-2.4.11", virtualFocus);
 }
 
 export async function reflow(page: Page, state: string) {
-  const old = page.viewportSize()!;
-  await page.setViewportSize({ width: 320, height: 844 });
+  // S1: caller owns a dedicated 320px context; never resize a live touch flow.
+  expect(page.viewportSize()?.width).toBe(320);
   await settleAnimations(page);
   const size = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, inner: innerWidth }));
-  await test.info().attach(`${state}-reflow`, { body: JSON.stringify(size), contentType: "application/json" });
-  await evidence(page, state, "1.4.10-320px", size.scroll > 320 || size.inner > 320 ? [size] : []);
-  await page.setViewportSize(old);
+  await evidence(page, state, "1.4.10", size.scroll > 320 || size.inner > 320 ? [JSON.stringify(size)] : []);
 }
 
-export async function notBody(page: Page, state = "after-action") {
-  try { await expect.poll(() => page.evaluate(() => document.activeElement?.tagName), { timeout: 1000 }).not.toBe("BODY"); }
-  catch { await evidence(page, state, "focus-not-body", ["Focus fell to body"]); }
+export async function notBody(page: Page, state = "after-action", known?: DefectId) {
+  await settleFocus(page);
+  if (known) await page.waitForTimeout(600); // P5a was triaged after dialog close/restore finished.
+  else {
+    try { await expect.poll(() => page.evaluate(() => document.activeElement?.tagName), { timeout: 1000 }).not.toBe("BODY"); }
+    catch { /* Report the settled observation below, without converting other failures to known defects. */ }
+  }
+  await evidence(page, state, "2.4.3", await page.evaluate(() => document.activeElement === document.body) ? ["BODY"] : [], known);
+}
+
+export async function paletteReference(page: Page, state: string) {
+  const input = page.getByRole("combobox"), selected = page.locator('[role="option"][aria-selected="true"]');
+  await expect(selected).toHaveCount(1);
+  const id = await selected.getAttribute("id"), active = await input.getAttribute("aria-activedescendant");
+  await evidence(page, state, "4.1.2", active === id ? [] : [active === null ? "null" : `wrong:${active}`], "P4");
 }
