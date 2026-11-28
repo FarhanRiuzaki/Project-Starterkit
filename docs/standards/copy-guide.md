@@ -120,6 +120,7 @@ deleted."
 | user | member, account holder, person | A person with an account. "Account" only for the signed-in user's own ("Your account") |
 | role | group, profile, level | A named set of permissions |
 | permission | right, privilege, access | One capability, named `<resource>.<action>` (`user.view`, `role.edit`) |
+| workflow manager, integration manager | Open API manager, admin (for this) | Someone who holds `workflow.manage` or `integration.manage` (the Permissions page: module Workflow or Integration, action Manage); a description, not a role name |
 | session | connection, login | One signed-in browser or device |
 | activity log | history, audit trail | Who changed what: every create, edit and delete |
 | sign-in log | login history, access log | Every sign-in attempt and its result |

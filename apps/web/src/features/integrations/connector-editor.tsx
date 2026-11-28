@@ -81,7 +81,7 @@ function TurnOffDialog({ id, onDone, onClose }: { id: string; onDone: (d: Connec
 
 /**
  * One Open API connector (DEC-053): its environments (address, ids, credentials, Get token), its operations (fields,
- * success, reference, masked and fixed values) and Try it. The live version reads only; an Open API manager starts a
+ * success, reference, masked and fixed values) and Try it. The live version reads only; an integration manager starts a
  * draft, edits it (autosaved; the tab and operation in the URL), sends it for approval and another one publishes it.
  */
 export function ConnectorEditor({ id }: { id: string }) {

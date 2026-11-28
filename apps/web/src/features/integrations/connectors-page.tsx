@@ -85,7 +85,7 @@ export function ConnectorsPage({ canManage }: { canManage: boolean }) {
                 error={t.loadError ? { title: "Couldn't load connectors", cause: errorText(t.loadError), onRetry: () => void t.query.refetch() } : null}
                 empty={t.state.q
                   ? { icon: ExternalLinkIcon, title: "No connectors match", description: "Change the search, or clear it to see every connector." }
-                  : { icon: ExternalLinkIcon, title: "No connectors yet", description: "A connector appears here once an Open API manager adds one." }} />
+                  : { icon: ExternalLinkIcon, title: "No connectors yet", description: "A connector appears here once an integration manager adds one." }} />
             </Panel>
           )}
         </FilterLayout>
