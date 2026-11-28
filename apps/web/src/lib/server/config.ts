@@ -19,7 +19,8 @@ const Env = z.object({
   OAUTH_MOCK: z.enum(["true", "false"]).default("false").transform((v) => v === "true"),
   /**
    * The design-system catalog: /ds and its pages, and its entry in the navigation and the page search. The one switch
-   * for all three (proxy.ts answers 404 under /ds; the (main) layout hands it to navFor). Unset: on outside production.
+   * for all three (page-guard `catalogHidden` answers 404 under /ds; the (main) layout hands it to navFor). Unset: on
+   * outside production.
    */
   DESIGN_SYSTEM_PAGES: z.preprocess(unsetIfEmpty, z.enum(["true", "false"]).optional()),
 });

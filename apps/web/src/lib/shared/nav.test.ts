@@ -62,8 +62,8 @@ describe("space group", () => {
   });
   it("a space's page is its nav page itself (the space is in the switcher); /spaces names nothing", () => {
     const all = new Set(PERMISSIONS);
-    expect(crumbs(`${S}/members`, all).map((c) => c.label)).toEqual(["Members"]);
-    expect(crumbs("/spaces", all)).toEqual([]);
+    expect(crumbs(`${S}/members`, all, true).map((c) => c.label)).toEqual(["Members"]);
+    expect(crumbs("/spaces", all, true)).toEqual([]);
     expect(isSubPage(`${S}/members`)).toBe(false);
     expect(pagePerm(`${S}/members`)).toBeNull(); // membership: the API decides (page-guard openSpace)
   });
@@ -89,15 +89,15 @@ describe("isActive / crumbs", () => {
   });
   it("breadcrumb: the nav page the path belongs to, then nothing for unknown; a sub-page is one below its nav page", () => {
     const all = new Set(PERMISSIONS);
-    expect(crumbs("/audit/activity", all).map((c) => [c.label, c.href])).toEqual([["Activity log", "/audit/activity"]]);
-    expect(crumbs("/users/u-1", all).map((c) => c.label)).toEqual(["Users"]);
-    expect(crumbs("/nope", all)).toEqual([]);
+    expect(crumbs("/audit/activity", all, true).map((c) => [c.label, c.href])).toEqual([["Activity log", "/audit/activity"]]);
+    expect(crumbs("/users/u-1", all, true).map((c) => c.label)).toEqual(["Users"]);
+    expect(crumbs("/nope", all, true)).toEqual([]);
     expect([isSubPage("/users"), isSubPage("/users/u-1"), isSubPage("/me/security"), isSubPage("/"), isSubPage("/nope")]).toEqual([false, true, true, false, false]);
   });
   it("breadcrumb: a page the viewer can't open doesn't name itself", () => {
-    expect(crumbs("/roles", new Set(["user.view"]))).toEqual([]);
-    expect(crumbs("/roles/role-admin", new Set(["user.view"]))).toEqual([]);
-    expect(crumbs("/users/u-1", new Set(["user.view"])).map((c) => c.label)).toEqual(["Users"]);
+    expect(crumbs("/roles", new Set(["user.view"]), true)).toEqual([]);
+    expect(crumbs("/roles/role-admin", new Set(["user.view"]), true)).toEqual([]);
+    expect(crumbs("/users/u-1", new Set(["user.view"]), true).map((c) => c.label)).toEqual(["Users"]);
   });
 });
 
@@ -169,7 +169,11 @@ describe("nav children", () => {
     expect(activeChild(item, "/users/u-1", none)).toBeNull();
   });
   it("the breadcrumb and the page permission of a child page are its nav page's", () => {
-    expect(crumbs("/ds/forms", new Set()).map((c) => [c.label, c.href])).toEqual([["Design system", "/ds"]]);
+    expect(crumbs("/ds/forms", new Set(), true).map((c) => [c.label, c.href])).toEqual([["Design system", "/ds"]]);
+    // A deployment that hides the catalog: its 404 inside the shell (a client navigation) names nothing, for any role.
+    expect(crumbs("/ds/forms", new Set(PERMISSIONS), false)).toEqual([]);
+    expect(crumbs("/ds", new Set(), false)).toEqual([]);
+    expect(crumbs("/users/u-1", new Set(PERMISSIONS), false).map((c) => c.label)).toEqual(["Users"]);
     expect([isSubPage("/ds"), isSubPage("/ds/forms")]).toEqual([false, true]);
     expect(pagePerm("/ds/motion")).toBeNull();
   });

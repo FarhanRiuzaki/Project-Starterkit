@@ -27,9 +27,9 @@ export function ListToolbarProvider({ children }: { children: ReactNode }) {
  * Phone list controls live in the list toolbar; dashboard and sessions retain their header controls. */
 export function TopBar({ mark, wordmark, space }: { mark: ReactNode; wordmark: ReactNode; space?: ReactNode }) {
   const path = usePathname();
-  const { perms } = useAuth();
+  const { perms, showcase } = useAuth();
   const navHref = useNavHref();
-  const list = crumbs(path, perms);
+  const list = crumbs(path, perms, showcase);
   const sub = isSubPage(path);
   const trail = useTrail(path);
   const headerTime = refreshScope(path) && (path === "/" || path === "/me/sessions");

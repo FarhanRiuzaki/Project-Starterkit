@@ -12,7 +12,7 @@ export type NavGroup = "main" | "space" | "access" | "audit" | "personal";
  * `actions`: tasks the page search offers under "Actions", each only a link to a page below the item ("Create user" →
  * /users/new), shown by that page's own permission (`pagePerm`, `actionsFor`); its route still guards it.
  * `showcase`: the design-system catalog, shown only while the deployment exposes it (config DESIGN_SYSTEM_PAGES; its
- * routes answer 404 otherwise, `isShowcasePath` in proxy.ts).
+ * pages answer 404 otherwise, `catalogHidden` in page-guard.ts).
  */
 export type NavItem = {
   href: string; label: string; icon: NavIcon; shortcut: string; group: NavGroup; perm: PermissionName | null; children?: readonly NavChild[];
@@ -76,7 +76,7 @@ export function actionsFor(perms: ReadonlySet<PermissionName>, noSpace: boolean,
   });
 }
 
-/** Whether the path is the catalog's page or below it (proxy.ts answers 404 there while the deployment hides it). */
+/** Whether the path is the catalog's page or below it (page-guard `catalogHidden` answers 404 there while the deployment hides it). */
 export const isShowcasePath = (pathname: string) => NAV.some((n) => n.showcase && isActive(pathname, n.href));
 
 /** `exact`: active only on its own path. "/" is always exact. */
@@ -126,13 +126,14 @@ const clean = (pathname: string) => (pathname.split(/[?#]/)[0] ?? "/").replace(/
 const navItemOf = (p: string) => [...NAV].sort((a, b) => b.href.length - a.href.length).find((n) => onItem(p, n));
 
 /**
- * Top bar breadcrumb: the nav page the path belongs to, only when the viewer may open it, so a page the role can't
- * open ("Page not found") doesn't name itself in the breadcrumb. A sub-page adds its own crumbs (PageHeader's trail).
+ * Top bar breadcrumb: the nav page the path belongs to, only when the viewer may open it (and not the catalog while
+ * the deployment hides it, `showcase` false), so a page the role can't open ("Page not found") doesn't name itself in
+ * the breadcrumb. A sub-page adds its own crumbs (PageHeader's trail).
  */
-export function crumbs(pathname: string, perms: ReadonlySet<PermissionName>): Crumb[] {
+export function crumbs(pathname: string, perms: ReadonlySet<PermissionName>, showcase: boolean): Crumb[] {
   if (clean(pathname) === "/spaces") return []; // the no-space screen: "Members" would name a page the caller can't open
   const top = navItemOf(clean(pathname));
-  return top && (top.perm === null || perms.has(top.perm)) ? [{ label: top.label, href: top.href, icon: top.icon }] : [];
+  return top && !(top.showcase && !showcase) && (top.perm === null || perms.has(top.perm)) ? [{ label: top.label, href: top.href, icon: top.icon }] : [];
 }
 
 /**

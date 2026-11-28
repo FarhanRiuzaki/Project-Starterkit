@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
+import { guardedTitle } from "@/lib/server/page-guard";
 import { DsMotion } from "@/features/ds/pages/motion";
 
-export const metadata: Metadata = { title: "Motion" };
+export const generateMetadata = (): Promise<Metadata> => guardedTitle("Motion");
 
 export default function MotionPage() {
   return <DsMotion />;

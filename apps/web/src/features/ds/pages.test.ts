@@ -24,7 +24,7 @@ describe("design system pages", () => {
 
   it("each has a page.tsx and a loading.tsx titled like its screen's header, and no other route folder exists", () => {
     for (const p of DS_PAGES) {
-      expect(read(path.join(routeDir(p.href), "page.tsx")), p.href).toContain(`title: "${p.title}"`);
+      expect(read(path.join(routeDir(p.href), "page.tsx")), p.href).toContain(`guardedTitle("${p.title}")`);
       expect(read(path.join(routeDir(p.href), "page.tsx")), p.href).toContain(`@/features/ds/pages/${p.id}"`);
       expect(read(path.join(routeDir(p.href), "loading.tsx")), p.href).toContain("RouteSkeleton");
       expect(source(p.id), p.id).toContain(`<PageHeader title="${p.title}"`);

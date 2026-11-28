@@ -6,7 +6,8 @@ import { SCRATCH } from "./tests/e2e/global-setup";
 
 /**
  * Playwright against the real stack: the API on E2E_API_PORT (4123) over its own database, reset and seeded at
- * start, and a production build of the web on E2E_PORT (3123) in .next-e2e; never the dev servers (:3000, :4000) or
+ * start, and a production build of the web on E2E_PORT (3123) in .next-e2e (the same build serves E2E_PORT + 1 with
+ * the design-system catalog hidden); never the dev servers (:3000, :4000) or
  * their .next. Three projects (design-system §0): `desktop` 1440 × 900 runs every spec; `tablet` 834 × 1112 runs
  * responsive.spec, responsive-data.spec, a11y.spec, palette-keyboard.spec (its palette cases), approval-decision.spec and list-toolbar.spec; `mobile` 390 × 844
  * (touch, mobile emulation, 3× pixels) runs those, no-flicker.spec (its sidebar navigations are desktop and tablet only), ds.spec (the phone baselines) and
@@ -16,6 +17,9 @@ import { SCRATCH } from "./tests/e2e/global-setup";
  */
 const PORT = Number(process.env.E2E_PORT ?? 3123);
 const API_PORT = Number(process.env.E2E_API_PORT ?? 4123);
+/** The same build with the design-system catalog hidden (showcase-off.spec.ts): E2E_SHOWCASE_OFF_PORT, else E2E_PORT + 1. */
+const OFF_PORT = Number(process.env.E2E_SHOWCASE_OFF_PORT ?? PORT + 1);
+process.env.E2E_SHOWCASE_OFF_PORT = String(OFF_PORT);
 const ROOT = path.resolve(import.meta.dirname, "../..");
 const DIST = process.env.NEXT_DIST_DIR?.trim() || ".next-e2e";
 const devDist = path.resolve(import.meta.dirname, ".next");
@@ -84,6 +88,17 @@ export default defineConfig({
         API_BASE_URL: `http://127.0.0.1:${API_PORT}`, APP_URL: `http://localhost:${PORT}`, INTERNAL_API_TOKEN, OAUTH_MOCK: "true",
         // A production build hides the design-system catalog unless told; the /ds specs and baselines need it.
         DESIGN_SYSTEM_PAGES: "true",
+      },
+    },
+    {
+      // The build above (servers start in this order) with the catalog hidden, as a production deployment has it.
+      command: `bun run start -- -p ${OFF_PORT}`,
+      url: `http://localhost:${OFF_PORT}/login`,
+      reuseExistingServer: process.env.E2E_REUSE === "1",
+      timeout: 60_000,
+      env: {
+        NEXT_DIST_DIR: DIST, SESSION_SECRET: randomBytes(32).toString("base64url"),
+        API_BASE_URL: `http://127.0.0.1:${API_PORT}`, APP_URL: `http://localhost:${OFF_PORT}`, INTERNAL_API_TOKEN, DESIGN_SYSTEM_PAGES: "false",
       },
     },
   ],
