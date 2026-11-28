@@ -41,6 +41,11 @@ const Fields = z.object({
   LDAP_MOCK: flag,
   /** A dev lab only: connectors may call loopback and private addresses (modules/integrations/egress.ts). Refused in production. */
   INTEGRATION_ALLOW_PRIVATE: flag,
+  /**
+   * Production too: private IPv4 ranges a connector may call, as CIDRs ("10.20.0.0/16,192.168.5.10/32"), for a provider
+   * on the organisation's own network. Loopback and link-local (the metadata service) stay refused (egress.ts).
+   */
+  INTEGRATION_PRIVATE_CIDRS: z.string().trim().regex(/^$|^\d{1,3}(\.\d{1,3}){3}\/\d{1,2}(\s*,\s*\d{1,3}(\.\d{1,3}){3}\/\d{1,2})*$/, { message: "must be IPv4 CIDRs separated by commas" }).default(""),
   LDAP_URL: z.string().regex(/^ldaps?:\/\/\S+$/i, { message: "must start with ldap:// or ldaps://" }).optional(),
   LDAP_BIND_DN: z.string().optional(),
   LDAP_BIND_PASSWORD: z.string().optional(),

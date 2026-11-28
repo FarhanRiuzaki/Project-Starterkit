@@ -1,6 +1,8 @@
 // Where a connector may send a call (SSRF guard, DEC-053): the provider's address must resolve to public addresses
 // only, so a connector's settings can't make this server call itself, the private network or the cloud metadata
-// service. INTEGRATION_ALLOW_PRIVATE=true lifts it for a dev lab (refused in production, kernel/config.ts).
+// service. INTEGRATION_ALLOW_PRIVATE=true lifts it for a dev lab (refused in production, kernel/config.ts);
+// INTEGRATION_PRIVATE_CIDRS lets listed private IPv4 ranges through, production included (a provider on the
+// organisation's own network), never loopback or link-local.
 import { lookup } from "node:dns/promises";
 import { isIPv4, isIPv6 } from "node:net";
 import { config } from "../../kernel/config";
@@ -12,6 +14,24 @@ const V4: [string, number][] = [
 ];
 const v4int = (ip: string) => ip.split(".").reduce((n, p) => n * 256 + Number(p), 0);
 const inV4 = (n: number, [base, bits]: [string, number]) => Math.floor(n / 2 ** (32 - bits)) === Math.floor(v4int(base) / 2 ** (32 - bits));
+
+/** `INTEGRATION_PRIVATE_CIDRS` as [base, prefix] pairs; throws on anything but IPv4 CIDRs. */
+export function parseCidrs(raw: string): [string, number][] {
+  return raw.split(",").map((x) => x.trim()).filter(Boolean).map((c) => {
+    const [ip, bits] = c.split("/");
+    const n = Number(bits);
+    if (!ip || !isIPv4(ip) || bits === undefined || !/^\d{1,2}$/.test(bits) || n > 32) throw new Error(`Not an IPv4 CIDR: ${c}`);
+    return [ip, n] as [string, number];
+  });
+}
+/** Loopback and link-local (the cloud metadata service): never callable, whatever the allow-list says. */
+const NEVER: [string, number][] = [["127.0.0.0", 8], ["169.254.0.0", 16], ["0.0.0.0", 8]];
+/** Whether a private `ip` is inside an allowed range (IPv4 only) and outside loopback/link-local. */
+export function allowedPrivate(ip: string, allowed: readonly [string, number][]): boolean {
+  if (!isIPv4(ip)) return false;
+  const n = v4int(ip);
+  return !NEVER.some((r) => inV4(n, r)) && allowed.some((r) => inV4(n, r));
+}
 
 /** The 8 hextets of an IPv6 address (an embedded dotted IPv4 tail included). */
 function hextets(ip: string): number[] {
@@ -47,8 +67,9 @@ export async function egressProblem(baseUrl: string): Promise<string | null> {
   try { host = new URL(baseUrl).hostname.replace(/^\[|\]$/g, ""); } catch { return "This environment's address isn't a URL. Enter an https:// address."; }
   const ips = isIPv4(host) || isIPv6(host) ? [host] : await lookup(host, { all: true, verbatim: true }).then((a) => a.map((x) => x.address), () => []);
   // a name that doesn't resolve is left to the fetch, which fails with its own words
-  const bad = ips.find(privateAddress);
-  return bad ? `The address ${host} points to a private or internal network (${bad}). Calls go to public addresses only.` : null;
+  const allowed = parseCidrs(config().INTEGRATION_PRIVATE_CIDRS);
+  const bad = ips.find((ip) => privateAddress(ip) && !allowedPrivate(ip, allowed));
+  return bad ? `The address ${host} points to a private or internal network (${bad}). Calls go to public addresses only, or to the private ranges listed in INTEGRATION_PRIVATE_CIDRS.` : null;
 }
 
 /** What a call says of a redirect: never followed (it could lead anywhere, the metadata service included). */

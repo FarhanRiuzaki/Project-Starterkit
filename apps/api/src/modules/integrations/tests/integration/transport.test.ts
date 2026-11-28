@@ -92,7 +92,7 @@ describe("only public provider addresses (SSRF)", () => {
     const before = { tokens: prov.tokens, calls: prov.calls.length };
     const r = await strict(() => tryIt(id, "ok"));
     expect(r).toMatchObject({ ok: false, outcome: "not_sent" });
-    const refused = /^The address localhost points to a private or internal network \((127\.0\.0\.1|::1)\)\. Calls go to public addresses only\.$/;
+    const refused = /^The address localhost points to a private or internal network \((127\.0\.0\.1|::1)\)\. Calls go to public addresses only, or to the private ranges listed in INTEGRATION_PRIVATE_CIDRS\.$/;
     expect(r.message).toMatch(refused);
     const check = await strict(() => json<TokenCheckDto>(call("POST", `${C}/${id}/token-check`, { token: t, body: { environment: "dev" } })));
     expect(check.ok).toBe(false);
