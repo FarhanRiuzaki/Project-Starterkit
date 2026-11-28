@@ -100,7 +100,7 @@ describe("connectors", () => {
     const S = `${C}/${c.id}/secrets`;
     const proposed = await json<ConnectorDetailDto>(call("PUT", S, { token: t.m1, body: { environment: "prod", clientSecret: "prod-s3cret", clientId: "prod-client" } }));
     expect(proposed.secrets.prod).toEqual({ clientId: false, clientSecret: false, publicKey: false, caBundle: false });
-    expect(proposed.secretChange).toMatchObject({ environment: "prod", replaced: ["clientId", "clientSecret"], maker: { name: "Admin User" }, reviewBlocked: "You made this change. Another Open API manager decides it.", overrideOnly: false });
+    expect(proposed.secretChange).toMatchObject({ environment: "prod", replaced: ["clientId", "clientSecret"], maker: { name: "Admin User" }, reviewBlocked: "You made this change. Another integration manager decides it.", overrideOnly: false });
     expect(await db.$count(connectorSecrets, eq(connectorSecrets.connectorId, c.id))).toBe(0);
     expect(JSON.stringify(await db.select().from(connectorSecretChanges))).not.toContain("prod-s3cret");
     // the maker can't approve; nobody else adds to it; a reject needs a reason
