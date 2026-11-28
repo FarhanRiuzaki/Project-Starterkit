@@ -57,6 +57,11 @@ describe("server prefetch = the API's answer to the browser hook's own URL, unde
     expect(read.also?.map((r) => [r.key, r.path])).toEqual([[["users", "/api/users/facets?status=active"], "/api/users/facets?status=active"]]);
     expect(reads.roles(toSearch({})).also).toBeUndefined();
   });
+  it("Home's Waiting for me: the approvals queue's first page at ?mine=1, under its key, without the filter counts", () => {
+    const url = "/api/approvals?mine=1&page=1&pageSize=15&sort=requestedAt";
+    expect(reads.waitingForMe()).toEqual({ key: ["approvals", url], path: url });
+    expect(reads.approvals(sp("mine=1")).key).toEqual(["approvals", url]);
+  });
   it("dashboard and profile", async () => {
     const seen = echoApi();
     expect(await dataAt([reads.dashboard()], DASHBOARD_KEY)).toEqual(v1("/api/dashboard"));

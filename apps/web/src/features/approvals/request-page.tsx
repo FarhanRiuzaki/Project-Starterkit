@@ -2,6 +2,7 @@
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { BlockedButton, Facts, Failure, Field, Notice, Panel, RelativeTime, StatusChip } from "@starterkit/ui/ds";
 import { useDelayedFlag } from "@starterkit/ui/motion";
@@ -18,6 +19,7 @@ import { LoadingShape } from "@/components/route-skeleton";
 import { PageHeader } from "@/components/shell/page-header";
 import { api, errorText, isNotFound, retryUnlessNotFound } from "@/lib/client/api";
 import { APPROVALS_KEY, approvalRequest } from "@/lib/shared/queries";
+import { leave, useLeaveMark, useQueueReturnFor } from "./queue-return";
 import { RequestChain } from "./request-chain";
 import { REQUEST_SHAPE } from "./shapes";
 import { REQUEST_LEGEND, requestChip } from "./use-approvals";
@@ -40,6 +42,10 @@ export function RequestPage({ id }: { id: string }) {
   const [problem, setProblem] = useState<string | null>(null);
   const page = useRef<HTMLDivElement>(null);
   const submitting = useRef(false);
+  const router = useRouter();
+  // opened from the queue: the breadcrumb names that view and links back to it, and a decision returns there (D4)
+  const from = useQueueReturnFor(id);
+  useLeaveMark(id);
 
   async function decide(how: How | "cancel") {
     // aria-disabled keeps the trigger focused during a request; this guard also rejects repeated presses.
@@ -60,6 +66,9 @@ export function RequestPage({ id }: { id: string }) {
       }
       setNote("");
       await qc.invalidateQueries({ queryKey: APPROVALS_KEY });
+      // opened from the queue: back to it, where the row (or the next one, or the heading) gets focus
+      const back = leave(id);
+      if (back) router.push(back.url);
     } catch (e) {
       if (how === "cancel") throw e; // the confirm dialog shows it
       setProblem(errorText(e));
@@ -77,7 +86,7 @@ export function RequestPage({ id }: { id: string }) {
 
   return (
     <div ref={page} className="grid gap-section">
-      <PageHeader title={r.subject.label} status={<StatusChip health={chip.health} label={chip.label} />} description={`${r.trigger} · ${r.workflowName}`}
+      <PageHeader title={r.subject.label} trail={from ? [{ label: from.view, href: from.url }] : []} status={<StatusChip health={chip.health} label={chip.label} />} description={`${r.trigger} · ${r.workflowName}`}
         actions={r.subject.href ? <Button asChild variant="link"><Link href={r.subject.href}>Open what it changes<Icon icon={ArrowRightIcon} /></Link></Button> : undefined}
         more={r.canCancel ? [{ label: "Cancel request", destructive: true, confirm: {
           title: `Cancel the request for ${r.subject.label}`, description: "The change is not made. You can ask again later.", impact: ["The request ends as cancelled.", "Its decisions so far stay in its history."],
