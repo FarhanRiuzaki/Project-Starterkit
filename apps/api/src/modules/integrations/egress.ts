@@ -4,7 +4,8 @@
 // INTEGRATION_PRIVATE_CIDRS lets listed private IPv4 ranges through, production included (a provider on the
 // organisation's own network), never loopback or link-local.
 import { lookup } from "node:dns/promises";
-import { isIPv4, isIPv6 } from "node:net";
+import { isIP, isIPv4, isIPv6 } from "node:net";
+import { checkServerIdentity } from "node:tls";
 import { config } from "../../kernel/config";
 
 /** IPv4 ranges that are not the public internet: [first address, prefix length]. */
@@ -57,19 +58,38 @@ export function privateAddress(ip: string): boolean {
 }
 
 /**
- * Why `baseUrl` may not be called, in words, or null. Every address its host resolves to must be public.
- * ponytail: fetch resolves the name again, so a name that changes its answer between the two (DNS rebinding) can
- * slip past; pinning the resolved address needs a fetch that takes one (Bun's doesn't take a lookup).
+ * Whether `baseUrl` may be called: `problem` says why not, in words, or is null; `ip` is the checked address the call
+ * must go to (`pinned`), so a name that answers differently the second time (DNS rebinding) can't move it; null for an
+ * address given as an IP or a name that doesn't resolve (left to the fetch, which fails with its own words).
+ * ponytail: one address per call, no fallback to the name's other addresses; add one if a provider needs it.
  */
-export async function egressProblem(baseUrl: string): Promise<string | null> {
-  if (config().INTEGRATION_ALLOW_PRIVATE) return null;
+export async function egressCheck(baseUrl: string): Promise<{ problem: string | null; ip: string | null }> {
   let host: string;
-  try { host = new URL(baseUrl).hostname.replace(/^\[|\]$/g, ""); } catch { return "This environment's address isn't a URL. Enter an https:// address."; }
-  const ips = isIPv4(host) || isIPv6(host) ? [host] : await lookup(host, { all: true, verbatim: true }).then((a) => a.map((x) => x.address), () => []);
-  // a name that doesn't resolve is left to the fetch, which fails with its own words
+  try { host = new URL(baseUrl).hostname.replace(/^\[|\]$/g, ""); } catch { return { problem: "This environment's address isn't a URL. Enter an https:// address.", ip: null }; }
+  const literal = isIP(host) !== 0;
+  const ips = literal ? [host] : await lookup(host, { all: true, verbatim: true }).then((a) => a.map((x) => x.address), () => []);
+  const ip = literal ? null : (ips.find((x) => isIPv4(x)) ?? ips[0] ?? null);
+  if (config().INTEGRATION_ALLOW_PRIVATE) return { problem: null, ip };
   const allowed = parseCidrs(config().INTEGRATION_PRIVATE_CIDRS);
-  const bad = ips.find((ip) => privateAddress(ip) && !allowedPrivate(ip, allowed));
-  return bad ? `The address ${host} points to a private or internal network (${bad}). Calls go to public addresses only, or to the private ranges listed in INTEGRATION_PRIVATE_CIDRS.` : null;
+  const bad = ips.find((x) => privateAddress(x) && !allowedPrivate(x, allowed));
+  return bad
+    ? { problem: `The address ${host} points to a private or internal network (${bad}). Calls go to public addresses only, or to the private ranges listed in INTEGRATION_PRIVATE_CIDRS.`, ip: null }
+    : { problem: null, ip };
+}
+
+/**
+ * `url` and `init` sent to the checked `ip`: the name stays in the Host header (unless one is set), the TLS server name and
+ * the certificate check, so the call reaches the address that was checked and still proves it is the provider.
+ */
+export function pinned(url: string, ip: string | null, init: BunFetchRequestInit): [string, BunFetchRequestInit] {
+  if (!ip) return [url, init];
+  const u = new URL(url);
+  const name = u.hostname, host = u.host;
+  u.hostname = isIPv6(ip) ? `[${ip}]` : ip;
+  const headers = new Headers(init.headers);
+  if (!headers.get("host")) headers.set("host", host);
+  const tls = { ...init.tls, serverName: name, checkServerIdentity: (_: string, cert: Parameters<typeof checkServerIdentity>[1]) => checkServerIdentity(name, cert) };
+  return [u.toString(), { ...init, headers, tls }];
 }
 
 /** What a call says of a redirect: never followed (it could lead anywhere, the metadata service included). */

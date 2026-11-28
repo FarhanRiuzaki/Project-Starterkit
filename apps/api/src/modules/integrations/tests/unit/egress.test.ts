@@ -1,6 +1,7 @@
 // Which addresses a connector may call (SSRF): public only, unless INTEGRATION_ALLOW_PRIVATE (dev labs).
 import { describe, expect, it } from "bun:test";
-import { allowedPrivate, parseCidrs, privateAddress } from "../../egress";
+import { config } from "../../../../kernel/config";
+import { allowedPrivate, egressCheck, parseCidrs, pinned, privateAddress } from "../../egress";
 
 describe("privateAddress", () => {
   it.each([
@@ -35,4 +36,41 @@ describe("INTEGRATION_PRIVATE_CIDRS: internal providers allowed by an explicit l
     expect(allowedPrivate("127.0.0.1", list)).toBe(false);
     expect(allowedPrivate("fd00::1", list)).toBe(false);
   });
+});
+
+describe("pinned: the call goes to the address that was checked (DNS rebinding)", () => {
+  it("sends to the IP, keeps the name in Host, the TLS server name and the certificate check", () => {
+    const [url, init] = pinned("https://api.example.com:8443/v1/x?a=1", "93.184.216.34", { method: "POST", headers: { "Content-Type": "application/json" }, tls: { ca: ["CA"] } });
+    expect(url).toBe("https://93.184.216.34:8443/v1/x?a=1");
+    expect(new Headers(init.headers).get("host")).toBe("api.example.com:8443");
+    expect(init.tls).toMatchObject({ ca: ["CA"], serverName: "api.example.com" });
+    // a certificate for another name is refused, one for the provider's name passes
+    const cert = (cn: string) => ({ subject: { CN: cn }, subjectaltname: `DNS:${cn}` }) as never;
+    expect(init.tls!.checkServerIdentity!("93.184.216.34", cert("evil.test"))).toBeInstanceOf(Error);
+    expect(init.tls!.checkServerIdentity!("93.184.216.34", cert("api.example.com"))).toBeUndefined();
+  });
+  it("keeps a Host the environment sets, brackets an IPv6 address, and leaves the call alone without an address", () => {
+    const [url, init] = pinned("https://api.example.com/x", "2606:4700::1111", { headers: { Host: "gateway.bank.test" } });
+    expect(url).toBe("https://[2606:4700::1111]/x");
+    expect(new Headers(init.headers).get("host")).toBe("gateway.bank.test");
+    const plain = { method: "GET" };
+    expect(pinned("https://1.1.1.1/x", null, plain)).toEqual(["https://1.1.1.1/x", plain]);
+  });
+});
+
+describe("egressCheck", () => {
+  const withPrivate = async (on: boolean, fn: () => Promise<void>) => {
+    const c = config();
+    const was = c.INTEGRATION_ALLOW_PRIVATE;
+    c.INTEGRATION_ALLOW_PRIVATE = on;
+    try { await fn(); } finally { c.INTEGRATION_ALLOW_PRIVATE = was; }
+  };
+  it("refuses a private address, before or after DNS, and pins nothing for one given as an IP", () => withPrivate(false, async () => {
+    expect((await egressCheck("https://169.254.169.254")).problem).toContain("private or internal network");
+    expect((await egressCheck("https://localhost:1")).problem).toContain("private or internal network");
+    expect(await egressCheck("https://8.8.8.8")).toEqual({ problem: null, ip: null });
+  }));
+  it("returns the resolved address the call is pinned to", () => withPrivate(true, async () => {
+    expect((await egressCheck("https://localhost:1")).ip).toMatch(/^(127\.0\.0\.1|::1)$/);
+  }));
 });
