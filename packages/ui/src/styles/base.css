@@ -477,6 +477,8 @@ details[open]::details-content { block-size: auto; opacity: 1; }
   /* Danger button, disabled: the soft fill at 0.4 is 1.05:1 on the card and the variant has no border, so the box
      would be lost; it keeps a Down edge while disabled (about 1.8:1 at that opacity, the weight of its label). */
   .bg-down-soft[data-variant="destructive"]:disabled { border-color: var(--down-mark); }
+  /* the same while busy (Button `pending`: aria-disabled keeps it focused) */
+  .bg-down-soft[data-variant="destructive"][aria-busy="true"][aria-disabled="true"] { border-color: var(--down-mark); }
   /* the soft-filled intents (create, edit, remove), disabled, keep their edge the same way */
   [data-variant="create"]:disabled { border-color: var(--healthy-mark); }
   [data-variant="edit"]:disabled { border-color: var(--edit-ink); }

@@ -59,7 +59,7 @@ export function SpaceSettingsDialog({ space, onClose }: { space: Pick<SpaceDto, 
           </DialogBody>
           <DialogFooter>
             <Button type="button" variant="ghost" onClick={onClose} disabled={busy}>Cancel</Button>
-            <Button type="submit" disabled={busy} aria-busy={busy || undefined}>{busy && <Icon icon={SpinnerIcon} className="motion-safe:animate-spin" />}Rename space</Button>
+            <Button type="submit" pending={busy}>{busy && <Icon icon={SpinnerIcon} className="motion-safe:animate-spin" />}Rename space</Button>
           </DialogFooter>
         </form>
       </DialogContent>

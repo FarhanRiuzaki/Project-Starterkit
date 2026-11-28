@@ -65,7 +65,7 @@ export function ReauthDialog({ user, provider, label, onCancel }: {
           </DialogBody>
           <DialogFooter>
             <Button type="button" variant="ghost" onClick={onCancel} disabled={busy}>Cancel</Button>
-            <Button type="submit" disabled={busy || !proof} aria-busy={busy || undefined}>
+            <Button type="submit" disabled={!proof} pending={busy}>
               {busy && <Icon icon={SpinnerIcon} className="motion-safe:animate-spin" />}Connect {label}</Button>
           </DialogFooter>
         </form>

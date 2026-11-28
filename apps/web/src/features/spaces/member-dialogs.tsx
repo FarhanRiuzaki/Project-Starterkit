@@ -64,7 +64,7 @@ function RolesDialog({ title, description, phone, busy, error, submitLabel, canS
           </DialogBody>
           <DialogFooter className="shrink-0">
             <Button type="button" variant="ghost" onClick={onClose} disabled={busy}>Cancel</Button>
-            <Button type="submit" variant={create ? "create-solid" : undefined} disabled={busy || !canSubmit} aria-busy={busy || undefined}>{busy && <Icon icon={SpinnerIcon} className="motion-safe:animate-spin" />}{submitLabel}</Button>
+            <Button type="submit" variant={create ? "create-solid" : undefined} disabled={!canSubmit} pending={busy}>{busy && <Icon icon={SpinnerIcon} className="motion-safe:animate-spin" />}{submitLabel}</Button>
           </DialogFooter>
         </form>
       </DialogContent>
