@@ -49,7 +49,7 @@ export function CommandPalette() {
       const seq = matchSequence(prev.current, e.key, Date.now());
       prev.current = { key: e.key, at: Date.now() };
       const hit = seq && items.find((n) => n.shortcut === seq);
-      if (hit) { e.preventDefault(); markNavigation(); const to = navHref(hit.href); if (!leaveHeld(to)) router.push(to); }
+      if (hit) { e.preventDefault(); const to = navHref(hit.href); if (!leaveHeld(to)) { markNavigation(to); router.push(to); } }
     };
     window.addEventListener(OPEN_PALETTE, onOpen);
     window.addEventListener(OPEN_SHORTCUTS, onHelp);

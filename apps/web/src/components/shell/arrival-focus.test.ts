@@ -21,16 +21,21 @@ describe("arrivalTarget", () => {
 });
 
 describe("mayMove", () => {
-  it("moves from the body, from what started the navigation and from inside the leaving page", () => {
-    document.body.innerHTML = `<a id="link"></a><input id="field"><div inert><button id="old"></button></div>`;
-    const link = document.getElementById("link");
-    expect(mayMove(document.body, link)).toBe(true);
-    expect(mayMove(link, link)).toBe(true);
-    expect(mayMove(document.getElementById("old"), link)).toBe(true);
+  it("moves from the body, from inside the leaving page and from what had focus when code asked for this route", () => {
+    document.body.innerHTML = `<button id="trigger"></button><div inert><button id="old"></button></div>`;
+    const trigger = document.getElementById("trigger");
+    expect(mayMove(document.body, "/users")).toBe(true);
+    expect(mayMove(document.getElementById("old"), "/users")).toBe(true);
+    expect(mayMove(trigger, "/users", trigger)).toBe(true);
   });
 
-  it("leaves focus the user or the page put somewhere else meanwhile", () => {
-    document.body.innerHTML = `<a id="link"></a><input id="field">`;
-    expect(mayMove(document.getElementById("field"), document.getElementById("link"))).toBe(false);
+  it("moves from the link the user followed: its own address is the route that committed", () => {
+    document.body.innerHTML = `<a id="users" href="/users?role=Viewer"></a>`;
+    expect(mayMove(document.getElementById("users"), "/users")).toBe(true);
+  });
+
+  it("keeps focus on a link elsewhere, another control or a field (nothing stored decides it)", () => {
+    document.body.innerHTML = `<a id="roles" href="/roles"></a><button id="search"></button><input id="field">`;
+    for (const id of ["roles", "search", "field"]) expect(mayMove(document.getElementById(id), "/users")).toBe(false);
   });
 });

@@ -33,7 +33,7 @@ export function PaletteDialog({ open, onOpenChange, noSpace }: { open: boolean; 
   const navHref = useNavHref();
   const opener = useRef<HTMLElement | null>(null);
   const leaving = useRef(false);
-  const go = (href: string) => { markNavigation(); leaving.current = true; onOpenChange(false); const to = navHref(href); if (!leaveHeld(to)) router.push(to); };
+  const go = (href: string) => { leaving.current = true; onOpenChange(false); const to = navHref(href); if (!leaveHeld(to)) { markNavigation(to); router.push(to); } };
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent phone="top" showCloseButton={false} className="top-24 translate-y-0 p-0 md:max-w-xl"
