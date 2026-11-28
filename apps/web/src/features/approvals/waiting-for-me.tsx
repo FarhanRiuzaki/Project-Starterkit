@@ -12,9 +12,8 @@ import { Skeleton } from "@starterkit/ui/ui/skeleton";
 import type { ApprovalRowDto } from "@starterkit/shared/contracts/approvals";
 import type { Page } from "@starterkit/shared/contracts/common";
 import { api, errorText } from "@/lib/client/api";
-import { waitingForMe } from "@/lib/shared/queries";
 import { APPROVAL_COLUMNS } from "./approval-columns";
-import { ALL_REQUESTS_HREF, WAITING_COPY, WAITING_HREF, WAITING_LABEL, waitingCount, waitingState } from "./waiting";
+import { ALL_REQUESTS_HREF, WAITING_COPY, WAITING_HREF, WAITING_LABEL, waitingCount, waitingRead, waitingState } from "./waiting";
 
 /** Home shows the oldest few; the queue has the rest. */
 const HOME_ROWS = 5;
@@ -43,7 +42,7 @@ function Line({ children, busy }: { children: ReactNode; busy?: boolean }) {
  * Narrow and All requests). A viewer who may see no request gets the one line, like anyone with nothing waiting.
  */
 export function WaitingForMe() {
-  const w = waitingForMe();
+  const w = waitingRead();
   const q = useQuery({ queryKey: w.key, queryFn: () => api<Page<ApprovalRowDto>>(w.url) });
   const d = q.data;
   const loading = useDelayedFlag(!d && !q.error);

@@ -3,11 +3,23 @@
 // capped answer is incomplete whatever it holds; only a complete one has an exact count or says nothing waits.
 import type { Page } from "@starterkit/shared/contracts/common";
 import { formatNumber } from "@starterkit/ui/lib/format";
+import { APPROVALS } from "@/lib/shared/queries";
+import { readTable, tableRequest } from "@/lib/shared/table-state";
 
 export type WaitingState = "results" | "empty" | "incomplete";
 export const WAITING_LABEL = "Waiting for me";
 export const WAITING_HREF = "/approvals?mine=1";
 export const ALL_REQUESTS_HREF = "/approvals";
+
+/**
+ * The read Home shows: the queue's first page at `?mine=1`, its key and request as useTableQuery builds them (and the
+ * server prefetch, reads.waitingForMe), so a decision's invalidation of "approvals" refreshes both and the click-through
+ * finds it loaded. Here, not in queries.ts, so it ships with the approvals screens only.
+ */
+export function waitingRead() {
+  const { url } = tableRequest(APPROVALS.path, readTable(new URLSearchParams({ mine: "1" }), APPROVALS.spec), APPROVALS.spec);
+  return { key: [APPROVALS.key, url] as const, url };
+}
 
 export const waitingState = (p: Pick<Page<unknown>, "total" | "totalCapped">): WaitingState => (p.totalCapped ? "incomplete" : p.total > 0 ? "results" : "empty");
 /** The count beside the title: exact when complete, "12+" when incomplete with rows, none for an incomplete zero. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { WAITING_COPY, waitingCount, waitingState } from "./waiting";
+import { WAITING_COPY, waitingCount, waitingRead, waitingState } from "./waiting";
 
 describe("Waiting for me: three states, decided by the server's totalCapped", () => {
   it("complete with rows, complete and empty, incomplete (with or without rows)", () => {
@@ -21,4 +21,9 @@ describe("Waiting for me: three states, decided by the server's totalCapped", ()
     expect(words).toMatch(/Narrow/);
     expect(words).toMatch(/All requests/);
   });
+});
+
+it("Home reads the queue's own first page at ?mine=1, under its key (lib/server/prefetch.test.ts pins the server side)", () => {
+  const url = "/api/approvals?mine=1&page=1&pageSize=15&sort=requestedAt";
+  expect(waitingRead()).toEqual({ key: ["approvals", url], url });
 });

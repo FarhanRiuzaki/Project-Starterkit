@@ -15,7 +15,7 @@ import { SpaceMemberListQuery } from "@starterkit/shared/contracts/spaces";
 import { UserListQuery } from "@starterkit/shared/contracts/users";
 import { WorkflowListQuery } from "@starterkit/shared/contracts/workflows";
 import {
-  APPROVAL_TRIGGERS, approvalRequest, APPROVALS, waitingForMe, WORKFLOW_OPTIONS, WORKFLOWS, workflowDetail,
+  APPROVAL_TRIGGERS, approvalRequest, APPROVALS, WORKFLOW_OPTIONS, WORKFLOWS, workflowDetail,
   ACTIVITY, AUTH_LOG, activityEntry, CONNECTOR_CALLS, CONNECTOR_OPTIONS, connectorDetail, CONNECTORS, dashboardRead, ME_KEY, MY_DEVICES, MY_SESSIONS, PERMISSIONS_TABLE, projectDetail, PROJECTS, roleKey, roleOptions, roleUrl, ROLES,
   SPACE_MEMBERS, spaceDetail, spaceOptions, SUPERADMINS, type TableDef, userDetail as userDetailQuery, userDevices as userDevicesQuery, USERS,
   userSessions as userSessionsTable, userSpaces as userSpacesQuery,
@@ -73,7 +73,8 @@ export const reads = {
   projects: (sp: URLSearchParams) => table(PROJECTS, sp, ProjectListQuery),
   project: (id: string): Read => ({ key: projectDetail(id).key, path: projectDetail(id).url }),
   approvals: (sp: URLSearchParams) => table(APPROVALS, sp, ApprovalListQuery),
-  waitingForMe: (): Read => ({ key: waitingForMe().key, path: waitingForMe().url }),
+  /** Home's Waiting for me: the queue's first page at ?mine=1, under the queue's key, without its filter counts. */
+  waitingForMe: (): Read => { const { key, path } = table(APPROVALS, new URLSearchParams({ mine: "1" }), ApprovalListQuery); return { key, path }; },
   approvalRequest: (id: string): Read => ({ key: approvalRequest(id).key, path: approvalRequest(id).url }),
   workflows: (sp: URLSearchParams) => table(WORKFLOWS, sp, WorkflowListQuery),
   workflow: (id: string): Read => ({ key: workflowDetail(id).key, path: workflowDetail(id).url }),

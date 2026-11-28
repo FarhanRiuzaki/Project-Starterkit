@@ -10,7 +10,7 @@ import { ACTION_OPTIONS, ACTIVITY_SORTS, AUDIT_RANGES, AUTH_LOG_SORTS, presetRan
 import { APPROVAL_SORTS, CALL_SORTS, CONNECTOR_SORTS, PERMISSION_SORTS, WORKFLOW_SORTS, PROJECT_SORTS, ROLE_SORTS, SESSION_SORTS, SPACE_MEMBER_SORTS, USER_SORTS } from "@starterkit/shared/paging";
 import { MODULES } from "@starterkit/shared/permissions";
 import { timeRange } from "./time-controls";
-import { type FilterParser, isoDate, multiChoice, oneOf, readTable, tableRequest, type TableSpec, type TableState, text } from "./table-state";
+import { type FilterParser, isoDate, multiChoice, oneOf, type TableSpec, type TableState, text } from "./table-state";
 
 /** A server-driven table: query-key prefix, API path, URL state spec, and (optionally) URL filters → API params. */
 export type TableDef<F extends Record<string, string>> = {
@@ -92,15 +92,6 @@ export const APPROVALS: TableDef<ApprovalFilters> = {
   facets: true,
   key: APPROVALS_KEY[0], path: "/api/approvals",
   spec: { sorts: APPROVAL_SORTS, defaultSort: "requestedAt", search: ["q"], filters: { q: text(200), status: multiChoice(), trigger: multiChoice(), mine: oneOf(["", "1"], "") } },
-};
-/**
- * Home's "Waiting for me" (D5): the inbox's first page at `?mine=1`, the same key and request as the queue's there,
- * so a decision's invalidation of "approvals" refreshes both and the click-through finds it loaded.
- */
-export const waitingForMe = () => {
-  const sp = new URLSearchParams({ mine: "1" });
-  const { url } = tableRequest(APPROVALS.path, readTable(sp, APPROVALS.spec), APPROVALS.spec);
-  return { key: [APPROVALS.key, url] as const, url };
 };
 export const approvalRequest = (id: string) => ({ key: [...APPROVALS_KEY, "request", id] as const, url: `/api/approval-requests/${encodeURIComponent(id)}` });
 export const WORKFLOWS: TableDef<{ q: string }> = {

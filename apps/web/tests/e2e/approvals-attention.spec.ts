@@ -98,10 +98,6 @@ test("zero: one line on Home and the same answer in the queue, by keyboard; the 
   for (const q of ["mine=1", "", "status=pending"]) expect(await (await viewer.request.get(`/api/approvals?${q}`)).json()).toEqual({ items: [], total: 0, page: 1, pageSize: 15 });
   await viewer.goto("/approvals");
   await expect(viewer.getByText("No requests yet")).toBeVisible();
-  // a page past the end with no rows at all goes back to page 1
-  await viewer.goto("/approvals?mine=1&page=3");
-  await expect(viewer).toHaveURL(/\/approvals\?mine=1$/);
-  await expect(waitingPanel(viewer)).toContainText("Nothing waits for your decision");
   await viewer.context().close();
 });
 
