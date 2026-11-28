@@ -31,15 +31,27 @@ describe("PageHeader destination scope", () => {
     expect(out).toMatch(/<h1[^>]*>New user<\/h1>/);
     expect(out).not.toContain('aria-hidden="true"');
   });
-  it("a guarded space name is ordinary readable text, including when clipped; no extra subtitle without a description", () => {
+  it("a guarded space name is ordinary readable text that wraps, never clipped; no extra subtitle without a description", () => {
     route.path = "/spaces/one/members";
     const out = renderToStaticMarkup(h(QueryClientProvider, { client: new QueryClient() }, h(SpaceScopeProvider, { space: { id: "one", name: "One & only space" }, children: h(PageHeader, { title: "Members" }) })));
     expect(out).toContain("Space: One &amp; only space</span>");
-    expect(out).toMatch(/data-slot="page-scope"[^>]*class="[^"]*truncate/);
+    expect(out).toMatch(/data-slot="page-scope"[^>]*class="[^"]*wrap-anywhere/);
+    expect(out).not.toContain("truncate");
     expect(out).not.toContain('aria-hidden="true"');
     expect(out).not.toContain("max-w-[72ch]");
     route.path = "/unknown";
     expect(renderToStaticMarkup(h(PageHeader, { title: "Unknown" }))).not.toContain('data-slot="page-scope"');
+    route.path = "/";
+  });
+});
+
+describe("PageHeader on phone", () => {
+  it("the scope and description wrap at every width, never truncated; on phone the actions share the title row and the paragraph follows", () => {
+    route.path = "/users";
+    const out = renderToStaticMarkup(h(TooltipProvider, null, h(PageHeader, { title: "Users", description: "Accounts that can sign in.", actions: h("button", null, "Create user") })));
+    expect(out).not.toContain("truncate");
+    expect(out).not.toMatch(/md:flex/);
+    expect(out).toMatch(/<p class="[^"]*max-md:order-last max-md:basis-full[^"]*"><span data-slot="page-scope">Organization-wide<\/span> <span>· Accounts that can sign in.<\/span><\/p>/);
     route.path = "/";
   });
 });
