@@ -95,15 +95,24 @@ export type ConditionBody = z.infer<typeof Condition>;
  * A trigger's binding: the rules, checked in order (the first whose condition holds picks its workflow), then
  * `otherwise` (null = the change needs no approval when no rule holds). A request takes the latest published version.
  */
-export const BindingSpec = z.strictObject({
+const BindingShape = z.strictObject({
   rules: z.array(z.strictObject({ name: z.string().trim().min(1, "Name the rule.").max(NAME_MAX), when: Condition, workflowId: z.uuid() })).max(RULES_MAX),
   otherwise: z.uuid().nullable(),
-}).refine((b) => b.rules.length > 0 || b.otherwise !== null, "Pick a workflow for at least one rule or for every other change.");
+});
+export const BindingSpec = BindingShape.refine((b) => b.rules.length > 0 || b.otherwise !== null, "Pick a workflow for at least one rule or for every other change.");
 export type BindingSpec = z.infer<typeof BindingSpec>;
+/** A reviewed change of a binding: its spec, or no rule and no otherwise (the binding goes: the change needs no approval). */
+export const BindingVersionDto = z.object({
+  ...versionFields, spec: BindingShape,
+  /** The workflows its rules pick, by name. */
+  workflows: z.array(z.object({ id: z.string(), name: z.string(), live: z.boolean(), archived: z.boolean() })),
+});
+export type BindingVersionDto = z.infer<typeof BindingVersionDto>;
 const CatalogFieldDto = z.object({ key: z.string(), label: z.string(), kind: z.enum(["number", "money", "text", "date", "list"]), options: z.array(z.string()).optional() });
 /**
  * A trigger a module registered (a change that may need approval): its label and description, the fields a rule may
- * test, and its binding (null = unbound: the change needs no approval), with the names of the workflows it picks.
+ * test, its live binding (null = unbound: the change needs no approval) with the names of the workflows it picks, and
+ * its reviewed change being written or waiting for approval (`open`; the live binding stays until it is published).
  */
 export const TriggerDto = z.object({
   module: z.string(), kind: z.string(), label: z.string(), description: z.string(), fields: z.array(CatalogFieldDto),
@@ -111,11 +120,13 @@ export const TriggerDto = z.object({
     spec: BindingSpec, updatedBy: Person.nullable(), updatedAt: z.string(),
     workflows: z.array(z.object({ id: z.string(), name: z.string(), live: z.boolean(), archived: z.boolean() })),
   }).nullable(),
+  open: BindingVersionDto.nullable(),
+  ...reviewFields,
 });
 export type TriggerDto = z.infer<typeof TriggerDto>;
 /** GET /approval-triggers: every registered trigger, module then label order (fixed in code, a handful per module). */
 export const TriggerListDto = z.object({ items: z.array(TriggerDto) });
 export type TriggerListDto = z.infer<typeof TriggerListDto>;
-/** PUT /approval-triggers/{module}/{kind}: the binding. */
+/** PUT /approval-triggers/{module}/{kind}: the binding's draft (sent for approval, then published by another workflow manager). */
 export const SaveBindingBody = z.strictObject({ spec: BindingSpec });
 export type SaveBindingBody = z.infer<typeof SaveBindingBody>;

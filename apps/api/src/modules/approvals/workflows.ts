@@ -1,7 +1,7 @@
 // The workflow library (DEC-052, from the product fork) and the triggers' bindings. A workflow.manage holder edits a
 // workflow's draft (only its maker saves it), another one publishes it (a Superadmin their own only by override, with a
-// reason). A binding picks, per registered trigger, the workflow a change takes by rules on the trigger's fields;
-// archiving a workflow a binding picks is refused.
+// reason). A binding picks, per registered trigger, the workflow a change takes by rules on the trigger's fields, and
+// changes the same way (draft → another manager publishes); archiving a workflow a live binding picks is refused.
 import { conditionFields } from "@starterkit/shared/conditions";
 import type { Page } from "@starterkit/shared/contracts/common";
 import {
@@ -17,7 +17,7 @@ import { recordActivity } from "../audit";
 import type { Ctx } from "../auth";
 import { roles } from "../rbac";
 import { allTriggers, type TriggerDef, triggerOf } from "./registry";
-import { approvalBindings, workflows, workflowVersions } from "./schema";
+import { approvalBindings, approvalBindingVersions, workflows, workflowVersions } from "./schema";
 import { assertMaker, reviewCode, reviewRule, userNames, type VersionRow, versionDto, versionPeople } from "./versions";
 
 type Row = typeof workflowVersions.$inferSelect;
@@ -230,29 +230,53 @@ export async function archiveWorkflow(ctx: Ctx, id: string): Promise<WorkflowDet
 }
 
 // ---- triggers and bindings ----
-async function triggerDto(tx: InTx, def: TriggerDef, row: typeof approvalBindings.$inferSelect | undefined): Promise<TriggerDto> {
+// A binding changes like a workflow version (maker-checker): a workflow.manage holder writes a draft (its maker only),
+// sends it, another one publishes it (a Superadmin their own only by override); until then the live binding stays.
+// Removing the binding is such a change too: a draft with no rule and no otherwise (REMOVAL).
+type BindingRow = typeof approvalBindingVersions.$inferSelect;
+const RULES_EDITORS = "a workflow manager";
+const isRemoval = (spec: BindingSpec) => !spec.rules.length && !spec.otherwise;
+const bindingTarget = (def: TriggerDef) => ({ type: "approval_binding", id: `${def.module}.${def.kind}`, label: def.label });
+const ofTrigger = (t: { module: string; kind: string }) => and(eq(approvalBindingVersions.module, t.module), eq(approvalBindingVersions.kind, t.kind));
+const ids = (spec: BindingSpec) => [...new Set([...spec.rules.map((r) => r.workflowId), ...(spec.otherwise ? [spec.otherwise] : [])])];
+
+/** The workflows `ids` names, with whether each is live and archived. */
+async function workflowNames(tx: InTx, wids: string[]) {
+  if (!wids.length) return [];
+  const ws = await tx.select().from(workflows).where(inArray(workflows.id, wids));
+  const live = new Set((await tx.select({ id: workflowVersions.workflowId }).from(workflowVersions).where(and(inArray(workflowVersions.workflowId, wids), eq(workflowVersions.status, "published")))).map((v) => v.id));
+  return ws.map((w) => ({ id: w.id, name: w.name, live: live.has(w.id), archived: !!w.archivedAt }));
+}
+
+async function triggerDto(tx: InTx, ctx: Ctx, def: TriggerDef, row: typeof approvalBindings.$inferSelect | undefined, open: BindingRow | undefined): Promise<TriggerDto> {
   const base = { module: def.module, kind: def.kind, label: def.label, description: def.description, fields: def.fields.map((f) => ({ ...f, ...(f.options ? { options: [...f.options] } : {}) })) };
-  if (!row) return { ...base, binding: null };
-  const spec = row.spec as BindingSpec;
-  const ids = [...new Set([...spec.rules.map((r) => r.workflowId), ...(spec.otherwise ? [spec.otherwise] : [])])];
-  const ws = ids.length ? await tx.select().from(workflows).where(inArray(workflows.id, ids)) : [];
-  const live = ids.length ? new Set((await tx.select({ id: workflowVersions.workflowId }).from(workflowVersions).where(and(inArray(workflowVersions.workflowId, ids), eq(workflowVersions.status, "published")))).map((v) => v.id)) : new Set<string>();
-  const n = await userNames(tx, [row.updatedBy]);
+  const n = await userNames(tx, [row?.updatedBy ?? null, ...versionPeople((open as VersionRow | undefined) ?? null)]);
+  const { blocked, overrideOnly } = reviewRule(ctx, (open as VersionRow | undefined) ?? null, canEdit(ctx), RULES_EDITORS, "change");
+  const spec = row?.spec as BindingSpec | undefined;
   return {
     ...base,
-    binding: {
-      spec, updatedBy: row.updatedBy ? { id: row.updatedBy, name: n.get(row.updatedBy) ?? null } : null, updatedAt: row.updatedAt.toISOString(),
-      workflows: ws.map((w) => ({ id: w.id, name: w.name, live: live.has(w.id), archived: !!w.archivedAt })),
-    },
+    binding: row && spec ? {
+      spec, updatedBy: row.updatedBy ? { id: row.updatedBy, name: n.get(row.updatedBy) ?? null } : null, updatedAt: row.updatedAt.toISOString(), workflows: await workflowNames(tx, ids(spec)),
+    } : null,
+    open: open ? { ...versionDto<BindingSpec>(open as VersionRow, n), workflows: await workflowNames(tx, ids(open.spec as BindingSpec)) } : null,
+    canEdit: canEdit(ctx), reviewBlocked: blocked, overrideOnly,
   };
 }
 
-/** GET /approval-triggers: every registered trigger with its binding. */
-export function triggerList(): Promise<TriggerListDto> {
+/** The live binding and the open change of `def`; the change locked when `lock`. */
+async function bindingOf(tx: InTx, def: TriggerDef, lock = false) {
+  const [live] = await tx.select().from(approvalBindings).where(and(eq(approvalBindings.module, def.module), eq(approvalBindings.kind, def.kind)));
+  const q = tx.select().from(approvalBindingVersions).where(and(ofTrigger(def), inArray(approvalBindingVersions.status, ["draft", "in_review"])));
+  const [open] = lock ? await q.for("update") : await q;
+  return { live, open };
+}
+const answer = async (tx: InTx, ctx: Ctx, def: TriggerDef) => { const { live, open } = await bindingOf(tx, def); return triggerDto(tx, ctx, def, live, open); };
+
+/** GET /approval-triggers: every registered trigger with its live binding and open change. */
+export function triggerList(ctx: Ctx): Promise<TriggerListDto> {
   return db.transaction(async (tx) => {
-    const rows = await tx.select().from(approvalBindings);
     const items = [];
-    for (const def of allTriggers()) items.push(await triggerDto(tx, def, rows.find((r) => r.module === def.module && r.kind === def.kind)));
+    for (const def of allTriggers()) items.push(await answer(tx, ctx, def));
     return { items };
   });
 }
@@ -264,43 +288,133 @@ function registered(module: string, kind: string): TriggerDef {
 }
 
 /**
- * PUT /approval-triggers/{module}/{kind}: the binding, checked against the trigger's fields and the library (each
- * workflow it picks exists with a live version and isn't archived, read FOR SHARE so an archive in flight finishes first).
+ * `spec` checked against the trigger's fields and the library: each workflow it picks exists with a live version and
+ * isn't archived, read FOR SHARE so an archive in flight finishes first (on save and again on publish).
  */
+async function checkSpec(tx: InTx, def: TriggerDef, spec: BindingSpec): Promise<void> {
+  const keys = new Set(def.fields.map((f) => f.key));
+  for (const r of spec.rules) {
+    const unknown = conditionFields(r.when).find((f) => !keys.has(f));
+    if (unknown) throw new ApiError("bad_request", `The rule “${r.name}” tests a field this change doesn't offer. Pick one of its fields.`);
+  }
+  const wids = ids(spec);
+  if (!wids.length) return;
+  const ws = await tx.select().from(workflows).where(inArray(workflows.id, wids)).for("share");
+  const live = new Set((await tx.select({ id: workflowVersions.workflowId }).from(workflowVersions).where(and(inArray(workflowVersions.workflowId, wids), eq(workflowVersions.status, "published")))).map((v) => v.id));
+  for (const id of wids) {
+    const w = ws.find((x) => x.id === id);
+    if (!w) throw new ApiError("bad_request", "A rule picks a workflow that doesn't exist. Pick another one.");
+    if (w.archivedAt) throw new ApiError("invalid_state", `The workflow “${w.name}” is archived. Pick another one.`);
+    if (!live.has(id)) throw new ApiError("invalid_state", `The workflow “${w.name}” has no published version yet. Publish it first.`);
+  }
+}
+
+/** Writes `spec` into the trigger's draft (a new draft when none is open); its maker only. True when it changed. */
+async function writeDraft(tx: InTx, ctx: Ctx, def: TriggerDef, spec: BindingSpec): Promise<{ version: number; changed: boolean }> {
+  const { open } = await bindingOf(tx, def, true);
+  if (open?.status === "in_review") throw new ApiError("invalid_state", "These rules wait for approval and can't change. Ask for them back to edit them.");
+  if (open) {
+    await assertMaker(tx, ctx, open);
+    if (specHash(open.spec) === specHash(spec)) return { version: open.version, changed: false };
+    await tx.update(approvalBindingVersions).set({ spec, updatedAt: sql`now()`, reviewComment: null }).where(eq(approvalBindingVersions.id, open.id));
+    return { version: open.version, changed: true };
+  }
+  const [m] = await tx.select({ v: max(approvalBindingVersions.version) }).from(approvalBindingVersions).where(ofTrigger(def));
+  const version = (m?.v ?? 0) + 1;
+  await tx.insert(approvalBindingVersions).values({ id: Bun.randomUUIDv7(), module: def.module, kind: def.kind, version, status: "draft", spec, makerId: ctx.user.id });
+  return { version, changed: true };
+}
+
+/** PUT /approval-triggers/{module}/{kind}: the binding's draft, checked; the live binding stays until it is published. */
 export async function saveBinding(ctx: Ctx, module: string, kind: string, b: SaveBindingBody): Promise<TriggerDto> {
   const def = registered(module, kind);
   return db.transaction(async (tx) => {
-    const keys = new Set(def.fields.map((f) => f.key));
-    for (const r of b.spec.rules) {
-      const unknown = conditionFields(r.when).find((f) => !keys.has(f));
-      if (unknown) throw new ApiError("bad_request", `The rule “${r.name}” tests a field this change doesn't offer. Pick one of its fields.`);
-    }
-    const ids = [...new Set([...b.spec.rules.map((r) => r.workflowId), ...(b.spec.otherwise ? [b.spec.otherwise] : [])])];
-    const ws = await tx.select().from(workflows).where(inArray(workflows.id, ids)).for("share");
-    const live = new Set((await tx.select({ id: workflowVersions.workflowId }).from(workflowVersions).where(and(inArray(workflowVersions.workflowId, ids), eq(workflowVersions.status, "published")))).map((v) => v.id));
-    for (const id of ids) {
-      const w = ws.find((x) => x.id === id);
-      if (!w) throw new ApiError("bad_request", "A rule picks a workflow that doesn't exist. Pick another one.");
-      if (w.archivedAt) throw new ApiError("invalid_state", `The workflow “${w.name}” is archived. Pick another one.`);
-      if (!live.has(id)) throw new ApiError("invalid_state", `The workflow “${w.name}” has no published version yet. Publish it first.`);
-    }
-    const [cur] = await tx.select().from(approvalBindings).where(and(eq(approvalBindings.module, module), eq(approvalBindings.kind, kind))).for("update");
-    if (!cur || specHash(cur.spec) !== specHash(b.spec)) {
-      await tx.insert(approvalBindings).values({ module, kind, spec: b.spec, updatedBy: ctx.user.id })
-        .onConflictDoUpdate({ target: [approvalBindings.module, approvalBindings.kind], set: { spec: b.spec, updatedBy: ctx.user.id, updatedAt: sql`now()` } });
-      await recordActivity(tx, ctx, { action: "binding.save", target: { type: "approval_binding", id: `${module}.${kind}`, label: def.label }, before: cur ? { spec: cur.spec } : undefined, after: { spec: b.spec } });
-    }
-    const [row] = await tx.select().from(approvalBindings).where(and(eq(approvalBindings.module, module), eq(approvalBindings.kind, kind)));
-    return triggerDto(tx, def, row);
+    await checkSpec(tx, def, b.spec);
+    const { version, changed } = await writeDraft(tx, ctx, def, b.spec);
+    if (changed) await recordActivity(tx, ctx, { action: "binding.save", target: bindingTarget(def), after: { version, spec: b.spec } });
+    return answer(tx, ctx, def);
   });
 }
 
-/** DELETE /approval-triggers/{module}/{kind}: the trigger is unbound (its change needs no approval); waiting requests keep their chain. */
+/** DELETE /approval-triggers/{module}/{kind}: a draft that removes the binding (the change then needs no approval), reviewed like any other. */
 export async function deleteBinding(ctx: Ctx, module: string, kind: string): Promise<TriggerDto> {
   const def = registered(module, kind);
   return db.transaction(async (tx) => {
-    const [gone] = await tx.delete(approvalBindings).where(and(eq(approvalBindings.module, module), eq(approvalBindings.kind, kind))).returning();
-    if (gone) await recordActivity(tx, ctx, { action: "binding.delete", target: { type: "approval_binding", id: `${module}.${kind}`, label: def.label }, before: { spec: gone.spec } });
-    return triggerDto(tx, def, undefined);
+    const { live } = await bindingOf(tx, def);
+    if (!live) throw new ApiError("invalid_state", "This change has no rules to remove.");
+    const { version, changed } = await writeDraft(tx, ctx, def, { rules: [], otherwise: null });
+    if (changed) await recordActivity(tx, ctx, { action: "binding.delete", target: bindingTarget(def), before: { spec: live.spec }, after: { version } });
+    return answer(tx, ctx, def);
+  });
+}
+
+/** The open change, locked; 409 when none. */
+async function openChange(tx: InTx, def: TriggerDef): Promise<BindingRow> {
+  const { open } = await bindingOf(tx, def, true);
+  if (!open) throw new ApiError("invalid_state", "These rules have no open draft. Edit them first.");
+  return open;
+}
+
+/** POST /approval-triggers/{module}/{kind}/draft/submit. */
+export async function submitBinding(ctx: Ctx, module: string, kind: string): Promise<TriggerDto> {
+  const def = registered(module, kind);
+  return db.transaction(async (tx) => {
+    const d = await openChange(tx, def);
+    if (d.status !== "draft") throw new ApiError("invalid_state", "These rules wait for approval already.");
+    await assertMaker(tx, ctx, d);
+    await tx.update(approvalBindingVersions).set({ status: "in_review", submittedBy: ctx.user.id, submittedAt: sql`now()`, updatedAt: sql`now()` }).where(eq(approvalBindingVersions.id, d.id));
+    await recordActivity(tx, ctx, { action: "binding.submit", target: bindingTarget(def), after: { version: d.version } });
+    return answer(tx, ctx, def);
+  });
+}
+
+/** POST /approval-triggers/{module}/{kind}/draft/discard: its maker drops the draft; the live binding stays. */
+export async function discardBinding(ctx: Ctx, module: string, kind: string): Promise<TriggerDto> {
+  const def = registered(module, kind);
+  return db.transaction(async (tx) => {
+    const d = await openChange(tx, def);
+    if (d.status !== "draft") throw new ApiError("invalid_state", "These rules wait for approval. Send them back to discard them.");
+    await assertMaker(tx, ctx, d);
+    await tx.delete(approvalBindingVersions).where(eq(approvalBindingVersions.id, d.id));
+    await recordActivity(tx, ctx, { action: "binding.discard", target: bindingTarget(def), before: { version: d.version } });
+    return answer(tx, ctx, def);
+  });
+}
+
+/**
+ * POST /approval-triggers/{module}/{kind}/review/approve|reject: another workflow manager publishes the change (it
+ * becomes the live binding, or removes it; checked against the library again) or sends it back with a reason.
+ */
+export async function reviewBinding(ctx: Ctx, module: string, kind: string, b: ReviewVersionBody, how: "approve" | "reject"): Promise<TriggerDto> {
+  const def = registered(module, kind);
+  return db.transaction(async (tx) => {
+    const d = await openChange(tx, def);
+    const { blocked, overrideOnly } = reviewRule(ctx, d as VersionRow, canEdit(ctx), RULES_EDITORS, "change");
+    if (blocked) throw new ApiError(reviewCode(ctx, d as VersionRow), blocked);
+    const comment = b.comment?.trim() || null;
+    if (overrideOnly && (!b.override || !comment)) throw new ApiError("self_approval", "You made this change. A Superadmin publishes their own only by override, with a reason.");
+    if (how === "reject") {
+      if (!comment) throw new ApiError("bad_request", "Say why it goes back.");
+      await tx.update(approvalBindingVersions).set({ status: "draft", reviewComment: comment, decidedBy: ctx.user.id, decidedAt: sql`now()`, updatedAt: sql`now()` }).where(eq(approvalBindingVersions.id, d.id));
+      await recordActivity(tx, ctx, { action: "binding.reject", target: bindingTarget(def), after: { version: d.version, comment } });
+      return answer(tx, ctx, def);
+    }
+    const spec = d.spec as BindingSpec;
+    await checkSpec(tx, def, spec);
+    const [cur] = await tx.select().from(approvalBindings).where(and(eq(approvalBindings.module, module), eq(approvalBindings.kind, kind))).for("update");
+    if (isRemoval(spec)) await tx.delete(approvalBindings).where(and(eq(approvalBindings.module, module), eq(approvalBindings.kind, kind)));
+    else {
+      await tx.insert(approvalBindings).values({ module, kind, spec, updatedBy: ctx.user.id })
+        .onConflictDoUpdate({ target: [approvalBindings.module, approvalBindings.kind], set: { spec, updatedBy: ctx.user.id, updatedAt: sql`now()` } });
+    }
+    await tx.update(approvalBindingVersions).set({ status: "retired", updatedAt: sql`now()` }).where(and(ofTrigger(def), eq(approvalBindingVersions.status, "published")));
+    await tx.update(approvalBindingVersions).set({
+      status: "published", decidedBy: ctx.user.id, decidedAt: sql`now()`, reviewComment: overrideOnly ? null : comment, overrideReason: overrideOnly ? comment : null, updatedAt: sql`now()`,
+    }).where(eq(approvalBindingVersions.id, d.id));
+    await recordActivity(tx, ctx, {
+      action: "binding.publish", target: bindingTarget(def), before: cur ? { spec: cur.spec } : undefined,
+      after: { version: d.version, spec: isRemoval(spec) ? null : spec, ...(overrideOnly ? { override: comment } : comment ? { comment } : {}) },
+    });
+    return answer(tx, ctx, def);
   });
 }

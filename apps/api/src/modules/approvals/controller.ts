@@ -10,8 +10,8 @@ import { guard } from "../auth";
 import { approveRequest, cancelRequest, overrideRequest, rejectRequest, requestView } from "./requests";
 import { approvalFacets, approvalPage } from "./service";
 import {
-  archiveWorkflow, createWorkflow, deleteBinding, discardWorkflowDraft, reviewWorkflowDraft, saveBinding, saveWorkflowDraft, startWorkflowDraft, submitWorkflowDraft,
-  triggerList, workflowDetail, workflowPage,
+  archiveWorkflow, createWorkflow, deleteBinding, discardBinding, discardWorkflowDraft, reviewBinding, reviewWorkflowDraft, saveBinding, saveWorkflowDraft, startWorkflowDraft,
+  submitBinding, submitWorkflowDraft, triggerList, workflowDetail, workflowPage,
 } from "./workflows";
 
 export const approvalsController = () => new Elysia().use(guard)
@@ -57,9 +57,20 @@ export const approvalsController = () => new Elysia().use(guard)
   }, { guard: "workflow.manage" })
   .post("/v1/workflows/:id/archive", ({ ctx, params }) => archiveWorkflow(ctx, idParam(params.id, "workflow")), { guard: "workflow.manage" })
   // the triggers modules registered and their bindings
-  .get("/v1/approval-triggers", () => triggerList(), { guard: "workflow.view" })
+  .get("/v1/approval-triggers", ({ ctx }) => triggerList(ctx), { guard: "workflow.view" })
   .put("/v1/approval-triggers/:module/:kind", async (c) => {
     const b = await body(c, SaveBindingBody);
     return saveBinding(c.ctx, c.params.module, c.params.kind, b);
   }, { guard: "workflow.manage" })
-  .delete("/v1/approval-triggers/:module/:kind", ({ ctx, params }) => deleteBinding(ctx, params.module, params.kind), { guard: "workflow.manage" });
+  .delete("/v1/approval-triggers/:module/:kind", ({ ctx, params }) => deleteBinding(ctx, params.module, params.kind), { guard: "workflow.manage" })
+  // a binding change is reviewed like a workflow version: its maker sends it, another workflow manager publishes it
+  .post("/v1/approval-triggers/:module/:kind/draft/submit", ({ ctx, params }) => submitBinding(ctx, params.module, params.kind), { guard: "workflow.manage" })
+  .post("/v1/approval-triggers/:module/:kind/draft/discard", ({ ctx, params }) => discardBinding(ctx, params.module, params.kind), { guard: "workflow.manage" })
+  .post("/v1/approval-triggers/:module/:kind/review/approve", async (c) => {
+    const b = await body(c, ReviewVersionBody);
+    return reviewBinding(c.ctx, c.params.module, c.params.kind, b, "approve");
+  }, { guard: "workflow.manage" })
+  .post("/v1/approval-triggers/:module/:kind/review/reject", async (c) => {
+    const b = await body(c, ReviewVersionBody);
+    return reviewBinding(c.ctx, c.params.module, c.params.kind, b, "reject");
+  }, { guard: "workflow.manage" });

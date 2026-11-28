@@ -30,6 +30,8 @@ async function bound(levels: Level[], rule?: unknown) {
   await call("POST", `/v1/workflows/${w.id}/review/approve`, { token: t.a1, body: {} });
   const spec = rule ? { rules: [{ name: "Quarterly", when: rule, workflowId: w.id }], otherwise: null } : { rules: [], otherwise: w.id };
   expect((await call("PUT", "/v1/approval-triggers/projects/archive", { token: t.sa, body: { spec } })).status).toBe(200);
+  await call("POST", "/v1/approval-triggers/projects/archive/draft/submit", { token: t.sa });
+  expect((await call("POST", "/v1/approval-triggers/projects/archive/review/approve", { token: t.a1, body: {} })).status).toBe(200);
   return w.id;
 }
 const one = (users: string[], need: Level["groups"][number]["need"] = { kind: "any" }, name = ""): Level => ({ name, groups: [{ roles: [], users, need }] });

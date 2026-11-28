@@ -99,6 +99,13 @@
       "when": 1795842581055,
       "tag": "0013_connector_secret_changes",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1795842865481,
+      "tag": "0014_approval_binding_versions",
+      "breakpoints": true
     }
   ]
 }

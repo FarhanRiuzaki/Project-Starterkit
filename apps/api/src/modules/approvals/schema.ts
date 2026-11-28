@@ -47,8 +47,9 @@ export const workflowVersions = pgTable("workflow_versions", {
 ]);
 
 /**
- * A registered trigger's binding (`module`, `kind`): `spec` = BindingSpec (rules on the trigger's fields → a workflow,
- * then `otherwise`). No row = the change needs no approval.
+ * A registered trigger's live binding (`module`, `kind`): `spec` = BindingSpec (rules on the trigger's fields → a
+ * workflow, then `otherwise`). No row = the change needs no approval. Written only by publishing a reviewed change
+ * (approval_binding_versions); `updated_by` = who published it.
  */
 export const approvalBindings = pgTable("approval_bindings", {
   module: text("module").notNull(),
@@ -57,6 +58,23 @@ export const approvalBindings = pgTable("approval_bindings", {
   updatedBy: uuid("updated_by"),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [primaryKey({ name: "approval_bindings_pkey", columns: [t.module, t.kind] })]);
+
+/**
+ * A reviewed change of a trigger's binding (maker-checker, like a workflow version): `spec` = BindingSpec, or
+ * REMOVAL (no rule, no otherwise: the binding goes). draft → in_review → published (applied to approval_bindings, the
+ * one before retired); until published the live binding stays as it was. One open and one published per trigger.
+ */
+export const approvalBindingVersions = pgTable("approval_binding_versions", {
+  id: uuid("id").primaryKey(),
+  module: text("module").notNull(),
+  kind: text("kind").notNull(),
+  ...versionColumns,
+}, (t) => [
+  uniqueIndex("approval_binding_versions_one_open").on(t.module, t.kind).where(sql`${t.status} in ('draft', 'in_review')`),
+  uniqueIndex("approval_binding_versions_one_published").on(t.module, t.kind).where(sql`${t.status} = 'published'`),
+  uniqueIndex("approval_binding_versions_version").on(t.module, t.kind, t.version),
+  check("approval_binding_versions_status_check", sql`${t.status} in ('draft', 'in_review', 'published', 'retired')`),
+]);
 
 /**
  * A change someone asked for and the chain that decides it. `subject_id`, `label`, `href` = what it changes, as its

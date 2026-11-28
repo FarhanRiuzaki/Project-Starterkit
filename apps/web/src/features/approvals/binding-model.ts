@@ -1,13 +1,16 @@
-// The approval rules of a trigger as the editor holds them (pure): a draft from the saved binding, why it can't be
-// saved yet, the spec it saves, and the rules read back as sentences.
+// The approval rules of a trigger as the editor holds them (pure): a draft from the open change or the live binding,
+// why it can't be saved yet, the spec it saves, and the rules (live or open) read back as sentences.
 import { type CatalogField, type Clause, type Condition, conditionText, NO_VALUE_OPS, OPS_BY_KIND } from "@starterkit/shared/conditions";
 import type { BindingSpec, TriggerDto } from "@starterkit/shared/contracts/workflows";
 
 export type RuleDraft = { name: string; when: Condition; workflowId: string };
 export type BindingDraft = { rules: RuleDraft[]; otherwise: string | null };
 
-export const draftOf = (t: Pick<TriggerDto, "binding">): BindingDraft =>
-  t.binding ? { rules: t.binding.spec.rules.map((r) => ({ ...r, when: r.when as Condition })), otherwise: t.binding.spec.otherwise } : { rules: [], otherwise: null };
+type Spec = { rules: BindingSpec["rules"]; otherwise: string | null };
+const fromSpec = (spec: Spec): BindingDraft => ({ rules: spec.rules.map((r) => ({ ...r, when: r.when as Condition })), otherwise: spec.otherwise });
+/** What the editor starts from: the open change (a draft or one waiting), else the live binding, else nothing. */
+export const draftOf = (t: Pick<TriggerDto, "binding"> & { open?: TriggerDto["open"] }): BindingDraft =>
+  t.open ? fromSpec(t.open.spec) : t.binding ? fromSpec(t.binding.spec) : { rules: [], otherwise: null };
 
 /** A new rule: one condition on the first field, a comparison its kind offers. */
 export const newRule = (fields: readonly CatalogField[]): RuleDraft => {
@@ -43,12 +46,22 @@ export function toSpec(d: BindingDraft): BindingSpec {
   return { rules: d.rules.map((r) => ({ name: r.name.trim(), when: clean(r.when), workflowId: r.workflowId })) as BindingSpec["rules"], otherwise: d.otherwise };
 }
 
-/** The binding read back: one line per rule, then every other change ("needs no approval" when unbound or none). */
-export function bindingLines(t: Pick<TriggerDto, "binding" | "fields">): string[] {
-  if (!t.binding) return ["Needs no approval: no rule picks a workflow."];
-  const name = (id: string | null) => t.binding!.workflows.find((w) => w.id === id)?.name ?? "a workflow no longer there";
+type Named = { id: string; name: string }[];
+const lines = (spec: Spec, workflows: Named, fields: readonly CatalogField[]): string[] => {
+  const name = (id: string | null) => workflows.find((w) => w.id === id)?.name ?? "a workflow no longer there";
   return [
-    ...t.binding.spec.rules.map((r) => `${r.name}: when ${conditionText(r.when as Condition, t.fields).replace(/^./, (c) => c.toLowerCase())} → ${name(r.workflowId)}`),
-    t.binding.spec.otherwise ? `Every other change → ${name(t.binding.spec.otherwise)}` : "Every other change needs no approval",
+    ...spec.rules.map((r) => `${r.name}: when ${conditionText(r.when as Condition, fields).replace(/^./, (c) => c.toLowerCase())} → ${name(r.workflowId)}`),
+    spec.otherwise ? `Every other change → ${name(spec.otherwise)}` : "Every other change needs no approval",
   ];
+};
+
+/** The live binding read back: one line per rule, then every other change ("needs no approval" when unbound or none). */
+export function bindingLines(t: Pick<TriggerDto, "binding" | "fields">): string[] {
+  return t.binding ? lines(t.binding.spec, t.binding.workflows, t.fields) : ["Needs no approval: no rule picks a workflow."];
+}
+
+/** The open change read back the same way; one that removes every rule says so. */
+export function openLines(t: Pick<TriggerDto, "open" | "fields">): string[] {
+  if (!t.open) return [];
+  return !t.open.spec.rules.length && !t.open.spec.otherwise ? ["Removes every rule: this change needs no approval once it is published."] : lines(t.open.spec, t.open.workflows, t.fields);
 }

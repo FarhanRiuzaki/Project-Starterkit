@@ -256,8 +256,12 @@ only: the stored snapshots, JSON DTO, CSV column order, filters and formula-safe
 | `workflow.reject` | Workflow sent back | workflow | – | `{ version, comment }` |
 | `workflow.discard` | Workflow draft discarded | workflow | `{ version }` | – |
 | `workflow.archive` | Workflow archived | workflow | `{ archived: false }` | `{ archived: true }` |
-| `binding.save` | Approval binding saved | approval_binding (id: `module.kind`, label: the trigger) | `{ spec }` ([BindingSpec](schemas/BindingSpec.json)); – for a new binding | `{ spec }` |
-| `binding.delete` | Approval binding removed | approval_binding (id: `module.kind`, label: the trigger) | `{ spec }` | – |
+| `binding.save` | Approval rules draft saved | approval_binding (id: `module.kind`, label: the trigger) | – | `{ version, spec }` (the draft, [BindingSpec](schemas/BindingSpec.json)) |
+| `binding.delete` | Approval rules removal drafted | approval_binding (id: `module.kind`, label: the trigger) | `{ spec }` (the live binding) | `{ version }` (a draft that removes it) |
+| `binding.submit` | Approval rules sent for approval | approval_binding (id: `module.kind`, label: the trigger) | – | `{ version }` |
+| `binding.publish` | Approval rules published | approval_binding (id: `module.kind`, label: the trigger) | `{ spec }` (the binding before); – when there was none | `{ version, spec, comment? }` (`spec` null: removed), or `{ version, spec, override }` |
+| `binding.reject` | Approval rules sent back | approval_binding (id: `module.kind`, label: the trigger) | – | `{ version, comment }` |
+| `binding.discard` | Approval rules draft discarded | approval_binding (id: `module.kind`, label: the trigger) | `{ version }` | – |
 | `approval.request` | Approval requested | approval_request (label: the subject) | – | `{ trigger, workflow, rule }` |
 | `approval.approve` | Approval given | approval_request (label: the subject) | – | `{ level, of, note? }`; the last level adds `final: true` and what the trigger answered |
 | `approval.reject` | Approval rejected | approval_request (label: the subject) | – | `{ level, note }` |
@@ -365,9 +369,13 @@ endpoint adds to the guard's 401/403 and the 400 for an invalid body or query.
 | POST | `/api/workflows/{id}/review/approve` | `workflow.manage`, not its maker (a Superadmin's own by `override` with a reason) | [ReviewVersionBody](schemas/ReviewVersionBody.json) | [WorkflowDetailDto](schemas/WorkflowDetailDto.json) | `not_found`, `self_approval`, `invalid_state`, `duplicate` |
 | POST | `/api/workflows/{id}/review/reject` | `workflow.manage`, not its maker | [ReviewVersionBody](schemas/ReviewVersionBody.json) (`comment` required) | [WorkflowDetailDto](schemas/WorkflowDetailDto.json) | `not_found`, `self_approval`, `invalid_state`, `bad_request` |
 | POST | `/api/workflows/{id}/archive` | `workflow.manage` | none | [WorkflowDetailDto](schemas/WorkflowDetailDto.json) | `not_found`, `invalid_state` (a binding picks it) |
-| GET | `/api/approval-triggers` | `workflow.view` | none | [TriggerListDto](schemas/TriggerListDto.json) (the triggers the modules registered, with their bindings) | none |
-| PUT | `/api/approval-triggers/{module}/{kind}` | `workflow.manage` | [SaveBindingBody](schemas/SaveBindingBody.json) (rules test only the trigger's fields; each workflow live, not archived; unchanged = no entry) | [TriggerDto](schemas/TriggerDto.json) | `not_found` (no such trigger), `bad_request`, `invalid_state` |
-| DELETE | `/api/approval-triggers/{module}/{kind}` | `workflow.manage` | none (unbound: the change needs no approval; waiting requests keep their chain) | [TriggerDto](schemas/TriggerDto.json) | `not_found` |
+| GET | `/api/approval-triggers` | `workflow.view` | none | [TriggerListDto](schemas/TriggerListDto.json) (the triggers the modules registered, with their live bindings and the change being written or waiting, `open`) | none |
+| PUT | `/api/approval-triggers/{module}/{kind}` | `workflow.manage` | [SaveBindingBody](schemas/SaveBindingBody.json) (the binding's draft, its maker only; rules test only the trigger's fields; each workflow live, not archived; unchanged = no entry; the live binding stays until the draft is published) | [TriggerDto](schemas/TriggerDto.json) | `not_found` (no such trigger), `bad_request`, `invalid_state` (another's draft, or one waiting for approval) |
+| DELETE | `/api/approval-triggers/{module}/{kind}` | `workflow.manage` | none (a draft that removes the binding, reviewed like any other; once published the change needs no approval; waiting requests keep their chain) | [TriggerDto](schemas/TriggerDto.json) | `not_found`, `invalid_state` (no binding, or another's draft) |
+| POST | `/api/approval-triggers/{module}/{kind}/draft/submit` | `workflow.manage` | none (its maker sends the draft for approval) | [TriggerDto](schemas/TriggerDto.json) | `not_found`, `invalid_state` |
+| POST | `/api/approval-triggers/{module}/{kind}/draft/discard` | `workflow.manage` | none (its maker only; the live binding stays) | [TriggerDto](schemas/TriggerDto.json) | `not_found`, `invalid_state` |
+| POST | `/api/approval-triggers/{module}/{kind}/review/approve` | `workflow.manage` | [ReviewVersionBody](schemas/ReviewVersionBody.json) (another workflow manager publishes it: it becomes the live binding, or removes it; a Superadmin their own only with `override` and a reason) | [TriggerDto](schemas/TriggerDto.json) | `not_found`, `self_approval`, `invalid_state` (none waits, or a workflow it picks is no longer live) |
+| POST | `/api/approval-triggers/{module}/{kind}/review/reject` | `workflow.manage` | [ReviewVersionBody](schemas/ReviewVersionBody.json) (`comment` required: back to its maker as a draft) | [TriggerDto](schemas/TriggerDto.json) | `not_found`, `bad_request`, `self_approval`, `invalid_state` |
 | GET | `/api/integrations/connectors` | `integration.view` | [ConnectorListQuery](schemas/ConnectorListQuery.json) | [ConnectorPage](schemas/ConnectorPage.json) | none |
 | POST | `/api/integrations/connectors` | `integration.manage` | [CreateConnectorBody](schemas/CreateConnectorBody.json) | [ConnectorDetailDto](schemas/ConnectorDetailDto.json) | `duplicate`, `bad_request` |
 | GET | `/api/integrations/connectors/{id}` | `integration.view` | none | [ConnectorDetailDto](schemas/ConnectorDetailDto.json) (which secrets are set, never a value) | `not_found` |
