@@ -27,7 +27,7 @@ const ShortcutsDialog = dynamic(() => import("./shortcuts-dialog").then((m) => m
  * viewer turned single-key shortcuts off (prefs `keys`, WCAG 2.1.4).
  */
 export function CommandPalette() {
-  const { perms } = useAuth();
+  const { perms, showcase } = useAuth();
   const { prefs } = usePrefs();
   const navHref = useNavHref();
   const noSpace = useNoSpace();
@@ -39,7 +39,7 @@ export function CommandPalette() {
   const prev = useRef<{ key: string; at: number } | null>(null);
 
   useEffect(() => {
-    const items = navFor(perms, noSpace).flatMap((s) => s.items);
+    const items = navFor(perms, noSpace, showcase).flatMap((s) => s.items);
     const onOpen = () => { setUsed(true); setOpen(true); };
     const onHelp = () => { setOpen(false); setHelpUsed(true); setHelp(true); };
     const onKey = (e: KeyboardEvent) => {
@@ -57,7 +57,7 @@ export function CommandPalette() {
     return () => {
       window.removeEventListener(OPEN_PALETTE, onOpen); window.removeEventListener(OPEN_SHORTCUTS, onHelp); window.removeEventListener("keydown", onKey);
     };
-  }, [router, perms, prefs, noSpace, navHref]);
+  }, [router, perms, prefs, noSpace, showcase, navHref]);
 
   return (
     <>

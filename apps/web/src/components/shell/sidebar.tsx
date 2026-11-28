@@ -57,7 +57,7 @@ export function useNavHref(): (href: string) => string {
  * Sidebar. 248 px from 1280 px (`xl`), collapsible to the 64 px icon rail (preference per viewer, kept in a cookie);
  * 768–1279 px it is always the rail, so the page never scrolls sideways; below 768 px it is not shown and the same
  * sections open from the top bar's menu button (MobileNav, a drawer). Sections come from
- * `navFor(perms, useNoSpace())`: a link the viewer cannot open is not shown, nor a space's pages while they are in no
+ * `navFor(perms, useNoSpace(), showcase)`: a link the viewer cannot open is not shown, nor a space's pages while they are in no
  * space. An item's `children` (views of its page, or pages
  * below it such as /ds/forms) open under it, on a guide line, while its page or one below it is open in the expanded
  * sidebar (≥ 1280 px); in the rail the item is a menu button listing them (SidebarRailMenu). Account controls live in the sidebar footer. The logo nodes come
@@ -68,10 +68,10 @@ export function useNavHref(): (href: string) => string {
 export function Sidebar({ mark, wordmark, space }: { mark: ReactNode; wordmark: ReactNode; space?: ReactNode }) {
   const path = usePathname();
   const sp = useSearchParams();
-  const { perms } = useAuth();
+  const { perms, showcase } = useAuth();
   const { prefs, update } = usePrefs();
   const navHref = useNavHref();
-  const sections = navFor(perms, useNoSpace());
+  const sections = navFor(perms, useNoSpace(), showcase);
   const collapsed = prefs.sidebar === "collapsed";
   // The toggle swaps between two buttons, so the pressed one unmounts; hand keyboard focus to its counterpart.
   const toggleRef = useRef<HTMLButtonElement>(null);

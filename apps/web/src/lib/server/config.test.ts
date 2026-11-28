@@ -9,7 +9,15 @@ const prod = { ...base, NODE_ENV: "production", API_BASE_URL: "http://api:4000",
 
 describe("config", () => {
   it("defaults: cookie not secure, 12 h sessions, the dev API address", () => {
-    expect(parseConfig(base)).toEqual({ ...base, SESSION_TTL_HOURS: 12, COOKIE_SECURE: false, API_BASE_URL: DEV_API_BASE_URL, APP_URL: DEV_APP_URL, OAUTH_MOCK: false });
+    expect(parseConfig(base)).toEqual({ ...base, SESSION_TTL_HOURS: 12, COOKIE_SECURE: false, API_BASE_URL: DEV_API_BASE_URL, APP_URL: DEV_APP_URL, OAUTH_MOCK: false, DESIGN_SYSTEM_PAGES: true });
+  });
+  it("DESIGN_SYSTEM_PAGES: on outside production, off in production unless set to true; true/false only", () => {
+    for (const NODE_ENV of [undefined, "development", "test"]) expect(parseConfig({ ...base, NODE_ENV }).DESIGN_SYSTEM_PAGES, NODE_ENV).toBe(true);
+    expect(parseConfig(prod).DESIGN_SYSTEM_PAGES).toBe(false);
+    expect(parseConfig({ ...prod, DESIGN_SYSTEM_PAGES: "" }).DESIGN_SYSTEM_PAGES).toBe(false);
+    expect(parseConfig({ ...prod, DESIGN_SYSTEM_PAGES: "true" }).DESIGN_SYSTEM_PAGES).toBe(true);
+    expect(parseConfig({ ...base, DESIGN_SYSTEM_PAGES: "false" }).DESIGN_SYSTEM_PAGES).toBe(false);
+    for (const v of ["1", "yes", "TRUE"]) expect(() => parseConfig({ ...prod, DESIGN_SYSTEM_PAGES: v }), v).toThrow();
   });
   it("a secret shorter than 32 characters is refused", () => {
     expect(() => parseConfig({ ...base, SESSION_SECRET: "short" })).toThrow();
