@@ -14,6 +14,7 @@ import type { LoginResult, TrustedAccountDto } from "@starterkit/shared/contract
 import { LazyConfirmActionDialog } from "@/components/lazy-confirm";
 import type { ConnectionProvider } from "@starterkit/shared/contracts/me";
 import { AuthCard, FormError } from "./auth-card";
+import { EnteringScreen, useEnter } from "./entering";
 
 const PROVIDERS = [{ id: "google", label: "Google" }, { id: "apple", label: "Apple" }] as const;
 
@@ -33,6 +34,7 @@ export function LoginForm({ next, providers, accounts: initialAccounts = [], err
   next: string; providers: Record<ConnectionProvider, boolean>; accounts?: TrustedAccountDto[]; error?: string | null;
 }) {
   const router = useRouter();
+  const { entering, enter } = useEnter();
   const [accounts, setAccounts] = useState(initialAccounts);
   const [another, setAnother] = useState(false);
   const [forgetting, setForgetting] = useState<TrustedAccountDto | null>(null);
@@ -52,8 +54,7 @@ export function LoginForm({ next, providers, accounts: initialAccounts = [], err
   async function viaDevice(who: string): Promise<boolean> {
     const r = await api<DeviceAnswer>("/api/auth/device", { method: "POST", body: JSON.stringify({ login: who, next }) });
     if (r.password) return false;
-    router.replace(r.next);
-    router.refresh();
+    enter(r.next);
     return true;
   }
 
@@ -85,8 +86,7 @@ export function LoginForm({ next, providers, accounts: initialAccounts = [], err
         return;
       }
       const r = await api<LoginResult>("/api/auth/login", { method: "POST", body: JSON.stringify({ method: "auto", login, password, next }) });
-      router.replace(r.next);
-      router.refresh();
+      enter(r.next);
     } catch (err) {
       setError(errorText(err));
       setBusy(false);
@@ -98,6 +98,7 @@ export function LoginForm({ next, providers, accounts: initialAccounts = [], err
   if (accounts.length && !another) {
     return (
       <AuthCard title="Sign in" description="Choose an account this device trusts. You'll enter its one-time code next.">
+        <EnteringScreen on={entering} />
         <ul className="grid gap-2" aria-label="Accounts on this device">
           {accounts.map((a) => (
             <li key={a.slot} className="flex items-center gap-1 rounded-md border border-line bg-card pr-1">
@@ -130,6 +131,7 @@ export function LoginForm({ next, providers, accounts: initialAccounts = [], err
   }
   return (
     <AuthCard title="Sign in" description="Use your email, username or NIP and password.">
+      <EnteringScreen on={entering} />
       <form onSubmit={submit} className="grid gap-4">
         <div className="grid gap-1.5">
           <label htmlFor="login" className="text-label text-fg">Email, username or NIP</label>

@@ -89,15 +89,15 @@
   --shadow-overlay: var(--shadow-overlay);
 
   /* rhythm (spec §2.2): gap-section, p-tray, gap-gutter (--gap-grid), … */
-  --spacing-section: 24px;
-  --spacing-zone: 40px; /* gap-zone: between PageZones */
-  --spacing-gutter: 16px; /* not "grid": Tailwind 4.3 inline-<spacing> would turn `inline-grid` into inline-size: 16px */
+  --spacing-section: 21px; /* golden rhythm: dense 8 · list, gutter 13 · section 21 · zone 34 */
+  --spacing-zone: 34px; /* gap-zone: between PageZones */
+  --spacing-gutter: 13px; /* not "grid": Tailwind 4.3 inline-<spacing> would turn `inline-grid` into inline-size: 16px */
   --spacing-tray: 4px;
   --spacing-panel: 16px;
   --spacing-dense: 8px;
   /* audit 2: same values as --gap-card / -list / -expand-top / -expand / -dialog-end in tokens.css (tokens.test.ts) */
   --spacing-card: 16px; /* p-card: a card body */
-  --spacing-list: 12px; /* gap-list: items of one list (level, pass, action cards); panels stack gap-section (24) */
+  --spacing-list: 13px; /* gap-list: items of one list (level, pass, action cards); panels stack gap-section (21) */
   --spacing-expand-top: 12px; /* pt-expand-top: a table row → the panel it opens */
   --spacing-expand: 16px; /* px-expand pb-expand: that panel's sides and bottom */
   --spacing-dialog-end: 16px; /* pb-dialog-end: DialogBody's end, above the footer line */

@@ -119,27 +119,34 @@ starterkit.
   instead of leaving empty margins. At 1280: 952 px content, same 12 columns.
 - Tablet, 768–1279: the sidebar is always the 64 px rail; 12-col spans of 3 become 6, 4 become 6 (2 per row).
 - Phone, below 768: no sidebar (drawer), the sheet fills the window edge to edge (no inset, no radius), content padding
-  16 px, top bar sticky; every span becomes 12 (one column) and a KPI tray shows 2 tiles per row; tables are stacked
+  13 px (`gutter`), top bar sticky; every span becomes 12 (one column) and a KPI tray shows 2 tiles per row; tables are stacked
   cards (§0); no horizontal scroll.
 
 ### 2.2 Rhythm
 
+The page rhythm steps by the golden ratio (φ ≈ 1.618) in its integer form, the Fibonacci numbers: dense 8 → list and
+grid 13 → section 21 → zone 34, each the one before × φ, rounded (2026-11-28, tightened from 8 · 12 · 16 · 24 · 40;
+`tokens.test.ts` "the page rhythm steps by the golden ratio"). The page's own padding follows it: 21 at the sides and
+top, 34 under the last section; 13 on a phone. Component insets (card 16, tray 4, expanded row, dialog end) stay as
+they were: the tray is tied to the radius scale (xl 20 − tray 4 = lg 16) and a card's header, body and rows share 16.
+The Figma baseline still has the older rhythm (code ahead of Figma, `figma-versioning.md`).
+
 | Gap | Value | Use |
 |---|---|---|
-| `--gap-section` | 24 px | Between page sections (header → tiles → toolbar → panels) |
-| `--gap-zone` | 40 px | Between page zones (`PageZone`: Summary, Act, History; class `gap-zone`, §5.19) |
-| `--gap-grid` | 16 px | Between sibling panels/tiles (row and column) |
+| `--gap-section` | 21 px | Between page sections (header → tiles → toolbar → panels) |
+| `--gap-zone` | 34 px | Between page zones (`PageZone`: Summary, Act, History; class `gap-zone`, §5.19) |
+| `--gap-grid` | 13 px | Between sibling panels/tiles (row and column) |
 | `--gap-tray` | 4 px | Tray padding around its inner card(s); between tiles inside a KPI tray |
 | `--gap-panel` | 16 px | Inside a card |
 | `--gap-dense` | 8 px | Rows of chips, label ↔ value |
 | `--gap-card` | 16 px | A card body's padding (`p-card`; `CardSurface`, `Panel`) |
-| `--gap-list` | 12 px | Between items of one list inside a card (action cards, editor rows; `gap-list`) |
+| `--gap-list` | 13 px | Between items of one list inside a card (action cards, editor rows; `gap-list`) |
 | `--gap-expand-top` | 12 px | A table row → the panel it opens under it (`TableExpandRow`) |
 | `--gap-expand` | 16 px | That panel's sides and bottom inside its cell |
 | `--gap-dialog-end` | 16 px | Under a dialog body's last field, above the footer line (`DialogBody`) |
 
-Stacked panels sit `gap-section` (24) apart; `gap-gutter` (16) is only between panels side by side in one row;
-`gap-list` (12) only between items of one list.
+Stacked panels sit `gap-section` (21) apart; `gap-gutter` (13) is only between panels side by side in one row;
+`gap-list` (13) only between items of one list.
 
 Symmetry rules: siblings in a row share width and height (`grid-auto-rows: 1fr` per row); charts in one row share
 `CHART_HEIGHT`; a right rail is always 4 columns next to an 8-column main; never 5 or 7 equal items in a row.
@@ -1257,6 +1264,10 @@ Rulings recorded here:
   to the state change (`useChangeKey`) on a checkbox; a menu item's check also draws when its menu opens. Reduced
   motion: no draw. Requested by the owner (DEC-029). A `SetupChecklist` task's check draws the same way when the
   task becomes done (§5.17; its own `base.css` rule scoped to `[data-slot="setup-checklist"]`).
+- **R12, day and night from the sun.** On the sign-in pages the logo's sun and the backdrop's sun switch the theme
+  (`features/auth/theme-sun.tsx`): a same-document view transition whose new view grows as a `clip-path` circle from
+  the pressed sun over `DUR.flash`, `EASE` standard (`.theme-sweep` in `globals.css`). The one clip-path animation;
+  one-off and user-started. Reduced motion or no view transitions: the theme switches at once.
 
 ### 7.9 Component micro-interactions
 
@@ -1347,6 +1358,53 @@ This folder is a second visual language beside §3-§7, not part of it:
   fictional ones (as the demo files do where the item allows it) before showing them to users.
 - Text Reveal is the one item ported onto the tokens instead (R10 in §7.8).
 
+### 7.11 Sign-in backdrop "Daybreak" (2026-11-28)
+
+The sign-in pages (`app/(auth)/layout.tsx`) stand on a full-bleed Three.js scene, "Daybreak"
+(`features/auth/daybreak-field.ts`, its plan in `daybreak-plan.ts`), the product's own story under "Your team. One
+clear view.": a halftone dot floor in `--brand-ink`; the logo's sun (`--brand-sun`, a solid disc and a soft halo)
+stands over it, and a road of warm dots runs from under the sun down the gap between the headline and the form, with
+a slow swell of light running down it. Four teams sit on the floor there, each a dotted ring around a small sun.
+People keep arriving from the page's sides in the sun's colour, take a place on a ring, are linked to its centre
+(activity pulses run along the links), and after a while leave in `--stopped-mark`. Quiet on purpose: two colours,
+dots only, no rays or lines across the page (a louder floor of rings and beams was tried and dropped, 2026-11-28).
+Decoration only: `aria-hidden`, no data, no text. The structure follows the sibling product's two-ledgers backdrop;
+the story, the palette and the timing are ours.
+
+- **The sun comes from the logo.** On load the sun sits on the wordmark's own sun (`data-brand-sun`, same size and
+  colour), waits `SUN_WAIT`, then travels on a shallow arc to its spot over `SUN_TRAVEL`, growing to its size; its
+  halo and road come up as it arrives. The logo stays whole. Reduced motion: the sun is already in place.
+- **Day and night.** Pressing the logo's sun (a 44 px button over the wordmark's dot, in the tab order) or the
+  scene's sun (the same action, pointer only) switches light and dark, saved like the account menu's theme; the new
+  theme spreads from the sun (§7.8 R12) and the scene recolours in place.
+- **A loop without a seam.** The floor's swell and drift and the hubs' breathing run on the running clock and are periodic; each
+  person runs the same 34 s loop with their own offset and is away (off at the page's side) where it wraps, so
+  nothing resets (`daybreak-plan.test.ts` "loops without a seam"; at least half the places, and three per team, are
+  filled at any moment).
+- **First paint is static.** The server HTML shows `.auth-landscape`; `auth-backdrop.tsx` loads the scene with
+  `import()` after idle and crossfades it in (`--dur-tween` out, `--dur-flash` in). No WebGL: the landscape stays.
+  `three` is imported by `daybreak-field.ts` only, and that file only through `import()` (`architecture.test.ts`
+  "three stays out of first loads"), so the scene is never in a route's first load.
+- **Timing.** The load build-up is `DUR.flash + DUR.tween + DUR.tween`; the scene's own clock (`DAYBREAK` and the
+  shader constants) is its timing, not UI motion: named constants in the scene's own files.
+- **Reduced motion** draws one still frame. A hidden tab stops the loop; the clock resumes where it stopped. Pixel
+  ratio is capped (1.5 under 768 px, else 2); `dispose()` frees every geometry, material and the context on unmount.
+  A theme switch recolours in place from the tokens; on a light page, and on a phone, the sun's halo is smaller.
+- **Layout.** The sun is placed by its spot on screen (`SUN_DESK` above the gap between headline and form,
+  `SUN_PHONE` at the top between the header and the form), its road starting on the floor under it; the teams sit at
+  48 % / 56 % of the page (a phone: 50 % / 80 %, under the form).
+- **Readable text.** The headline and the footer note sit on `.auth-scrim` (the page's `--sheet` at 94 % behind
+  them); the form sits on its own card.
+
+### 7.12 Hand-over from sign-in to the app (2026-11-28)
+
+A finished sign-in (password, trusted device or one-time code) enters the app by a document load, not a client
+navigation (`useEnter` in `features/auth/entering.tsx`; a step that stays on `/login…` is still a client navigation,
+`entersApp`). A client navigation would show the destination's loading shape and then its data; the document load
+arrives filled (server-prefetched, AGENTS.md §8). Meanwhile `EnteringScreen` covers the page with the mark and
+"Signing you in…" (`role="status"`, through `useDelayedFlag`, so a fast sign-in shows nothing), and the cross-document
+view transition (`@view-transition` in `globals.css`, `--dur-page`, off under reduced motion) keeps it on screen until
+the new page is ready and crossfades. Back from the app (back-forward cache) drops the screen.
 
 ---
 

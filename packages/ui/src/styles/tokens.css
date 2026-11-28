@@ -110,15 +110,16 @@
   --shadow-overlay: 0 1px 2px rgb(21 21 24 / 0.06), 0 12px 32px rgb(21 21 24 / 0.12);
   --card-highlight: none;
   /* rhythm (spec §2.2) */
-  --gap-section: 24px;
-  --gap-zone: 40px; /* between page zones (PageZone: Summary, Act, History) */
-  --gap-grid: 16px;
+  /* page rhythm on the golden ratio (Fibonacci): dense 8 · list and grid 13 · section 21 · zone 34 (design-system §2) */
+  --gap-section: 21px;
+  --gap-zone: 34px; /* between page zones (PageZone: Summary, Act, History) */
+  --gap-grid: 13px;
   --gap-tray: 4px;
   --gap-panel: 16px;
   --gap-dense: 8px;
   /* audit 2 A1-A5 (24 Nov 2026): card body padding, items of one list, an expanded table row's panel, a dialog body's end */
   --gap-card: 16px;
-  --gap-list: 12px;
+  --gap-list: 13px;
   --gap-expand-top: 12px; /* between a table row and the panel it opens */
   --gap-expand: 16px; /* the panel's sides and bottom inside its cell */
   --gap-dialog-end: 16px; /* under a dialog body's last field, above the footer line */

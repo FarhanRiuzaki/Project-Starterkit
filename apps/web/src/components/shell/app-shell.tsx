@@ -21,7 +21,7 @@ export function AppShell({ children, space, drawerSpace }: { children: ReactNode
       <Sidebar space={space} mark={<SunnyGoMark className="size-7" />} wordmark={<SunnyGoWordmark className="w-26" />} />
       <div className="animate-shell-sheet my-2 mr-2 ml-2 flex min-h-sheet min-w-0 flex-1 flex-col rounded-xl bg-sheet ring-1 ring-line max-md:m-0 max-md:min-h-svh max-md:rounded-none max-md:ring-0 print:m-0 print:ring-0">
         <TopBar space={drawerSpace} mark={<SunnyGoMark className="size-7" />} wordmark={<SunnyGoWordmark className="w-26" />} />
-        <main id="content" className="flex min-w-0 flex-1 flex-col px-6 pt-6 pb-10 max-md:px-4 max-md:pt-4 print:p-0">
+        <main id="content" className="flex min-w-0 flex-1 flex-col px-section pt-section pb-zone max-md:px-gutter max-md:pt-gutter print:p-0">
           <div className="grid w-full min-w-0 gap-section">{children}</div>
         </main>
       </div>
