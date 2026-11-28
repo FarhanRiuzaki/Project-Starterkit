@@ -47,7 +47,10 @@
             "role",
             "permission",
             "audit",
-            "project"
+            "project",
+            "space",
+            "workflow",
+            "integration"
           ]
         },
         {
@@ -60,7 +63,10 @@
               "role",
               "permission",
               "audit",
-              "project"
+              "project",
+              "space",
+              "workflow",
+              "integration"
             ]
           }
         }

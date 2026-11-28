@@ -2,3 +2,5 @@
 # "margin3/35/258byte" (a bundle headroom note) and "independentbudget22rows" (a budget review note), commit f453239.
 f453239991c31b152f15fb19c6fe818e950afa0b:docs/product.md:generic-api-key:194
 f453239991c31b152f15fb19c6fe818e950afa0b:docs/architecture.md:generic-api-key:227
+# A made-up access token in a test fixture (call-log.test.ts proves only its last 8 characters are kept); marked gitleaks:allow from the next commit on.
+d2ca55141c13bdbb2685ba0ba34b184d260fbd17:apps/api/src/modules/integrations/tests/integration/call-log.test.ts:generic-api-key:150

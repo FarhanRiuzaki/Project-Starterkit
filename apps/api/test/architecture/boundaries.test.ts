@@ -2,7 +2,12 @@
 // (1) a module is used only through its index.ts, (2) kernel/ never imports modules/, and neither imports db/, (3) every table has exactly one
 // owning modules/<m>/schema.ts, (4) tests live only in tests/ folders or apps/api/test, (5) no hand-written SQL
 // statement in src/ outside the migration runner, (6) every module index and app.ts load alone in a fresh process and
-// build their controllers (the module indexes import each other: no export of another module may be used at load).
+// build their controllers (the module indexes import each other: no export of another module may be used at load),
+// (7) modules/spaces never imports kernel/worker-db (the API process loads it, and must not open the worker pool),
+// (8) every table with a space_id column has row level security forced with the one space_visible policy (or, for a
+// table GLOBAL_OR_SPACE names, the one space_or_global policy), plus only
+// the allowlisted read-only (FOR SELECT) policies, (9) every security definer function of the schema is allowlisted
+// with why it may pass row level security or the app role's grants.
 // Each rule has a fixture that proves it fails.
 import { describe, expect, it } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -120,6 +125,109 @@ process.exit(0);`;
   return { ok: r.exitCode === 0, out: r.stderr.toString() };
 }
 
+/** Bun SQL or a transaction of it: the tagged template the catalog queries run on. */
+type Q = <T>(strings: TemplateStringsArray, ...values: unknown[]) => Promise<T>;
+
+/** The current schema's tables but schema_migrations; a partition counts as its parent's (it has no owner of its own). */
+const dbTables = async (q: Q): Promise<string[]> => (await q<{ t: string }[]>`
+  select c.relname as t from pg_class c join pg_namespace n on n.oid = c.relnamespace
+  where n.nspname = current_schema() and c.relkind in ('r', 'p') and not c.relispartition and c.relname <> 'schema_migrations'`).map((r) => r.t);
+
+/** (7) A file of modules/spaces outside its tests importing kernel/worker-db. */
+function workerPoolImports(files: File[]): string[] {
+  return files.filter((f) => f.file.startsWith("src/modules/spaces/") && !f.file.includes("/tests/"))
+    .flatMap((f) => importsOf(f).filter((to) => to === "src/kernel/worker-db").map(() => `${f.file}: imports kernel/worker-db; the API process loads modules/spaces and must not open the worker pool`));
+}
+
+type SpaceTable = { table: string; rls: boolean; force: boolean; policies: { name: string; cmd: string; permissive: boolean; using: string | null; check: string | null }[] };
+
+/** Every table (partitions included) of the current schema with a space_id column, its RLS flags and its policies. */
+const spaceTables = (q: Q): Promise<SpaceTable[]> => q<SpaceTable[]>`
+  select c.relname as table, c.relrowsecurity as rls, c.relforcerowsecurity as force,
+    coalesce(json_agg(json_build_object('name', p.polname, 'cmd', p.polcmd, 'permissive', p.polpermissive, 'using', pg_get_expr(p.polqual, p.polrelid),
+      'check', pg_get_expr(p.polwithcheck, p.polrelid)) order by p.polname) filter (where p.oid is not null), '[]') as policies
+  from pg_class c join pg_namespace n on n.oid = c.relnamespace
+  join pg_attribute a on a.attrelid = c.oid and a.attname = 'space_id' and not a.attisdropped
+  left join pg_policy p on p.polrelid = c.oid
+  where n.nspname = current_schema() and c.relkind in ('r', 'p')
+  group by c.oid order by c.relname`;
+
+/**
+ * Tables with a space_id column that are not space data: read before any space scope exists, so RLS would hide them
+ * from the guard itself. A stale entry fails.
+ */
+const RLS_EXEMPT: Record<string, string> = {
+  space_members: "who holds which role in a space: the guard reads it to decide the scope, before withSpace can set one",
+};
+const VISIBLE = "space_visible(space_id)";
+
+/**
+ * Tables that hold global rows (space_id null) and space rows alike, and why one table: their one policy is
+ * space_or_global(space_id) (drizzle/0016_approvals_space_rls.sql), so a global row stays visible everywhere and a
+ * space row only in its space's scope. A stale entry fails.
+ */
+const GLOBAL_OR_SPACE: Record<string, string> = {
+  approval_requests: "the approvals inbox pages global and space requests together; a space request is seen only in its space's scope",
+  approval_decisions: "a request's decisions, with its space (null for a global request)",
+};
+const MIXED = "space_or_global(space_id)";
+
+/**
+ * Extra policies ("table.policy") a space_id table may have besides its standard one: permissive and FOR SELECT only,
+ * so they widen what a space reads and never what it writes (permissive policies OR together per command; INSERT,
+ * UPDATE and DELETE see only the standard one). A stale entry fails. None today.
+ */
+const EXTRA_READ_POLICIES: Record<string, string> = {};
+
+/**
+ * (8) A space_id table without ENABLE and FORCE row level security, or whose policies are not exactly one permissive
+ * policy for every command with space_visible(space_id) as USING and WITH CHECK (drizzle/0007_space_rls.sql,
+ * enable_space_rls) plus only allowlisted permissive FOR SELECT policies.
+ */
+function rlsGaps(rows: SpaceTable[], exempt: Record<string, string> = RLS_EXEMPT, extra: Record<string, string> = EXTRA_READ_POLICIES, mixed: Record<string, string> = GLOBAL_OR_SPACE): string[] {
+  const out: string[] = [];
+  for (const r of rows.filter((x) => !(x.table in exempt))) {
+    if (!r.rls || !r.force) out.push(`${r.table}: has space_id but row level security is not enabled and forced`);
+    const standard = r.policies.filter((p) => !(`${r.table}.${p.name}` in extra));
+    const [p, ...more] = standard;
+    const want = r.table in mixed ? MIXED : VISIBLE;
+    if (!p || more.length || p.cmd !== "*" || !p.permissive || p.using !== want || p.check !== want) {
+      out.push(r.table in mixed ? `${r.table}: needs exactly one policy, for all commands, USING and WITH CHECK ${MIXED}` : `${r.table}: needs exactly one policy, for all commands, USING and WITH CHECK ${VISIBLE} (select enable_space_rls('${r.table}'))`);
+    }
+    for (const x of r.policies.filter((q) => `${r.table}.${q.name}` in extra && (q.cmd !== "r" || !q.permissive))) {
+      out.push(`${r.table}: allowlisted policy ${x.name} must be permissive and FOR SELECT only`);
+    }
+  }
+  for (const t of Object.keys(exempt)) if (!rows.some((r) => r.table === t)) out.push(`${t}: exempt from the RLS rule but no such table has space_id`);
+  for (const t of Object.keys(mixed)) if (!rows.some((r) => r.table === t)) out.push(`${t}: in GLOBAL_OR_SPACE but no such table has space_id`);
+  for (const k of Object.keys(extra)) {
+    const [t, name] = k.split(".");
+    if (!rows.some((r) => r.table === t && r.policies.some((p) => p.name === name))) out.push(`${k}: allowlisted read policy but no such policy`);
+  }
+  return out;
+}
+
+/**
+ * Functions that run as their owner (security definer), passing the app role's grants and row level security, and why.
+ * Each answers only what its reason says; a new one, or a stale entry, fails.
+ */
+const SECURITY_DEFINER: Record<string, string> = {
+  ensure_month_partitions: "adds a space-owned table's monthly partitions: only the owner may (drizzle/0007_space_rls.sql)",
+};
+
+/** Security definer functions of the current schema, by name. */
+const definers = (q: Q): Promise<{ name: string }[]> => q<{ name: string }[]>`
+  select p.proname as name from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+  where n.nspname = current_schema() and p.prosecdef order by p.proname`;
+
+/** (9) A security definer function not in `allow`, or an entry with no such function. */
+function definerGaps(names: string[], allow: Record<string, string> = SECURITY_DEFINER): string[] {
+  return [
+    ...names.filter((n) => !(n in allow)).map((n) => `${n}: security definer but not in SECURITY_DEFINER (say what it answers and why it runs as the owner)`),
+    ...Object.keys(allow).filter((k) => !names.includes(k)).map((k) => `${k}: in SECURITY_DEFINER but no such security definer function`),
+  ];
+}
+
 const scan = (dir: string): File[] =>
   [...new Bun.Glob("**/*.ts").scanSync(path.join(ROOT, dir))].map((f) => `${dir}/${f}`).map((file) => ({ file, src: readFileSync(path.join(ROOT, file), "utf8") }));
 const real = [...scan("src"), ...scan("test")];
@@ -135,9 +243,23 @@ describe("module boundaries (apps/api)", () => {
   });
 
   it("every table is owned by exactly one module, the database's tables included", async () => {
-    const rows: { tablename: string }[] = await client`select tablename from pg_tables where schemaname = current_schema() and tablename <> 'schema_migrations'`;
+    const tables = await dbTables(client);
+    expect(tables.length).toBeGreaterThan(0);
+    expect(tableOwners(real, tables)).toEqual([]);
+  });
+
+  it("modules/spaces never imports kernel/worker-db (its tests may)", () => {
+    expect(workerPoolImports(real)).toEqual([]);
+  });
+
+  it("every table with a space_id column forces row level security with the one space_visible policy (exemptions are real tables)", async () => {
+    const rows = await spaceTables(client);
     expect(rows.length).toBeGreaterThan(0);
-    expect(tableOwners(real, rows.map((r) => r.tablename))).toEqual([]);
+    expect(rlsGaps(rows)).toEqual([]);
+  });
+
+  it("every security definer function is allowlisted with its reason", async () => {
+    expect(definerGaps((await definers(client)).map((r) => r.name))).toEqual([]);
   });
 
   it("no test file sits beside the source", () => {
@@ -156,6 +278,76 @@ describe("module boundaries (apps/api)", () => {
 });
 
 describe("module boundaries: fixtures", () => {
+  it("fixture: a security definer function outside the allowlist fails, and so does a stale entry", () => {
+    expect(definerGaps(["fn_a", "fn_b"], { fn_a: "why", fn_gone: "why" })).toEqual([
+      "fn_b: security definer but not in SECURITY_DEFINER (say what it answers and why it runs as the owner)",
+      "fn_gone: in SECURITY_DEFINER but no such security definer function",
+    ]);
+  });
+
+  it("fixture: modules/spaces importing kernel/worker-db fails; its tests and other modules pass", () => {
+    expect(workerPoolImports([
+      f("src/modules/spaces/service.ts", `import { workerDb } from "../../kernel/worker-db";`),
+      f("src/modules/spaces/jobs.ts", `export { workerDb } from "@starterkit/api/src/kernel/worker-db.ts";`),
+      f("src/modules/spaces/tests/integration/rls.test.ts", `import { workerDb } from "../../../../kernel/worker-db";`),
+      f("src/modules/projects/handlers.ts", `import { workerDb } from "../../kernel/worker-db";`),
+      f("src/modules/spaces/index.ts", `import { db } from "../../kernel/db";`),
+    ])).toEqual([
+      "src/modules/spaces/service.ts: imports kernel/worker-db; the API process loads modules/spaces and must not open the worker pool",
+      "src/modules/spaces/jobs.ts: imports kernel/worker-db; the API process loads modules/spaces and must not open the worker pool",
+    ]);
+  });
+
+  it("fixture: a space_id table without RLS, without FORCE or with a wrong or extra policy fails; enable_space_rls passes; an allowlisted FOR SELECT policy passes; a partition is no table of its own", async () => {
+    const ROLLBACK = new Error("rollback");
+    let seen = null as { gaps: string[]; tables: string[] } | null;
+    await client.begin(async (tx) => {
+      await tx`create table fx_none (space_id uuid not null, x int)`;
+      await tx`create table fx_soft (space_id uuid not null)`;
+      await tx`alter table fx_soft enable row level security`;
+      await tx`create policy fx_soft_space on fx_soft using (space_visible(space_id)) with check (space_visible(space_id))`;
+      await tx`create table fx_wide (space_id uuid not null)`;
+      await tx`select enable_space_rls('fx_wide')`;
+      await tx`create policy fx_wide_all on fx_wide for select using (true)`;
+      await tx`create table fx_ok (space_id uuid not null, business_date date not null) partition by range (business_date)`;
+      await tx`create table fx_ok_2026_11 partition of fx_ok for values from ('2026-11-01') to ('2026-12-01')`;
+      await tx`select enable_space_rls('fx_ok')`;
+      await tx`select enable_space_rls('fx_ok_2026_11')`;
+      await tx`create table fx_plain (id uuid)`;
+      await tx`create table fx_read (space_id uuid not null)`;
+      await tx`select enable_space_rls('fx_read')`;
+      await tx`create policy fx_read_more on fx_read for select using (true)`;
+      await tx`create table fx_write (space_id uuid not null)`;
+      await tx`select enable_space_rls('fx_write')`;
+      await tx`create policy fx_write_more on fx_write for update using (true)`;
+      // a table of global and space rows: only space_or_global passes, and only where GLOBAL_OR_SPACE names it
+      await tx`create table fx_mixed (space_id uuid)`;
+      await tx`alter table fx_mixed enable row level security`;
+      await tx`alter table fx_mixed force row level security`;
+      await tx`create policy fx_mixed_p on fx_mixed using (space_or_global(space_id)) with check (space_or_global(space_id))`;
+      await tx`create table fx_mixed_bad (space_id uuid)`;
+      await tx`select enable_space_rls('fx_mixed_bad')`;
+      const q = tx as unknown as Q;
+      const extra = { "fx_read.fx_read_more": "fixture", "fx_write.fx_write_more": "fixture", "fx_gone.fx_gone_more": "fixture" };
+      const mixed = { fx_mixed: "fixture", fx_mixed_bad: "fixture" };
+      seen = { gaps: rlsGaps((await spaceTables(q)).filter((r) => r.table.startsWith("fx_")), {}, extra, mixed), tables: (await dbTables(q)).filter((t) => t.startsWith("fx_")).sort() };
+      throw ROLLBACK;
+    }).catch((e: unknown) => {
+      if (e !== ROLLBACK) throw e;
+    });
+    const policy = (t: string) => `${t}: needs exactly one policy, for all commands, USING and WITH CHECK ${VISIBLE} (select enable_space_rls('${t}'))`;
+    expect(seen).toEqual({
+      gaps: [
+        "fx_mixed_bad: needs exactly one policy, for all commands, USING and WITH CHECK space_or_global(space_id)",
+        "fx_none: has space_id but row level security is not enabled and forced", policy("fx_none"), "fx_soft: has space_id but row level security is not enabled and forced",
+        policy("fx_wide"), "fx_write: allowlisted policy fx_write_more must be permissive and FOR SELECT only", "fx_gone.fx_gone_more: allowlisted read policy but no such policy",
+      ],
+      tables: ["fx_mixed", "fx_mixed_bad", "fx_none", "fx_ok", "fx_plain", "fx_read", "fx_soft", "fx_wide", "fx_write"],
+    });
+    expect(rlsGaps([], { gone: "x" }, {}, {})).toEqual(["gone: exempt from the RLS rule but no such table has space_id"]);
+    expect(rlsGaps([], {}, {}, { gone: "x" })).toEqual(["gone: in GLOBAL_OR_SPACE but no such table has space_id"]);
+  });
+
   it("fixture: two indexes that import each other load; one that uses the other's export at load fails", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "isolation-"));
     try {

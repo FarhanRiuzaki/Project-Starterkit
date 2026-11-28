@@ -7,11 +7,11 @@ import type { DataTablePaging } from "@starterkit/ui/ds";
 import type { TableDef } from "@/lib/shared/queries";
 import { api } from "@/lib/client/api";
 import { usePrefs } from "@/lib/client/prefs-context";
-import type { Page } from "@starterkit/shared/contracts/common";
+import type { FacetsDto, Page } from "@starterkit/shared/contracts/common";
 import { REMEMBERED_VIEW_QUERY_MAX } from "@starterkit/shared/views";
 import { MAX_PAGE, PAGE_SIZES, type PageSize } from "@starterkit/shared/paging";
-import { savedView, VIEW_PAGES, type ViewPage } from "@/lib/shared/prefs";
-import { historyMode, preserveTableParams, readTable, type SortState, sortState, tableRequest, tableView, type TableState, toSortParam, writeTable } from "@/lib/shared/table-state";
+import { type ColumnChoice, columnsKey, savedView, viewPageOf } from "@/lib/shared/prefs";
+import { facetsRequest, historyMode, preserveTableParams, readTable, type SortState, sortState, tableRequest, tableView, type TableState, tableHref, toSortParam, withOtherTables, writeTable } from "@/lib/shared/table-state";
 
 /**
  * A server-driven table: page, page size, sort and filters live in the URL (shareable; a change other than the page
@@ -30,33 +30,35 @@ import { historyMode, preserveTableParams, readTable, type SortState, sortState,
  * - `filterQuery` = the same filters without paging, for an export (`${path}?${filterQuery}&format=csv`).
  * - `count` = the Panel count ("12,345", "100,000+"); rows, loading and errors come from `tableView` (table-state.ts).
  * - On a list page (`VIEW_PAGES`) the view (filters, sort, rows per page; not the page or the search) is remembered in
- *   the prefs cookie, and the navigation links reopen it (`viewHref`). So are the columns the viewer hid: `hidden` and
- *   `setHidden` plug into ColumnsMenu and DataTable `hidden`.
+ *   the prefs cookie, and the navigation links reopen it (`viewHref`). So is each table's column choice (`columnsKey`: page +
+ *   the table's API path): `hidden` and `setHidden` plug into ColumnsMenu and DataTable `hidden`; until the viewer
+ *   chooses, `hidden` is undefined and the table's `Column.defaultHidden` columns start hidden.
  */
 const NONE: readonly string[] = [];
 
-export function useTableQuery<T, F extends Record<string, string>>({ key, path, spec, params, transient = NONE, rawFilters = NONE, edit }: TableDef<F>, enabled = true) {
+/** `poll` = how often to ask again given the rows on screen (false = not), for lists whose rows change on their own. */
+export function useTableQuery<T, F extends Record<string, string>>({ key, path, spec, params, transient = NONE, rawFilters = NONE, edit, facets: counted }: TableDef<F>, enabled = true, poll?: (rows: readonly T[]) => number | false) {
   const sp = useSearchParams();
   const pathname = usePathname();
   const state: TableState<F> = useMemo(() => readTable(sp, spec), [sp, spec]);
   const { prefs, update } = usePrefs();
-  const view = (VIEW_PAGES as readonly string[]).includes(pathname) ? savedView(new URLSearchParams(sp.toString()), spec.search, pathname) : null;
+  // The page's VIEW_PAGES entry: one view per list page.
+  const listPage = viewPageOf(pathname);
+  const view = listPage ? savedView(new URLSearchParams(sp.toString()), spec.search, listPage) : null;
   useEffect(() => {
-    if (view === null) return;
+    if (view === null || !listPage) return;
     // An oversized view explicitly clears the cookie even if SSR saw no entry:
     // the departing page may have written its older view after this request began.
     const remembered = view.length <= REMEMBERED_VIEW_QUERY_MAX ? view : "";
-    if (remembered === prefs.views[pathname as ViewPage] || (view === "" && !prefs.views[pathname as ViewPage])) return;
-    update({ views: { ...prefs.views, [pathname]: remembered } });
-  }, [view, pathname, prefs.views, update]);
+    if (remembered === prefs.views[listPage] || (view === "" && !prefs.views[listPage])) return;
+    update({ views: { ...prefs.views, [listPage]: remembered } });
+  }, [view, listPage, prefs.views, update]);
 
   const set = useCallback((patch: Partial<TableState<F>>, options?: { history: "push" | "replace" }) => {
     if (window.location.pathname !== pathname) return;
     const current = new URLSearchParams(window.location.search);
-    const next = edit ? edit(current, patch) : writeTable(readTable(current, spec), patch, spec);
-    if (!next) return;
-    preserveTableParams(next, current, transient);
-    const href = next.size ? `${pathname}?${next}` : pathname;
+    const href = tableHref(pathname, current, patch, { spec, edit, transient });
+    if (href === (current.size ? `${pathname}?${current}` : pathname)) return;
     // Native history (Next keeps useSearchParams in sync): the URL changes in place, without a server round trip for
     // the page, so the next page loads from /api with the previous rows kept and the busy dim. The server prefetch
     // covers document loads and route changes only.
@@ -65,7 +67,10 @@ export function useTableQuery<T, F extends Record<string, string>>({ key, path, 
   }, [spec, pathname, transient, edit]);
 
   const { filterQuery, url } = tableRequest(path, state, spec, params, { search: sp, keys: rawFilters });
-  const q = useQuery({ queryKey: [key, url], queryFn: () => api<Page<T>>(url), enabled, placeholderData: keepPreviousData });
+  const q = useQuery({ queryKey: [key, url], queryFn: () => api<Page<T>>(url), enabled, placeholderData: keepPreviousData, refetchInterval: poll ? (x) => poll(x.state.data?.items ?? []) : false });
+  // the filters' counts (FacetsDto), read beside the rows with the same filters; the previous counts stay while it reloads
+  const facetsUrl = facetsRequest(path, filterQuery);
+  const fq = useQuery({ queryKey: [key, facetsUrl], queryFn: () => api<FacetsDto>(facetsUrl), enabled: enabled && !!counted, placeholderData: keepPreviousData });
 
   const tv = tableView(q, state.page);
   const lastPage = tv.pastEnd && tv.total ? Math.min(Math.ceil(tv.total / state.pageSize), MAX_PAGE) : 0;
@@ -77,7 +82,7 @@ export function useTableQuery<T, F extends Record<string, string>>({ key, path, 
     if (tableRequest(path, currentState, spec, params, { search: current, keys: rawFilters }).url !== url) return;
     const patch = { page: lastPage } as Partial<TableState<F>>;
     const next = edit ? edit(current, patch) : writeTable(currentState, patch, spec);
-    if (next) preserveTableParams(next, current, transient);
+    if (next) { preserveTableParams(next, current, transient); if (!edit) withOtherTables(next, current, spec); }
     if (next) window.history.replaceState(null, "", next.size ? `${pathname}?${next}` : pathname);
   }, [lastPage, state, spec, pathname, path, params, rawFilters, transient, url, edit]);
 
@@ -88,14 +93,22 @@ export function useTableQuery<T, F extends Record<string, string>>({ key, path, 
     onPageSizeChange: (size: number) => set({ pageSize: size as PageSize } as Partial<TableState<F>>),
   } satisfies DataTablePaging;
 
-  const listPage = (VIEW_PAGES as readonly string[]).includes(pathname) ? pathname as ViewPage : null;
-  const hidden = (listPage && prefs.hidden[listPage]) || NONE;
-  const setHidden = useCallback((keys: string[]) => {
-    if (listPage) update({ hidden: { ...prefs.hidden, [listPage]: keys } });
-  }, [listPage, prefs.hidden, update]);
+  // One choice per table (page + the table's API path): two tables on one page never share it. undefined = no choice,
+  // so DataTable and ColumnsMenu hide the `defaultHidden` columns (`hiddenColumns`).
+  const colsKey = listPage ? columnsKey(listPage, path) : null;
+  const hidden: ColumnChoice | undefined = colsKey ? prefs.columns[colsKey] : undefined;
+  /** `null` = back to the default columns (ColumnsMenu "Reset to default", or ticked back to them). */
+  const setHidden = useCallback((choice: ColumnChoice | null) => {
+    if (!colsKey) return;
+    const { [colsKey]: _, ...rest } = prefs.columns;
+    update({ columns: choice ? { ...rest, [colsKey]: choice } : rest });
+  }, [colsKey, prefs.columns, update]);
+
+  /** The URL `set(patch)` goes to, for a filter drawn as a link (it opens in a new tab too). */
+  const hrefOf = useCallback((patch: Partial<TableState<F>>) => tableHref(pathname, new URLSearchParams(sp.toString()), patch, { spec, edit, transient }), [sp, pathname, spec, edit, transient]);
 
   return {
-    state, set, query: q, filterQuery, paging, hidden, setHidden,
+    state, set, hrefOf, query: q, filterQuery, paging, hidden, setHidden, facets: fq.data,
     viewNotRemembered: view !== null && view.length > REMEMBERED_VIEW_QUERY_MAX,
     rows: tv.rows, total: tv.total, totalCapped: tv.totalCapped, count: tv.count,
     sort: sortState(state.sort),

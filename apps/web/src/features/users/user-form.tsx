@@ -4,8 +4,9 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import {
-  BlockedButton, ErrorSummary, Failure, Field, FormActions, FormSection, Notice, Panel, PasswordChecks, RadioGroup, RequiredNote, useForm,
+  BlockedButton, ErrorSummary, Failure, Field, FormFooter, FormSection, Notice, Panel, PasswordChecks, RadioGroup, RequiredNote, useForm,
 } from "@starterkit/ui/ds";
+import { copyText } from "@starterkit/ui/lib/clipboard";
 import { rules, type Schema } from "@starterkit/ui/lib/validate";
 import { Button } from "@starterkit/ui/ui/button";
 import { Icon } from "@starterkit/ui/ui/icon";
@@ -26,12 +27,13 @@ import { BRAND } from "@starterkit/shared/brand";
 import { rankBlock, USERS_KEY, useRoleNames, useUserDetail } from "./use-users";
 import { useDebounced } from "@/lib/client/use-debounced";
 import { useLeaveGuard } from "@/lib/client/use-leave-guard";
-import { PASSWORD_MIN, passwordChecks } from "@/lib/shared/password";
+import { generatePassword, PASSWORD_MIN, passwordChecks } from "@/lib/shared/password";
 import { EDIT_USER_SHAPE } from "./shapes";
+import { SIGN_IN_METHOD, signInText } from "@/lib/shared/user-status";
 
 const CHECK = "size-4 cursor-pointer accent-primary";
 
-const CREATE = { title: "Create user", description: "Add an account and choose how it signs in." };
+const CREATE = { title: "New user", description: "Add an account and choose how it signs in." };
 const EDIT = { title: "Edit user", description: "Change name, sign-in names, roles or status." };
 
 
@@ -155,11 +157,11 @@ function UserForm({ user }: { user?: UserDetailDto }) {
           </FormSection>
           {!user && (
             <FormSection title="First sign-in" description="How the user signs in the first time.">
-              <RadioGroup name="u-method" legend="Sign-in method" required value={method} onChange={(m) => f.set("method", m)} options={[
+              <RadioGroup name="u-method" legend={SIGN_IN_METHOD} required value={method} onChange={(m) => f.set("method", m)} options={[
                 { value: "password", label: "Set a password now", description: "You set it here and give it to the user." },
                 { value: "invite", label: "Invite by email", disabled: !isActive,
                   description: isActive ? "The user chooses a password using a link valid for 72 hours. Email delivery isn't confirmed here." : "Activate this user to use an invitation." },
-                { value: "directory", label: "Directory user", description: "Signs in with the directory password. No password or invitation is set here." },
+                { value: "directory", label: signInText(true), description: "Signs in with the directory password. No password or invitation is set here." },
               ]} />
               {method === "password" && (
                 <div className="grid gap-2">
@@ -167,16 +169,21 @@ function UserForm({ user }: { user?: UserDetailDto }) {
                     <PasswordInput {...f.text("password")} maxLength={128} autoComplete="new-password" aria-describedby="u-password-checks" />
                   </Field>
                   <PasswordChecks id="u-password-checks" checks={passwordChecks(f.values.password)} />
+                  {/* hand the password over: make one and copy it, without showing it on screen */}
+                  <span className="flex flex-wrap gap-2">
+                    <Button type="button" variant="secondary" size="sm" onClick={() => f.set("password", generatePassword())}>Generate password</Button>
+                    <BlockedButton type="button" variant="secondary" size="sm" reason={f.values.password ? null : "Type or generate a password first."}
+                      onClick={async () => { if (await copyText(f.values.password)) toast("Password copied. Share it with the user over a safe channel."); else toast.error("Couldn't copy to the clipboard. Show the password and copy it manually."); }}>Copy password</BlockedButton>
+                  </span>
                 </div>
               )}
             </FormSection>
           )}
         </fieldset>
         {error && <p role="alert" className="mb-4 text-body-sm text-down-ink">{error}</p>}
-        <FormActions className="md:-mx-6 md:-mb-6 md:px-6">
-          <BlockedButton type="submit" reason={blocked} disabled={busy} aria-busy={busy || undefined}>{busy && <Icon icon={SpinnerIcon} className="motion-safe:animate-spin" />}{user ? "Save user" : "Create user"}</BlockedButton>
-          <Button type="button" variant="ghost" onClick={() => router.back()} disabled={busy}>Cancel</Button>
-        </FormActions>
+        <FormFooter className="md:-mx-6 md:-mb-6 md:px-6"
+          primary={<BlockedButton type="submit" reason={blocked} disabled={busy} aria-busy={busy || undefined}>{busy && <Icon icon={SpinnerIcon} className="motion-safe:animate-spin" />}{user ? "Save user" : "Create user"}</BlockedButton>}
+          cancel={<Button type="button" variant="ghost" onClick={() => router.back()} disabled={busy}>Cancel</Button>} />
       </form>
       {guard.leaving && (
         <LazyConfirmActionDialog open onOpenChange={(o) => { if (!o) guard.stay(); }} auditFields={false} reasons={[]} destructive title="Leave without saving"

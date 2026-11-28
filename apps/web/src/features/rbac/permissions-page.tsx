@@ -5,7 +5,8 @@ import { useState } from "react";
 import { type Column, ColumnsMenu, DataTable, Field, FilterLayout, FilterSurface, FilterChecks, FilterSearch, Notice, Panel, Toolbar } from "@starterkit/ui/ds";
 import { plural } from "@starterkit/ui/lib/format";
 import { Button } from "@starterkit/ui/ui/button";
-import { SecureIcon } from "@starterkit/ui/ui/icons";
+import { Icon } from "@starterkit/ui/ui/icon";
+import { AddIcon, SecureIcon } from "@starterkit/ui/ui/icons";
 import { Input } from "@starterkit/ui/ui/input";
 import { Select } from "@starterkit/ui/ui/select";
 import { toast } from "@starterkit/ui/ui/toast";
@@ -19,6 +20,7 @@ import type { CreatePermissionsResult, PermissionDto } from "@starterkit/shared/
 import { MODULES, PERMISSION_KEY, permissionLabel } from "@starterkit/shared/permissions";
 import { PERMISSION_MODULES, PERMISSIONS_TABLE } from "@/lib/shared/queries";
 import { useAfterRbacChange } from "./use-rbac";
+import { withCounts } from "@/lib/shared/table-state";
 
 /**
  * Opened on click only: the dialog loads then, outside the page's first load (route budget, AGENTS.md §9); the import
@@ -69,15 +71,15 @@ export function PermissionsPage() {
 
   return (
     <div className="grid gap-section" onPointerDown={preloadDialog} onFocus={preloadDialog}>
-      <PageHeader title="Permissions" description="Everything a role can allow. Roles decide who has each permission."
-        actions={can("permission.create") ? <Button onClick={() => { setActions(""); setAdding(true); }}>Add permissions</Button> : undefined} />
+      <PageHeader title="Permissions" description="Everything a role can allow, by module."
+        actions={can("permission.create") ? <Button variant="create-solid" onClick={() => { setActions(""); setAdding(true); }}><Icon icon={AddIcon} />Create permissions</Button> : undefined} />
       <FilterSurface>
       {t.staleError && <Notice tone="warn" live>Couldn&apos;t refresh the permissions; showing the ones loaded before. {errorText(t.staleError)}</Notice>}
       {t.viewNotRemembered && <Notice>This filter selection works at this URL, but is too long to remember in navigation. Save a named view to reopen it.</Notice>}
       <FilterLayout busy={t.paging.busy} values={{ q: f.q, module: f.module }} defaults={FILTER_DEFAULTS} fields={FILTER_FIELDS}
         onApply={(values, options) => set(values, options)} filters={(draft, patch) => <>
           <FilterSearch label="Search permissions" value={draft.q} onChange={q => patch({ q })} placeholder="Permission name" />
-          <FilterChecks label="Module" value={draft.module} options={MODULE_OPTIONS} onChange={module => patch({ module })} />
+          <FilterChecks label="Module" value={draft.module} options={withCounts(MODULE_OPTIONS, t.facets?.module)} onChange={module => patch({ module })} />
         </>}>
       {({ summary }) => <Panel toolbar={<Toolbar end={<><SavedViewsMenu /><ColumnsMenu columns={COLUMNS} hidden={t.hidden} onChange={t.setHidden} /></>}>{null}</Toolbar>}
         flush icon={SecureIcon} title="All permissions" count={t.count} description="Grant them to roles on each role's page">
@@ -92,10 +94,10 @@ export function PermissionsPage() {
       </FilterLayout>
       </FilterSurface>
       {adding && (
-        <ConfirmActionDialog open onOpenChange={(o) => { if (!o) setAdding(false); }} auditFields={false} reasons={[]} title="Add permissions"
+        <ConfirmActionDialog open onOpenChange={(o) => { if (!o) setAdding(false); }} auditFields={false} reasons={[]} title="Create permissions"
           description="Each name is the module and an action, for example audit.export."
           impact={["The new names appear in this list, and Superadmin holds them at once.", "Give them to other roles on each role's page: each one gets its own column in the matrix."]}
-          actionLabel="Add permissions" onConfirm={add}
+          actionLabel="Create permissions" onConfirm={add}
           lead={<>
             <Field id="perm-module" label="Module" required>
               <Select id="perm-module" value={module} onChange={(e) => setModule(e.target.value)}>

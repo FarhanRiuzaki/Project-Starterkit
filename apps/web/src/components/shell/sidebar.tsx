@@ -7,32 +7,69 @@ import { Icon } from "@starterkit/ui/ui/icon";
 import { SidebarCollapseIcon, SidebarExpandIcon } from "@starterkit/ui/ui/icons";
 import { ScrollArea } from "@starterkit/ui/ui/scroll-area";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@starterkit/ui/ui/tooltip";
+import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactNode, useCallback, useEffect, useRef } from "react";
+import type { Page } from "@starterkit/shared/contracts/common";
+import { api } from "@/lib/client/api";
 import { useAuth } from "@/lib/client/auth-context";
 import { usePrefs } from "@/lib/client/prefs-context";
-import { activeChild, isActive, navFor } from "@/lib/shared/nav";
+import { activeChild, NAV, navFor, onItem, spaceEntry } from "@/lib/shared/nav";
 import { viewHref } from "@/lib/shared/prefs";
+import { spaceOptions } from "@/lib/shared/queries";
 import { goKeys } from "@/lib/shared/shortcuts";
 import { NavGlyph } from "./nav-icon";
 import { AccountMenu } from "./account-menu";
 import { SidebarRailMenu } from "./sidebar-rail-menu";
 
+/** The caller's spaces (the switcher's list, prefetched by the (main) layout; useSpaces reads the same key). */
+function useSpaceList() {
+  const { key, url } = spaceOptions();
+  return useQuery({ queryKey: key, queryFn: () => api<Page<{ id: string }>>(url) }).data;
+}
+
+/**
+ * True once the caller's spaces are known to be none. Unknown (loading, failed) counts as having one, so the nav never
+ * drops a group on a hiccup.
+ */
+export function useNoSpace(): boolean {
+  return useSpaceList()?.total === 0;
+}
+
+/**
+ * Where a navigation link goes: `viewHref` (the view last left there), and for a space entry (/spaces) straight to the
+ * space page its entry would redirect to (`spaceEntry`, from the same list), so a click never stops on the redirect's
+ * empty page. The entry itself while the list is unknown.
+ */
+export function useNavHref(): (href: string) => string {
+  const { prefs } = usePrefs();
+  const spaces = useSpaceList()?.items;
+  const current = /^\/spaces\/([^/]+)/.exec(usePathname())?.[1] ?? null;
+  return useCallback((href) => {
+    const page = NAV.find((n) => n.href === href)?.space;
+    return viewHref((page && spaces && spaceEntry(page, spaces, prefs.space, current && decodeURIComponent(current))) || href, prefs);
+  }, [prefs, spaces, current]);
+}
+
 /**
  * Sidebar. 248 px from 1280 px (`xl`), collapsible to the 64 px icon rail (preference per viewer, kept in a cookie);
  * 768–1279 px it is always the rail, so the page never scrolls sideways; below 768 px it is not shown and the same
  * sections open from the top bar's menu button (MobileNav, a drawer). Sections come from
- * `navFor(perms)`: a link the viewer cannot open is not shown. An item's `children` (views of its page, or pages
+ * `navFor(perms, useNoSpace())`: a link the viewer cannot open is not shown, nor a space's pages while they are in no
+ * space. An item's `children` (views of its page, or pages
  * below it such as /ds/forms) open under it, on a guide line, while its page or one below it is open in the expanded
  * sidebar (≥ 1280 px); in the rail the item is a menu button listing them (SidebarRailMenu). Account controls live in the sidebar footer. The logo nodes come
- * from the server (AppShell), so the wordmark's path data stays out of the client bundle.
+ * from the server (AppShell), so the wordmark's path data stays out of the client bundle; `space` (the space switcher)
+ * sits under them.
  */
-export function Sidebar({ mark, wordmark }: { mark: ReactNode; wordmark: ReactNode }) {
+export function Sidebar({ mark, wordmark, space }: { mark: ReactNode; wordmark: ReactNode; space?: ReactNode }) {
   const path = usePathname();
   const sp = useSearchParams();
   const { perms } = useAuth();
   const { prefs, update } = usePrefs();
+  const navHref = useNavHref();
+  const sections = navFor(perms, useNoSpace());
   const collapsed = prefs.sidebar === "collapsed";
   // The toggle swaps between two buttons, so the pressed one unmounts; hand keyboard focus to its counterpart.
   const toggleRef = useRef<HTMLButtonElement>(null);
@@ -60,17 +97,18 @@ export function Sidebar({ mark, wordmark }: { mark: ReactNode; wordmark: ReactNo
           </button>
         )}
       </div>
+      {space && <div className="mt-3">{space}</div>}
       <div aria-hidden="true" className="mx-1.5 mt-3 border-t border-line" />
       <nav data-slot="sidebar-nav" aria-label="Menu" className="mt-1 flex min-h-0 flex-1 flex-col">
         <ScrollArea className="-mx-1 px-1" thumbClassName="-right-2">
-        {navFor(perms).map((s, si) => (
+        {sections.map((s, si) => (
           <div key={s.id} role="group" aria-labelledby={`nav-section-${s.id}`} className={cn("grid gap-0.5", si > 0 && "mt-3")}>
             {/* The rail has no group labels: a hairline separates the groups instead. */}
             {si > 0 && <div aria-hidden="true" className={cn("mx-2 mb-2 border-t border-line", !collapsed && "xl:hidden")} />}
             {/* Hidden in the rail, still names the group (aria-labelledby reads hidden text). */}
             <span key={`${s.id}-${collapsed}`} id={`nav-section-${s.id}`} className={cn("eyebrow hidden px-2.5 pt-2 pb-2 text-fg-3", label("xl:block"))}>{s.label}</span>
             {s.items.map((n) => {
-              const active = isActive(path, n.href);
+              const active = onItem(path, n);
               const child = active ? activeChild(n, path, sp) : null;
               return (
                 <div key={n.href} className="grid gap-0.5">
@@ -79,7 +117,7 @@ export function Sidebar({ mark, wordmark }: { mark: ReactNode; wordmark: ReactNo
                   <TooltipTrigger asChild>
                     {/* aria-label: the text label is hidden in the rail; the link keeps its name. */}
                     {/* With a child view open (expanded sidebar), the child carries the highlight and the item just reads fg. */}
-                    <Link href={viewHref(n.href, prefs)} aria-label={n.label} aria-current={active && !(child && !collapsed) ? "page" : undefined}
+                    <Link href={navHref(n.href)} aria-label={n.label} aria-current={active && !(child && !collapsed) ? "page" : undefined}
                       className={cn("relative flex h-9 items-center justify-center gap-2.5 rounded-md border px-2.5 text-body text-fg-2 transition-colors duration-(--dur-fast)",
                         square, !collapsed && "xl:h-8 xl:justify-start xl:text-body-sm",
                         !!n.children?.length && "hidden xl:flex",

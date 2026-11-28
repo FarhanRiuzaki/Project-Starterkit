@@ -9,6 +9,7 @@ import { Select } from "../ui/select";
 import { Skeleton } from "../ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../ui/table";
 import { pageCount } from "../lib/paging";
+import { InfoTip } from "./info-tip";
 import { Pagination } from "./pagination";
 import { EmptyState, ErrorState } from "./states";
 
@@ -16,9 +17,16 @@ export type Column<T> = {
   key: string; header: string; cell: (r: T) => ReactNode;
   /** Shown in the header cell instead of `header` (e.g. a select-all checkbox); `header` still names the column elsewhere. */
   headerCell?: ReactNode;
+  /** What the column means, behind an ⓘ after its header (one or two plain sentences; design-system §5.7). */
+  help?: ReactNode;
   /** Server-sorted column: the header button toggles `sort` (with `aria-sort`); the rows are never re-sorted here. */
   sortable?: boolean;
-  align?: "left" | "right"; className?: string;
+  align?: "left" | "right" | "center"; className?: string;
+  /**
+   * Sticks to the left while the table scrolls sideways, after the one before it: give it to the leading columns, in a
+   * run from the first (Status, Name, Owner). Without any, the first column (the row's identity) sticks.
+   */
+  sticky?: boolean;
   /**
    * Place on a phone card (below 768 px, stacked rows): `title` = the card's heading (exactly one column), `meta` =
    * a label–value line (the header is the label), `hidden` = not on the card, `lead` = a control left of the title (the
@@ -27,7 +35,27 @@ export type Column<T> = {
   mobile?: MobileRole;
   /** `false`: the viewer can't hide it (ColumnsMenu). The phone card's title and lead never can. */
   hideable?: boolean;
+  /** Off until the viewer turns it on in ColumnsMenu (P11: at most 7 columns show at 1440 px; the rest start here). */
+  defaultHidden?: boolean;
 };
+
+/**
+ * The viewer's column choice as changes against the defaults: `shown` = `defaultHidden` columns turned on, `hidden` =
+ * the others turned off. Kept as changes, so a column added later as `defaultHidden` starts hidden for everyone who
+ * hasn't shown it, whatever else they chose.
+ */
+export type ColumnChoice = { shown: readonly string[]; hidden: readonly string[] };
+
+/** The columns to hide: the `defaultHidden` ones the viewer didn't show, and the others the viewer hid (`undefined` = no choice). */
+export const hiddenColumns = <T,>(choice: ColumnChoice | undefined, columns: readonly Column<T>[]): readonly string[] =>
+  columns.filter((c) => (c.defaultHidden ? !choice?.shown.includes(c.key) : !!choice?.hidden.includes(c.key))).map((c) => c.key);
+
+/** The choice that hides exactly `hidden`; `null` when that is the defaults (nothing to keep, "Reset to default"). */
+export function columnChoice<T>(hidden: readonly string[], columns: readonly Column<T>[]): ColumnChoice | null {
+  const shown = columns.filter((c) => c.defaultHidden && !hidden.includes(c.key)).map((c) => c.key);
+  const off = columns.filter((c) => !c.defaultHidden && hidden.includes(c.key)).map((c) => c.key);
+  return shown.length || off.length ? { shown, hidden: off } : null;
+}
 
 /** Whether ColumnsMenu may hide this column: not the identity (mobile title), not the row checkbox (lead), not `hideable: false`. */
 export const canHide = <T,>(c: Column<T>, role: MobileRole) => c.hideable !== false && role !== "title" && role !== "lead";
@@ -69,18 +97,20 @@ const MetaLabel = ({ children }: { children: ReactNode }) => <span className="w-
 /**
  * Sticky parts (NN/g data tables: freeze the header and the identity column). The header row sticks to the top of the
  * window from 768 px (the table box isn't a scroll container while the table fits, ui/table.tsx). While the table
- * scrolls sideways inside its card (`data-scrolls` on the box), the row checkbox and the first column stick to its
- * left edge (`--lead-w` = the checkbox column's width) and the row actions to its right, each with a hairline on its
- * inner side and an opaque background that follows the row's hover and selection.
+ * scrolls sideways inside its card (`data-scrolls` on the box), the row checkbox and the first column (or the leading
+ * `sticky` columns) stick to its left edge, each where the one before ends (`--stick-<n>` on the table, measured), and
+ * the row actions to its right; the last one on each side has a hairline on its inner side, and all an opaque
+ * background that follows the row's hover and selection. `left` is set inline (a var), so it only acts once sticky.
  */
 // Literal class names (Tailwind reads them from the source; a built string would not be generated).
 const STICK_BODY = "md:group-data-[scrolls=true]/scroll:bg-card md:group-data-[scrolls=true]/scroll:group-hover/row:bg-tray md:group-data-[scrolls=true]/scroll:group-data-[state=selected]/row:bg-row-selected";
 const STICK_HEAD = "md:group-data-[scrolls=true]/scroll:z-20";
-const STICK: Record<"lead" | "title" | "end", string> = {
-  lead: "md:group-data-[scrolls=true]/scroll:sticky md:group-data-[scrolls=true]/scroll:left-0 md:group-data-[scrolls=true]/scroll:z-1",
-  title: "md:group-data-[scrolls=true]/scroll:sticky md:group-data-[scrolls=true]/scroll:left-[var(--lead-w,0px)] md:group-data-[scrolls=true]/scroll:z-1 md:group-data-[scrolls=true]/scroll:border-r md:group-data-[scrolls=true]/scroll:border-r-line",
+const STICK: Record<"start" | "edge" | "end", string> = {
+  start: "md:group-data-[scrolls=true]/scroll:sticky md:group-data-[scrolls=true]/scroll:z-1",
+  edge: "md:group-data-[scrolls=true]/scroll:border-r md:group-data-[scrolls=true]/scroll:border-r-line",
   end: "md:group-data-[scrolls=true]/scroll:sticky md:group-data-[scrolls=true]/scroll:right-0 md:group-data-[scrolls=true]/scroll:z-1 md:group-data-[scrolls=true]/scroll:border-l md:group-data-[scrolls=true]/scroll:border-l-line",
 };
+const ALIGN = { left: undefined, right: "text-right", center: "text-center" } as const;
 
 export type SortDir = "asc" | "desc";
 
@@ -116,8 +146,9 @@ type Props<T> = {
   highlightScope?: string;
   /** Skeleton rows while loading (default 8; `server` paging uses its page size): match the loaded row count, no layout shift. */
   skeletonRows?: number;
-  /** Column keys the viewer hid (ColumnsMenu); a column that can't be hidden (`canHide`) stays. */
-  hidden?: readonly string[];
+  /** The viewer's column choice (ColumnsMenu, `ColumnChoice`); a column that can't be hidden (`canHide`) stays.
+   *  `undefined` = no choice saved: the `defaultHidden` columns are hidden. */
+  hidden?: ColumnChoice;
 };
 
 /**
@@ -139,15 +170,40 @@ type Props<T> = {
 export function DataTable<T>({ columns: all, rows, rowKey, label, loading, error, empty, sort, onSortChange, rowActions, paging, isSelected, rowHeight = "default", highlightNew = false, highlightScope, skeletonRows, hidden }: Props<T>) {
   const fresh = useNewKeys(rows.map(rowKey), { enabled: highlightNew, scope: highlightScope });
   const allRoles = mobileRoles(all);
-  const keep = all.map((c, i) => !hidden?.includes(c.key) || !canHide(c, allRoles[i]!));
+  const hide = hiddenColumns(hidden, all);
+  const keep = all.map((c, i) => !hide.includes(c.key) || !canHide(c, allRoles[i]!));
   const columns = all.filter((_, i) => keep[i]);
   const roles = allRoles.filter((_, i) => keep[i]);
-  // While scrolling sideways the row's first column (after the row checkbox, if any) sticks: it says which row this is.
+  // While scrolling sideways the row checkbox and the row's first column stick (it says which row this is), or the
+  // leading run of `sticky` columns instead of that first one.
   const firstAt = roles[0] === "lead" ? 1 : 0;
-  const stickAt = (i: number): "lead" | "title" | null => (i === 0 && roles[0] === "lead" ? "lead" : i === firstAt ? "title" : null);
-  const leadRef = useRef<HTMLTableCellElement>(null);
-  // Where the sticky identity column starts: right of the checkbox column (set on the table, read by STICK.title).
-  useEffect(() => { const th = leadRef.current; th?.closest("table")?.style.setProperty("--lead-w", `${th.offsetWidth}px`); });
+  let runEnd = firstAt;
+  while (columns[runEnd]?.sticky) runEnd++;
+  const sticks = [...(firstAt ? [0] : []), ...(runEnd > firstAt ? columns.slice(firstAt, runEnd).map((_, j) => firstAt + j) : [firstAt])];
+  /** Column `i`'s place among the sticky ones (its `--stick-<n>`), or -1. */
+  const stickAt = (i: number) => sticks.indexOf(i);
+  const stickClass = (i: number) => stickAt(i) < 0 ? undefined : cn(STICK.start, stickAt(i) === sticks.length - 1 && STICK.edge);
+  const stickStyle = (i: number) => (stickAt(i) < 0 ? undefined : { left: `var(--stick-${stickAt(i)}, 0px)` });
+  const stickRefs = useRef<(HTMLTableCellElement | null)[]>([]), endRef = useRef<HTMLTableCellElement>(null), stickCount = sticks.length;
+  // Where each sticky column starts (the widths of those before it; on the table, read by their `left`), and how wide
+  // the sticky parts are on each side (on the frame, read by Table's fades), so a fade starts past them (owner 24 Nov).
+  useEffect(() => {
+    stickRefs.current.length = stickCount; // fewer sticky columns than last render (a column hidden)
+    const table = stickRefs.current.find(Boolean)?.closest("table");
+    const frame = table?.closest<HTMLElement>('[data-slot="table-frame"]');
+    if (!table || !frame) return;
+    const measure = () => {
+      let at = 0;
+      stickRefs.current.forEach((th, n) => { table.style.setProperty(`--stick-${n}`, `${at}px`); at += th?.offsetWidth ?? 0; });
+      frame.style.setProperty("--table-stick", `${at}px`);
+      frame.style.setProperty("--table-stick-end", `${endRef.current?.offsetWidth ?? 0}px`);
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(table);
+    return () => ro.disconnect();
+  });
   const sortId = useId();
   const topRef = useRef<HTMLDivElement>(null);
   // Fokus ke atas tabel hanya bila halaman benar-benar berganti ke target (kedaluwarsa 3 dtk bila diabaikan).
@@ -236,22 +292,23 @@ export function DataTable<T>({ columns: all, rows, rowKey, label, loading, error
       <Table aria-label={label} aria-busy={showSkeleton || showBusy || undefined} data-status-static="" role="table" className="max-md:block">
         <TableHeader role="rowgroup" className="max-md:hidden">
           <TableRow role="row" className="hover:bg-transparent">
-            {columns.map((c) => {
+            {columns.map((c, i) => {
               const active = sort?.key === c.key;
               const sortIcon = !active ? ChevronsUpDownIcon : sort?.dir === "asc" ? ArrowUpIcon : ArrowDownIcon;
               return (
-                <TableHead key={c.key} ref={stickAt(columns.indexOf(c)) === "lead" ? leadRef : undefined} role="columnheader"
-                  className={cn("bg-tray md:sticky md:top-0 md:z-10", c.align === "right" && "text-right", c.className, stickAt(columns.indexOf(c)) && cn(STICK[stickAt(columns.indexOf(c))!], STICK_HEAD))}
+                <TableHead key={c.key} ref={stickAt(i) < 0 ? undefined : (el) => { stickRefs.current[stickAt(i)] = el; }} role="columnheader" style={stickStyle(i)}
+                  className={cn("bg-tray md:sticky md:top-0 md:z-10", ALIGN[c.align ?? "left"], c.className, "font-sans text-label", stickClass(i) && cn(stickClass(i), STICK_HEAD))}
                   aria-sort={active ? (sort?.dir === "asc" ? "ascending" : "descending") : undefined}>
                   {c.sortable && onSortChange ? (
-                    <button type="button" onClick={() => toggle(c)} className={cn("inline-flex cursor-pointer items-center gap-1 rounded-xs hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary outline-none", active && "text-fg-2")}>
+                    <button type="button" onClick={() => toggle(c)} className={cn("inline-flex cursor-pointer items-center gap-1 rounded-xs hover:text-fg focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-primary outline-none", active && "text-fg-2")}>
                       {c.header}<Icon icon={sortIcon} className="size-3" />
                     </button>
                   ) : c.headerCell ?? c.header}
+                  {c.help && <InfoTip label={c.header}>{c.help}</InfoTip>}
                 </TableHead>
               );
             })}
-            {rowActions && <TableHead role="columnheader" className={cn("bg-tray md:sticky md:top-0 md:z-10", STICK.end, STICK_HEAD)}><span className="sr-only">Actions</span></TableHead>}
+            {rowActions && <TableHead ref={endRef} role="columnheader" className={cn("bg-tray md:sticky md:top-0 md:z-10", STICK.end, STICK_HEAD)}><span className="sr-only">Actions</span></TableHead>}
           </TableRow>
         </TableHeader>
         <TableBody ref={bodyRef} role="rowgroup" onFocus={onRowFocus} className={cn("max-md:block", loadedLate && "animate-reveal-in", server && "transition-opacity duration-(--dur-fast)", showBusy && "opacity-60")}>
@@ -264,8 +321,8 @@ export function DataTable<T>({ columns: all, rows, rowKey, label, loading, error
                   data-new={isNew ? "true" : undefined}
                   className={cn(CARD_ROW, isNew && "motion-safe:animate-row-new")}>
                   {columns.map((c, i) => (
-                    <TableCell key={c.key} role="cell" data-mobile={roles[i]}
-                      className={cn("max-w-80", rowHeight === "identity" && "h-(--row-h-identity)", c.align === "right" && "text-right tabular", c.className, stickAt(i) && cn(STICK[stickAt(i)!], STICK_BODY), CARD_CELL, CARD_PLACE[roles[i]!])}>
+                    <TableCell key={c.key} role="cell" data-mobile={roles[i]} style={stickStyle(i)}
+                      className={cn("max-w-80", rowHeight === "identity" && "h-(--row-h-identity)", ALIGN[c.align ?? "left"], c.align === "right" && "tabular", c.className, stickClass(i) && cn(stickClass(i), STICK_BODY), CARD_CELL, CARD_PLACE[roles[i]!])}>
                       {roles[i] === "meta" && <MetaLabel>{c.header}</MetaLabel>}{c.cell(r)}
                     </TableCell>
                   ))}

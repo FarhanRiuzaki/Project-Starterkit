@@ -3,12 +3,12 @@
 import { selectionValues } from "@starterkit/shared/filter-selection";
 import { BarChart, BreakdownCard, CHART_HEIGHT, HBarChart, Heatmap } from "@starterkit/ui/charts";
 import {
-  ActionMenu, Avatar, BlockedButton, BulkActionBar, CategoryChip, ColumnsMenu, ConfirmActionDialog, CopyValue, DataRegion, DataTable, FilterChecks, FilterLayout, FilterSearch,
+  ActionMenu, Avatar, BlockedButton, BulkActionBar, CategoryChip, type ColumnChoice, ColumnsMenu, CompareCard, ConfirmActionDialog, CopyValue, DataRegion, DataTable, FilterChecks, FilterLayout, FilterSearch,
   LazyMount, Panel, ProgressBar, RelativeTime, Segmented, StatusChip, Toolbar, Truncate, UserCard,
   type Column, type SortDir,
 } from "@starterkit/ui/ds";
 import { APP_TIME_ZONE_LABEL, formatCompact, formatNumber } from "@starterkit/ui/lib/format";
-import { HEALTH, type Health } from "@starterkit/ui/lib/status";
+import { HEALTH, type Health, toStatusTone } from "@starterkit/ui/lib/status";
 import { Button } from "@starterkit/ui/ui/button";
 import { Icon } from "@starterkit/ui/ui/icon";
 import { HeatmapIcon, MoreIcon, SessionsIcon, UsersIcon } from "@starterkit/ui/ui/icons";
@@ -25,8 +25,8 @@ const MATRIX_ALLOWED: ReadonlySet<string> = new Set(MATRIX_MODULES.flatMap((m) =
   .filter((p) => p !== "role.delete" && p !== "permission.create"));
 const MATRIX_START = ["user.view", "user.create", "user.edit", "role.view", "role.delete", "audit.view"];
 
-const HEALTHS = ["healthy", "degraded", "down", "stopped", "unknown"] as const satisfies readonly Health[];
-const LEGEND = HEALTHS.map((h) => ({ health: h, label: HEALTH[h].label, description: HEALTH[h].description }));
+const HEALTHS = ["healthy", "progress", "degraded", "down", "stopped", "unknown"] as const satisfies readonly Health[];
+const LEGEND = HEALTHS.map((h) => ({ health: toStatusTone(h), label: HEALTH[h].label, description: HEALTH[h].description }));
 const REGION_STATES = ["data", "loading", "empty", "error", "stale"] as const;
 const EMPTY = { icon: SessionsIcon, title: "No sessions yet", description: "Sessions appear here after someone signs in." };
 const ROLES = [{ value: "", label: "Any" }, { value: "admin", label: "Admin" }, { value: "viewer", label: "Viewer" }] as const;
@@ -43,7 +43,7 @@ export function DataSections() {
   const [role, setRole] = useState("");
   const [server, setServer] = useState({ page: 1, pageSize: 15, sort: { key: "name", dir: "asc" as SortDir } });
   const [perms, setPerms] = useState<ReadonlySet<string>>(() => new Set(MATRIX_START));
-  const [hidden, setHidden] = useState<string[]>([]);
+  const [hidden, setHidden] = useState<ColumnChoice | undefined>(undefined);
   const [count, setCount] = useState(3), [confirm, setConfirm] = useState(false);
   const [region, setRegion] = useState<(typeof REGION_STATES)[number]>("data");
   const [parts, setParts] = useState<(typeof REGION_STATES)[number]>("data"), [step, setStep] = useState(0);
@@ -56,7 +56,7 @@ export function DataSections() {
           <span className="grid min-w-0"><Truncate title={r.name}><span className="font-medium text-fg">{r.name}</span></Truncate><span className="truncate font-mono text-caption text-fg-3">{r.email}</span></span>
         </span>
       ) },
-    { key: "status", header: "Status", sortable: true, cell: (r) => <StatusChip health={r.status} label={HEALTH[r.status].label} description={HEALTH[r.status].description} /> },
+    { key: "status", header: "Status", sortable: true, cell: (r) => <StatusChip health={toStatusTone(r.status)} label={HEALTH[r.status].label} description={HEALTH[r.status].description} /> },
     { key: "city", header: "City", sortable: true, cell: (r) => r.city },
     { key: "seen", header: "Last seen", align: "right", cell: (r) => <span className="tabular">{r.lastSeen}</span> },
   ];
@@ -76,7 +76,7 @@ export function DataSections() {
         </>}>
       {({ summary }) => <Panel flush icon={UsersIcon} title="Users" count="12,345" legend={LEGEND}
         description="Sample data; live filters with selected-option badges and removable chips"
-        toolbar={<Toolbar end={<><ColumnsMenu columns={columns} hidden={hidden} onChange={setHidden} /></>}>{null}</Toolbar>}>
+        toolbar={<Toolbar end={<><ColumnsMenu columns={columns} hidden={hidden} onChange={(h) => setHidden(h ?? undefined)} /></>}>{null}</Toolbar>}>
         {summary}
         <DataTable label="Sample users" rowHeight="identity" columns={columns} hidden={hidden} rows={rows.slice(0, server.pageSize)} rowKey={(r) => r.id}
           isSelected={(r) => r.id === "row-2"} empty={EMPTY} sort={server.sort} onSortChange={(sort) => setServer((s) => ({ ...s, page: 1, sort }))}
@@ -107,6 +107,12 @@ export function DataSections() {
       </div>
 
       <section id="ds-data" className="grid scroll-mt-20 gap-6" aria-label="Data compositions">
+        <CompareCard title="Profile and directory" sides={["Profile", "Directory"]} rows={[
+          { label: "Seats", a: "25", b: "20", delta: "5", differs: true },
+          { label: "Email", a: "alex@example.com", b: "alex@example.com", differs: false },
+          { label: "Username", a: "alex.morgan", b: "alex.morgan", differs: false },
+          { label: "Role", a: <CategoryChip label="Admin" slot={1} />, b: <CategoryChip label="Admin" slot={1} />, differs: false },
+        ]} />
         <div className="grid min-w-0 grid-cols-1 gap-6 xl:grid-cols-2"><UserCard name="Alex Morgan" email="alex@example.com" badges={<CategoryChip label="Admin" slot={1} />} detail="Password + 2FA" activity={`Today, 09:41 ${APP_TIME_ZONE_LABEL}`} actions={<Button variant="ghost" size="icon" aria-label="Sample user actions" onClick={sample}><Icon icon={MoreIcon} /></Button>} /><Panel title="Values and progress"><div className="grid gap-5"><CopyValue label="sample key" value="sample-key-7K2A" /><RelativeTime at={Date.UTC(2026, 10, 7, 2, 41)} now={Date.UTC(2026, 10, 7, 2, 46)} /><ProgressBar label="Import progress" value={64} /><div className="flex items-center gap-3"><Avatar name="Alex Morgan" /><Avatar name="Priya Shah" /><Avatar name="Noor Chen" /></div></div></Panel></div>
         <BulkActionBar selectionLabel={`${count} users selected`} scope="Selection applies to this page. Deactivation requires confirmation." onClear={() => setCount(0)}><BlockedButton reason={count ? null : "Select at least one user."} variant="destructive" onClick={() => setConfirm(true)}>Deactivate sample</BlockedButton><Button variant="secondary" onClick={() => setCount(3)}>Select sample rows</Button></BulkActionBar>
         <ConfirmActionDialog open={confirm} onOpenChange={setConfirm} title={`Deactivate ${count} sample users?`} description="This changes the preview only. In the app, selected users would lose access." impact={[`${count} sample users lose access.`]} reasons={[]} auditFields={false} actionLabel="Deactivate sample users" onConfirm={async () => { setCount(0); setConfirm(false); sample(); }} />

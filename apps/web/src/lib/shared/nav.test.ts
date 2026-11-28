@@ -1,19 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { activeChild, crumbs, isActive, isSubPage, NAV, navFor, pagePerm, type NavItem } from "./nav";
+import { activeChild, crumbs, isActive, isSubPage, NAV, navFor, onItem, pagePerm, spaceEntry, type NavItem } from "./nav";
 import { DEFAULT_PREFS, viewHref } from "./prefs";
 import { PERMISSIONS } from "@starterkit/shared/permissions";
 
 const labels = (perms: Parameters<typeof navFor>[0]) => navFor(perms).flatMap((s) => s.items.map((i) => i.label));
 
 describe("navFor", () => {
-  it("user.view sees Dashboard, Users, Design system, Profile only", () => {
-    expect(labels(new Set(["user.view"]))).toEqual(["Dashboard", "Users", "Design system", "Profile"]);
+  it("user.view sees Dashboard, Approvals, Members, Users, Design system, Profile only", () => {
+    expect(labels(new Set(["user.view"]))).toEqual(["Dashboard", "Approvals", "Members", "Users", "Design system", "Profile"]);
   });
 
   it("no permissions: items without a permission only; empty groups disappear", () => {
     const sections = navFor(new Set());
-    expect(sections.map((s) => s.id)).toEqual(["main", "personal"]);
-    expect(labels(new Set())).toEqual(["Dashboard", "Design system", "Profile"]);
+    expect(sections.map((s) => s.id)).toEqual(["main", "space", "personal"]);
+    expect(labels(new Set())).toEqual(["Dashboard", "Approvals", "Members", "Design system", "Profile"]);
   });
 
   it("all permissions: every item, the brief's eight keeping their order (a new module's item goes anywhere between)", () => {
@@ -27,6 +27,40 @@ describe("navFor", () => {
   it("shortcuts are unique", () => {
     const keys = NAV.map((n) => n.shortcut).filter(Boolean);
     expect(new Set(keys).size).toBe(keys.length);
+  });
+});
+
+describe("space group", () => {
+  const S = "/spaces/5b0c1f2e-0000-4000-8000-000000000000";
+  it("in no space the Space group is gone, other permitted items stay; a space.manage holder keeps it (Create space on /spaces)", () => {
+    expect(navFor(new Set(), true).map((s) => s.id)).toEqual(["main", "personal"]);
+    expect(navFor(new Set(["space.manage"]), true).map((s) => s.id)).toContain("space");
+    expect(navFor(new Set(), false).map((s) => s.id)).toContain("space");
+  });
+  it("Members (G E) is the entry /spaces, active there and on a space's members page and below", () => {
+    const m = NAV.find((n) => n.space === "members")!;
+    expect([m.label, m.href, m.shortcut, m.group, m.perm]).toEqual(["Members", "/spaces", "G E", "space", null]);
+    for (const p of ["/spaces", `${S}/members`, `${S}/members/x`]) expect(onItem(p, m), p).toBe(true);
+    for (const p of ["/spacesx", `${S}/membersx`, "/users"]) expect(onItem(p, m), p).toBe(false);
+  });
+  it("a space's page is its nav page itself (the space is in the switcher); /spaces names nothing", () => {
+    const all = new Set(PERMISSIONS);
+    expect(crumbs(`${S}/members`, all).map((c) => c.label)).toEqual(["Members"]);
+    expect(crumbs("/spaces", all)).toEqual([]);
+    expect(isSubPage(`${S}/members`)).toBe(false);
+    expect(pagePerm(`${S}/members`)).toBeNull(); // membership: the API decides (page-guard openSpace)
+  });
+});
+
+describe("spaceEntry: where the space entry opens (its redirect and the navigation's link)", () => {
+  const [A, B, C] = [{ id: "a" }, { id: "b" }, { id: "c" }];
+  it("the space being viewed, else the remembered one while it is listed, else the first; none: null", () => {
+    expect(spaceEntry("members", [A, B, C], "b")).toBe("/spaces/b/members");
+    expect(spaceEntry("members", [A, B, C], "b", "c")).toBe("/spaces/c/members");
+    expect(spaceEntry("members", [B, A], "gone")).toBe("/spaces/b/members");
+    expect(spaceEntry("members", [A], "a", "gone")).toBe("/spaces/a/members");
+    expect(spaceEntry("members", [], null)).toBeNull();
+    expect(spaceEntry("members", [{ id: "a/b" }], null)).toBe("/spaces/a%2Fb/members");
   });
 });
 
@@ -93,7 +127,7 @@ describe("nav children", () => {
       ["Feedback", "/ds/feedback"], ["Data display", "/ds/data"], ["Illustrations", "/ds/visuals"], ["Motion", "/ds/motion"],
     ]);
     expect(ds.children?.some((c) => c.icon)).toBe(false);
-    expect(NAV.filter((n) => n.children).map((n) => n.href)).toEqual(["/ds"]);
+    expect(NAV.filter((n) => n.children).map((n) => n.href)).toEqual(["/approvals", "/integrations", "/workflows", "/ds"]);
   });
   it("a sub-route child is active on its path and below it; the child on the parent's path only on that exact path", () => {
     expect(activeChild(ds, "/ds", none)?.label).toBe("Overview");
@@ -121,5 +155,29 @@ describe("nav children", () => {
     expect(crumbs("/ds/forms", new Set()).map((c) => [c.label, c.href])).toEqual([["Design system", "/ds"]]);
     expect([isSubPage("/ds"), isSubPage("/ds/forms")]).toEqual([false, true]);
     expect(pagePerm("/ds/motion")).toBeNull();
+  });
+});
+
+describe("Open API", () => {
+  it("one item under Access for integration.view, its connectors and call log as children; every page below needs integration.view", () => {
+    const o = NAV.find((n) => n.href === "/integrations")!;
+    expect([o.label, o.group, o.perm, o.children?.map((c) => c.href)]).toEqual(["Open API", "access", "integration.view", ["/integrations", "/integrations/calls"]]);
+    for (const p of ["/integrations", "/integrations/calls", "/integrations/0190f5a0-0000-7000-8000-000000000001"]) expect(pagePerm(p)).toBe("integration.view");
+    expect(labels(new Set(["user.view"]))).not.toContain("Open API");
+  });
+});
+
+describe("Approvals and Workflows", () => {
+  it("Approvals is for everyone, its views Waiting for me and All requests; Workflows needs workflow.view, its library and approval rules", () => {
+    const a = NAV.find((n) => n.href === "/approvals")!;
+    expect([a.group, a.perm, a.shortcut]).toEqual(["main", null, "G V"]);
+    expect(activeChild(a, "/approvals", new URLSearchParams("mine=1"))?.label).toBe("Waiting for me");
+    expect(activeChild(a, "/approvals", new URLSearchParams("status=pending"))?.label).toBe("All requests");
+    const w = NAV.find((n) => n.href === "/workflows")!;
+    expect([w.group, w.perm, w.shortcut]).toEqual(["access", "workflow.view", "G W"]);
+    expect(activeChild(w, "/workflows/rules", new URLSearchParams())?.label).toBe("Approval rules");
+    for (const p of ["/workflows", "/workflows/rules", "/workflows/0190f5a0-0000-7000-8000-000000000001"]) expect(pagePerm(p)).toBe("workflow.view");
+    expect(pagePerm("/approvals/0190f5a0-0000-7000-8000-000000000001")).toBeNull();
+    expect(labels(new Set(["user.view"]))).not.toContain("Workflows");
   });
 });

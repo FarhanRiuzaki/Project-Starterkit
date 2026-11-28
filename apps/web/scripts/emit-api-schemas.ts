@@ -12,14 +12,18 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { ACTION_LABEL } from "@starterkit/shared/audit";
+import * as approvals from "@starterkit/shared/contracts/approvals";
 import * as audit from "@starterkit/shared/contracts/audit";
 import * as auth from "@starterkit/shared/contracts/auth";
 import * as common from "@starterkit/shared/contracts/common";
 import * as dashboard from "@starterkit/shared/contracts/dashboard";
+import * as integrations from "@starterkit/shared/contracts/integrations";
 import * as me from "@starterkit/shared/contracts/me";
 import * as projects from "@starterkit/shared/contracts/projects";
 import * as rbac from "@starterkit/shared/contracts/rbac";
+import * as spaces from "@starterkit/shared/contracts/spaces";
 import * as users from "@starterkit/shared/contracts/users";
+import * as workflows from "@starterkit/shared/contracts/workflows";
 
 export const SCHEMA_DIR = path.resolve(import.meta.dirname, "../../../docs/api/schemas");
 
@@ -36,19 +40,28 @@ const COMPOSED = {
   UserPage: pageOf(users.UserRowDto),
   RoleOptionPage: pageOf(rbac.RoleOption),
   SessionPage: pageOf(me.SessionDto),
+  TrustedDevicePage: pageOf(me.TrustedDeviceDto),
+  SpacePage: pageOf(spaces.SpaceRowDto),
+  SpaceMemberPage: pageOf(spaces.SpaceMemberDto),
+  SpaceCandidatePage: pageOf(spaces.SpaceCandidateDto),
+  UserSpacePage: pageOf(spaces.UserSpaceDto),
   SavedViewPage: pageOf(me.SavedViewDto),
   RolePage: pageOf(rbac.RoleDto),
   PermissionPage: pageOf(rbac.PermissionDto),
   ActivityPage: pageOf(audit.ActivityDto),
   AuthLogPage: pageOf(audit.AuthLogDto),
   ProjectPage: pageOf(projects.ProjectDto),
+  ApprovalPage: pageOf(approvals.ApprovalRowDto),
+  WorkflowPage: pageOf(workflows.WorkflowRowDto),
+  ConnectorPage: pageOf(integrations.ConnectorRowDto),
+  ConnectorCallPage: pageOf(integrations.ConnectorCallRowDto),
   OkDto: z.object({ ok: z.literal(true) }),
   TemporaryPasswordDto: z.object({ temporaryPassword: z.string() }),
 };
 
 /** File name → file text, for every zod schema the contract modules export plus the composed ones. */
 export function apiSchemas(): Record<string, string> {
-  const named = [audit, auth, common, dashboard, me, projects, rbac, users, COMPOSED].flatMap((m) => Object.entries(m));
+  const named = [approvals, audit, auth, common, dashboard, integrations, me, projects, rbac, spaces, users, workflows, COMPOSED].flatMap((m) => Object.entries(m));
   const out: Record<string, string> = {};
   for (const [name, schema] of named) {
     if (!(schema instanceof z.ZodType)) continue;
@@ -70,6 +83,7 @@ export const ACTION_SHAPES: Record<string, [target: string, before: string, afte
   "user.assign_role": ["user", "`{ roles }`", "`{ roles }` (bulk assign)"],
   "user.reset_password": ["user", "–", "– (the temporary password is never recorded)"],
   "user.session_end": ["user", "–", "`{ session: device }`"],
+  "user.device_revoke": ["user", "–", "`{ device: label }`"],
   "role.create": ["role", "–", "`{ name, added: permissions, removed: [] }`"],
   "role.update": ["role", "`{ name }` (before)", "`{ name, added, removed }` (effective change only)"],
   "role.delete": ["role", "`{ name, permissions }`", "–"],
@@ -79,12 +93,50 @@ export const ACTION_SHAPES: Record<string, [target: string, before: string, afte
   "me.connect": ["user (self)", "–", "`{ provider }`"],
   "me.disconnect": ["user (self)", "`{ provider }`", "–"],
   "me.session_end": ["session (label: device)", "–", "–"],
+  "me.device_revoke": ["device (label: device)", "–", "–"],
   "me.2fa_setup": ["user (self)", "–", "– (the secret is never recorded)"],
   "me.2fa_enable": ["user (self)", "–", "– (recovery codes are never recorded)"],
   "me.2fa_disable": ["user (self)", "–", "–"],
   "project.create": ["project", "–", "the new project ([ProjectDto](schemas/ProjectDto.json))"],
   "project.update": ["project", "changed fields only, of `name`, `description`, `status`", "the same fields, new values"],
   "project.delete": ["project", "the project ([ProjectDto](schemas/ProjectDto.json))", "–"],
+  "space.create": ["space", "–", "the new space ([SpaceDto](schemas/SpaceDto.json))"],
+  "space.update": ["space", "changed fields only, of `name`, `status`", "the same fields, new values"],
+  "space.member_set": ["space", "`{ user: { id, name }, roles }` (`[]` for a new member)", "`{ user: { id, name }, roles }`"],
+  "space.member_remove": ["space", "`{ user: { id, name }, roles }`", "–"],
+  "workflow.create": ["workflow", "–", "`{ name, levels }` (levels: how many)"],
+  "workflow.save": ["workflow", "–", "`{ version, levels }`; a new draft: `{ version, from }` (the live version it copies)"],
+  "workflow.submit": ["workflow", "–", "`{ version }`"],
+  "workflow.publish": ["workflow", "–", "`{ version, comment? }`, or `{ version, override }` (a Superadmin's own, the reason)"],
+  "workflow.reject": ["workflow", "–", "`{ version, comment }`"],
+  "workflow.discard": ["workflow", "`{ version }`", "–"],
+  "workflow.archive": ["workflow", "`{ archived: false }`", "`{ archived: true }`"],
+  "binding.save": ["approval_binding (id: `module.kind`, label: the trigger)", "–", "`{ version, spec }` (the draft, [BindingSpec](schemas/BindingSpec.json))"],
+  "binding.delete": ["approval_binding (id: `module.kind`, label: the trigger)", "`{ spec }` (the live binding)", "`{ version }` (a draft that removes it)"],
+  "binding.submit": ["approval_binding (id: `module.kind`, label: the trigger)", "–", "`{ version }`"],
+  "binding.publish": ["approval_binding (id: `module.kind`, label: the trigger)", "`{ spec }` (the binding before); – when there was none", "`{ version, spec, comment? }` (`spec` null: removed), or `{ version, spec, override }`"],
+  "binding.reject": ["approval_binding (id: `module.kind`, label: the trigger)", "–", "`{ version, comment }`"],
+  "binding.discard": ["approval_binding (id: `module.kind`, label: the trigger)", "`{ version }`", "–"],
+  "approval.request": ["approval_request (label: the subject)", "–", "`{ trigger, workflow, rule }`"],
+  "approval.approve": ["approval_request (label: the subject)", "–", "`{ level, of, note? }`; the last level adds `final: true` and what the trigger answered"],
+  "approval.reject": ["approval_request (label: the subject)", "–", "`{ level, note }`"],
+  "approval.override": ["approval_request (label: the subject)", "–", "`{ level, reason }` and what the trigger answered"],
+  "approval.cancel": ["approval_request (label: the subject)", "–", "`{ level }`; `reason` when its subject went (deleted)"],
+  "integration.create": ["connector", "–", "`{ name, operations }` (operations: how many)"],
+  "integration.save": ["connector", "–", "`{ version, operations }`; a new draft: `{ version, from }`"],
+  "integration.submit": ["connector", "–", "`{ version }`"],
+  "integration.publish": ["connector", "–", "`{ version, comment? }`, or `{ version, override }`"],
+  "integration.reject": ["connector", "–", "`{ version, comment }`"],
+  "integration.discard": ["connector", "`{ version }`", "–"],
+  "integration.secrets": ["connector", "–", "`{ environment, replaced }` (the names of the values replaced, never a value); production, approved: `comment?` or `override` (a Superadmin's own, the reason)"],
+  "integration.secrets_submit": ["connector", "–", "`{ environment, replaced }` (production: the change waits for another manager)"],
+  "integration.secrets_reject": ["connector", "–", "`{ environment, replaced, comment }`"],
+  "integration.secrets_discard": ["connector", "`{ environment, replaced }`", "–"],
+  "integration.disable": ["connector", "`{ disabled: false }`", "`{ disabled: true, reason }`"],
+  "integration.enable": ["connector", "`{ disabled: true }`", "`{ disabled: false }`"],
+  "integration.token_check": ["connector", "–", "`{ environment, ok }`"],
+  "integration.try": ["connector", "–", "`{ operation, outcome, status, externalId }`"],
+  "integration.call_reveal": ["connector_call (label: connector · operation)", "–", "`{ connectorId, operation }` (never the call's content)"],
 };
 
 export const README = path.join(path.dirname(SCHEMA_DIR), "README.md");

@@ -11,13 +11,16 @@ Object.assign(process.env, {
   DATA_ENCRYPTION_KEY: Buffer.alloc(32, 42).toString("base64"),
   OAUTH_MOCK: "true",
   LDAP_MOCK: "true",
+  // the fake provider of the integrations tests listens on localhost; transport.test.ts turns it off to test the refusal
+  INTEGRATION_ALLOW_PRIVATE: "true",
   MAIL_TRANSPORT: "log",
   LOG_LEVEL: process.env.TEST_LOG_LEVEL ?? "silent",
 });
 
 // After the env above: the logger reads LOG_LEVEL when it loads.
-const { createDatabase, migrate } = await import("../../src/db/migrate");
+const { createDatabase, migrate, migrateJobs } = await import("../../src/db/migrate");
 await createDatabase(url);
 await migrate();
+await migrateJobs();
 
 export {};

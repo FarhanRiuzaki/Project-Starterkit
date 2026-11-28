@@ -15,6 +15,15 @@ This is page versioning; no native Figma version-history checkpoint was created.
 in code only. No Figma page was duplicated or edited for them and a versioned draft is owed; see
 [Code ahead of Figma](#code-ahead-of-figma--affectui-re-skin-and-two-components--2026-11-14).
 
+**Code ahead of Figma (design system from the product fork, 2026-11-28):** these exist in code only, with no Figma
+page duplicated or edited for them: the stronger separation tokens (`--line` #dedee3, `--line-strong` #c9c9d1,
+`--bg` #f1f1f3, `--tray` #eeeef2, Degraded ink #ae5109; dark lines #38383f / #4a4a52), the button intents by verb
+(create, create-solid, edit, remove, caution), the In progress status tone, the `--cat-*` category hues, the spacing
+tokens (`--gap-zone`, `--gap-card`, `--gap-list`, `--gap-expand*`, `--gap-dialog-end`), and the new blocks
+`SectionHeading`, `FullScreenEditor`, `PageZone`, `EditorRow`, `CompareCard`, `ActionCard`, `InfoTip`, `ScrollFade`
+and `SqlEditor` (design-system.md §5.8, §5.12, §5.18, §5.19). The Figma variables and these masters are owed with the
+next design pass, as a new versioned page per area.
+
 ## Naming and page order
 
 Use `<existing number> · <existing area name> · v<major>.<minor>.<patch>`. Keep the area's name and section

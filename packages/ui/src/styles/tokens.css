@@ -11,15 +11,15 @@
   --choice-press-scale: 0.92;
 
   /* surfaces */
-  --bg: #f3f3f4;
+  --bg: #f1f1f3;
   --sheet: #ffffff;
-  --tray: #f7f7f8;
+  --tray: #eeeef2;
   --card: #ffffff;
   --inset: #f4f4f5;
   --raised: #ffffff;
   /* lines */
-  --line: #ececee;
-  --line-strong: #dcdce0;
+  --line: #dedee3;
+  --line-strong: #c9c9d1;
   --control-border: #858591;
   --auth-art-accent: #4f7de8;
   --grid: #ececee;
@@ -28,9 +28,16 @@
   --fg-2: #4a5263; /* cool grey (Airform's ink family): 7.84:1 card, 6.95:1 stopped-soft */
   --fg-3: #636b7c; /* 5.35:1 card, 4.74:1 stopped-soft */
   --fg-4: #a1a1aa;
-  /* logo only (brand kit): letters and the sun; amber is never a UI colour */
+  /* sign-in backdrop only (floor and records, the wave): amber is never a UI colour */
   --brand-ink: #0d1530;
   --brand-sun: #ffa928;
+  /* logo only (components/brand): the artwork's own colours, never a UI colour; palettes leave them alone */
+  --logo-yellow: #ffca08;
+  --logo-orange: #fa9d1c;
+  --logo-flame: #f37022;
+  --logo-silver: #9e9fa3;
+  --logo-grey: #636466;
+  --logo-ink: #636466; /* the lettering */
   /* selection, primary (navy family, from the brand), action */
   --primary: #0d1530;
   --primary-hover: #1b2547;
@@ -54,13 +61,29 @@
   --row-selected: #f5f9ff;
   --seg-active: #ffffff;
   /* status: mark (icon/dot, ≥ 3:1), ink (text, ≥ 4.5:1 on soft and on every surface), soft (chip bg) */
-  --healthy-mark: #16a05a;  --healthy-ink: #117a46;  --healthy-soft: #e9f7ef;
-  --degraded-mark: #c96a05; --degraded-ink: #b25309; --degraded-soft: #fff2e6;
+  --healthy-mark: #149a56;  --healthy-ink: #117a46;  --healthy-soft: #e9f7ef;
+  --degraded-mark: #c96a05; --degraded-ink: #ae5109; --degraded-soft: #fff2e6;
   --down-mark: #e5303a;     --down-ink: #c8262f;     --down-soft: #feeced;
   --down-soft-hover: #fde3e5; /* Danger button hover: Down ink on it 4.58:1 (dark 5.39:1) */
-  --stopped-mark: #8a8a93;  --stopped-ink: #55555c;  --stopped-soft: #f1f1f3;
+  /* action intents by verb (owner 24 Nov): Create / Add / New green, Edit blue, Delete / Remove red (the Down tokens);
+     soft fill at rest, the -hover step under the pointer; ink ≥ 4.5:1 on both (tokens.test) */
+  --create-ink: #0f6e3f;
+  --create-soft: #e9f7ef;
+  --create-soft-hover: #d9f1e3;
+  /* the page's main Create (create-solid): a solid green primary in place of the near-black one */
+  --create-solid: #0f6e3f;
+  --create-solid-hover: #0c5a33;
+  --create-solid-fg: #ffffff;
+  --edit-ink: #1d5fcc;
+  --edit-soft: #ebf2fe;
+  --edit-soft-hover: #dde9fd;
+  /* the sixth status, In progress (queued, sending, open, running): the Edit blue, a half-filled ring */
+  --progress-mark: var(--edit-ink); --progress-ink: var(--edit-ink); --progress-soft: var(--edit-soft);
+  --stopped-mark: #868690;  --stopped-ink: #55555c;  --stopped-soft: #f1f1f3;
   --unknown-mark: #a1a1aa;  --unknown-ink: #55555c;  --unknown-soft: #f1f1f3;
   --on-crit: #ffffff;
+  /* SQL syntax (SqlEditor), after VS Code's Light+ / Dark+: text colours, each ≥ 4.5:1 on card and inset */
+  --code-keyword: #0000ff; --code-string: #a31515; --code-number: #097450; --code-comment: #00720a; --code-param: #795e26;
   /* categorical chart palette — fixed order (spec §3.3, CVD-validated) */
   --chart-1: #1a7cf0;
   --chart-2: #e8690c;
@@ -68,6 +91,9 @@
   --chart-4: #8a3ff0;
   --chart-5: #b88700;
   --chart-6: #d6428e;
+  /* category hues (review 24 Nov): CategoryChip's dot and 10 % tint, never a status hue (green, amber, red, the
+     in-progress blue) and never a chart slot, so a role, reason or change kind never reads as a status */
+  --cat-indigo: #4f46e5; --cat-violet: #9333ea; --cat-pink: #c2297c; --cat-teal: #3d7682; --cat-brown: #7a6250; --cat-slate: #5f6b80;
   --chart-seq-1: #ebf4ff; --chart-seq-2: #cfe3fd; --chart-seq-3: #a6cbfa; --chart-seq-4: #74adf5;
   --chart-seq-5: #3f8cef; --chart-seq-6: #1a7cf0; --chart-seq-7: #0f5fc2; --chart-seq-8: #0a4590;
   --chart-area-alpha: 0.16;
@@ -79,16 +105,23 @@
   --tip-2: #a8a8b1;
   /* elevation */
   --scrim: rgb(21 21 24 / 0.32);
-  --shadow-xs: 0 1px 2px rgb(21 21 24 / 0.04);
+  --shadow-xs: 0 1px 2px rgb(21 21 24 / 0.06);
   --shadow-sm: 0 1px 2px rgb(21 21 24 / 0.06), 0 1px 1px rgb(21 21 24 / 0.04);
   --shadow-overlay: 0 1px 2px rgb(21 21 24 / 0.06), 0 12px 32px rgb(21 21 24 / 0.12);
   --card-highlight: none;
   /* rhythm (spec §2.2) */
   --gap-section: 24px;
+  --gap-zone: 40px; /* between page zones (PageZone: Summary, Act, History) */
   --gap-grid: 16px;
   --gap-tray: 4px;
   --gap-panel: 16px;
   --gap-dense: 8px;
+  /* audit 2 A1-A5 (24 Nov 2026): card body padding, items of one list, an expanded table row's panel, a dialog body's end */
+  --gap-card: 16px;
+  --gap-list: 12px;
+  --gap-expand-top: 12px; /* between a table row and the panel it opens */
+  --gap-expand: 16px; /* the panel's sides and bottom inside its cell */
+  --gap-dialog-end: 16px; /* under a dialog body's last field, above the footer line */
   --row-h: 44px; /* table row, single line (spec §5.7) */
   --row-h-identity: 52px; /* identity row: avatar 28 + name + secondary line (DataTable rowHeight="identity") */
   /* touch (pointer: coarse; base.css): the smallest hit area of a control, and the smallest input text (iOS Safari
@@ -184,8 +217,8 @@
   --card: #1f1f23;
   --inset: #18181b;
   --raised: #26262b;
-  --line: #2c2c31;
-  --line-strong: #3a3a40;
+  --line: #38383f;
+  --line-strong: #4a4a52;
   --grid: #2c2c31;
   --fg: #f2f2f3;
   --fg-2: #a8a8b1;
@@ -198,6 +231,7 @@
   --primary-ink: #c9d3f0;
   --brand-ink: #ffffff;
   --brand-sun: #ffa928;
+  --logo-ink: #ffffff; /* the lettering on a dark page */
   --action: #f2f2f3;
   --action-fg: #151517;
   --action-hover: #d9d9dc;
@@ -215,15 +249,26 @@
   --degraded-mark: #ea7a3a; --degraded-ink: #ee8548; --degraded-soft: #3a2614;
   --down-mark: #ff6b70;     --down-ink: #ff7a7f;     --down-soft: #3d1a1d;
   --down-soft-hover: #4d2024;
+  --create-ink: #4cc98a;
+  --create-soft: #143323;
+  --create-soft-hover: #1a4230;
+  --create-solid: #4cc98a;
+  --create-solid-hover: #6dd6a0;
+  --create-solid-fg: #0b2216;
+  --edit-ink: #7aaeff;
+  --edit-soft: #172540;
+  --edit-soft-hover: #1e3156;
   --stopped-mark: #7d7d86;  --stopped-ink: #a8a8b1;  --stopped-soft: #2a2a2f;
   --unknown-mark: #5d5d66;  --unknown-ink: #a8a8b1;  --unknown-soft: #2a2a2f;
   --on-crit: #1f0a07;
+  --code-keyword: #569cd6; --code-string: #ce9178; --code-number: #b5cea8; --code-comment: #7ca668; --code-param: #dcdcaa;
   --chart-1: #3a8ff5;
   --chart-2: #d9692a;
   --chart-3: #1a9c86;
   --chart-4: #9b6bf0;
   --chart-5: #b8890f;
   --chart-6: #d65592;
+  --cat-indigo: #8b85f5; --cat-violet: #b07cf5; --cat-pink: #e0619f; --cat-teal: #5fa6b0; --cat-brown: #b39a85; --cat-slate: #94a0b8;
   --chart-seq-1: #162236; --chart-seq-2: #1b3254; --chart-seq-3: #214577; --chart-seq-4: #2a5c9e;
   --chart-seq-5: #3a78cc; --chart-seq-6: #5aa6ff; --chart-seq-7: #8cc1ff; --chart-seq-8: #bfdcff;
   --chart-area-alpha: 0.24;

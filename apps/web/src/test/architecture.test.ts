@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import { pagePerm } from "@/lib/shared/nav";
 import { VIEW_PAGES } from "@/lib/shared/prefs";
 import { BRAND } from "@starterkit/shared/brand";
+import { SPACE_ROLES } from "@starterkit/shared/spaces";
+import { INTENTS } from "@starterkit/ui/ds";
 import { importsIn, importsOf, read, REPO, repoRel, scan, SHARED_SRC, strip, UI_SRC, WEB_SRC } from "./scan";
 
 type F = { r: string; src: string; imp: string[] };
@@ -26,6 +28,97 @@ const resolveSpec = (fromRel: string, spec: string): string | null =>
     : null;
 const featureOf = (r: string) => (r.startsWith(`${WEB}features/`) ? r.split("/")[4] ?? null : null);
 
+/**
+ * Intents by verb: a Button named "Remove …" or "Delete …"
+ * (aria-label or text) is `variant="remove"` (a confirm dialog's is destructive); one named "Create …", "Add …" or
+ * "New …" is `variant="create"` (green; the page's main one `create-solid`, its one primary); one labelled "Edit …",
+ * "Replace …" or "Continue editing" is `variant="edit"` (blue). From `INTENTS`
+ * (`ds/intent.ts`): a Button or BlockedButton labelled with a caution action (Reject, Turn off, Cancel request) is
+ * `variant="caution"` (or destructive, a confirm dialog's), and one labelled with an intent whose icon is `required`
+ * (Edit, Replace, Export, Retry …) renders an `<Icon icon={…} />` among its children, always: an icon only in an
+ * expression (`{busy && <Icon … />}`) doesn't count, nor a named icon component used bare (`<EditIcon />`); icons go
+ * through `<Icon icon=…>` (ui/icon.tsx). A self-closing `<Button … />` has no children. A Button asChild around a Link
+ * labelled with a navigate action (View, Open, Review) is `variant="link"` with its `<Icon>` after the words. The verb
+ * rules hold for a BlockedButton too.
+ */
+const startsWith = (words: readonly string[]) => new RegExp(`^(${words.join("|")})\\b`);
+const CAUTION_LABEL = startsWith(INTENTS.caution.actions);
+const CAUTION_VARIANTS: readonly string[] = INTENTS.caution.variant;
+const NAV_LABEL = startsWith(INTENTS.navigate.actions);
+// Create / Add / New: a page's main one (create-solid, not a submit) must carry AddIcon, checked on its own below
+const ICON_LABEL = startsWith(Object.entries(INTENTS).filter(([k, i]) => k !== "create" && "required" in i && i.required).flatMap(([, i]) => i.actions));
+const CREATE_LABEL = startsWith(INTENTS.create.actions);
+const REMOVE_LABEL = startsWith(INTENTS.remove.actions);
+const EDIT_LABEL = startsWith(INTENTS.edit.actions);
+const CREATE_VARIANTS: readonly string[] = INTENTS.create.variant;
+/** `s` without its `{…}` expressions (nested braces counted): what always renders, not `{busy && <Icon … />}`. */
+const outsideExpressions = (s: string) => { let out = "", depth = 0; for (const c of s) { if (c === "{") depth++; else if (c === "}") depth = Math.max(0, depth - 1); else if (!depth) out += c; } return out; };
+/** Every `<Button>`, `<BlockedButton>` and raw `<button>` of a source: its opening tag, children, label and variant. */
+function buttonsIn(src: string) {
+  const out: { kind: string; tag: string; inner: string; text: string; aria: string; label: string; variant: string }[] = [];
+  for (const m of src.matchAll(/<(BlockedButton|Button|button)(?=[\s>])/g)) {
+    // the opening tag: braces counted (an onClick's arrow holds ">"), quoted text skipped (title="a > b")
+    let i = m.index! + m[0].length, depth = 0, quote = "";
+    for (; i < src.length; i++) {
+      const c = src[i]!;
+      if (quote) { if (c === quote) quote = ""; continue; }
+      if (c === '"' || c === "'" || c === "`") { if (depth === 0 || c === "`") quote = c; continue; }
+      if (c === "{") depth++; else if (c === "}") depth--; else if (c === ">" && depth === 0) break;
+    }
+    // a self-closing tag (`<Button … />`) has no children: what follows belongs to the next element
+    const tag = src.slice(m.index!, i + 1), selfClosing = src[i - 1] === "/";
+    const text = selfClosing ? "" : src.slice(i + 1, i + 200).replace(/^\s*(\{[^}]*\}\s*)?(<Icon[^>]*\/>\s*)?/, "");
+    const aria = /aria-label=\{?[`"']([^`"']*)/.exec(tag)?.[1] ?? "";
+    // the label: the children up to the closing tag, without their tags and expressions ("Edit<span> code</span>")
+    const close = selfClosing ? -1 : src.indexOf(`</${m[1]}>`, i), inner = close < 0 ? "" : src.slice(i + 1, close);
+    const label = inner.replace(/<[^>]*>/g, " ").replace(/\{[^}]*\}/g, " ").replace(/\s+/g, " ").trim();
+    out.push({ kind: m[1]!, tag, inner, text, aria, label, variant: /variant="([a-z-]+)"/.exec(tag)?.[1] ?? "default" });
+  }
+  return out;
+}
+function intentViolations(fs: F[]): string[] {
+  const out: string[] = [];
+  for (const { r, src } of fs) {
+    // an affectUI demo's Button is the vendored one, with upstream's own variants
+    if (!r.endsWith(".tsx") || r.startsWith(VENDORED) || src.includes(`from "@starterkit/ui/affect/button"`)) continue;
+    for (const { kind, tag, inner, text, aria, label, variant } of buttonsIn(src)) {
+      const named = REMOVE_LABEL.test(aria) || REMOVE_LABEL.test(text);
+      if (kind === "button") {
+        // a raw button that removes says so in the Remove ink (the variant's colour)
+        if (named && !/text-down-ink/.test(tag)) out.push(`${r}: raw Remove / Delete button without text-down-ink`);
+        continue;
+      }
+      if (CAUTION_LABEL.test(label) && !CAUTION_VARIANTS.includes(variant)) out.push(`${r}: ${label} is variant="${variant}", not caution`);
+      if (EDIT_LABEL.test(label) && variant !== INTENTS.edit.variant) out.push(`${r}: ${label} is variant="${variant}", not ${INTENTS.edit.variant}`);
+      if ((CREATE_LABEL.test(label) || (!label && CREATE_LABEL.test(aria))) && !CREATE_VARIANTS.includes(variant))
+        out.push(`${r}: ${label || aria} is variant="${variant}", not create`);
+      if (named && variant !== "remove" && variant !== "destructive") out.push(`${r}: ${label || aria} is variant="${variant}", not remove`);
+      if (ICON_LABEL.test(label) && !/<Icon\s[^>]*\bicon=/.test(outsideExpressions(inner))) out.push(`${r}: ${label} without its icon`);
+      // a page's main Create (create-solid, not a form's submit) carries AddIcon, a Link's included
+      if (variant === "create-solid" && !/type="submit"/.test(tag) && label && !(/<Icon\s[^>]*\bicon=/.test(outsideExpressions(inner)) && /<Icon\s[^>]*\bicon=\{[^}]*\bAddIcon\b/.test(inner))) out.push(`${r}: ${label} without AddIcon`);
+      // a link that navigates (asChild around a Link) labelled View / Open / Review: variant link, its icon after the words
+      if (/\basChild\b/.test(tag) && /^\s*<Link\b/.test(inner) && NAV_LABEL.test(label)) {
+        if (variant !== "link") out.push(`${r}: ${label} link is variant="${variant}", not link`);
+        if (!/\w[^<]*<Icon\s[^>]*\bicon=[^>]*\/>\s*<\/Link>\s*$/.test(outsideExpressions(inner))) out.push(`${r}: ${label} link without its trailing icon`);
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * One solid primary per page: a page component (it renders `PageHeader`) has at most one `default` or
+ * `create-solid` Button, counted by label, so the two arms of a ternary (a Button or a BlockedButton "Create user")
+ * count once; a form's or dialog's `type="submit"` is its own surface, and a variant chosen at run time (`variant={…}`,
+ * the step that is next) is the screen's to keep single; neither is counted. An inline adder is `create`.
+ */
+function primaryViolations(fs: F[]): string[] {
+  return fs.filter(({ r, src }) => r.endsWith(".tsx") && !r.startsWith(VENDORED) && !r.startsWith(`${WEB}features/ds/`) && src.includes("<PageHeader")).flatMap(({ r, src }) => {
+    const labels = [...new Set(buttonsIn(src).filter((b) => b.kind !== "button" && (b.variant === "default" || b.variant === "create-solid") && !/type="submit"|variant=\{/.test(b.tag)).map((b) => b.label || b.aria))];
+    return labels.length > 1 ? [`${r}: ${labels.length} primaries (${labels.join(", ")})`] : [];
+  });
+}
+
 function layerViolations(fs: F[]): string[] {
   return fs.flatMap(({ r, imp }) => {
     const me = layer(r);
@@ -40,6 +133,25 @@ function sharedViolations(fs: F[]): string[] {
   const bad = (s: string) => /^(react|next)(\/|$)/.test(s) || s.startsWith("@/") || /(^|\/)apps\//.test(s)
     || (s.startsWith("@starterkit/") && !s.startsWith("@starterkit/ui/lib/"));
   return fs.filter(({ r }) => r.startsWith(SHARED)).flatMap(({ r, imp }) => imp.filter(bad).map((s) => `${r} → ${s}`));
+}
+
+/**
+ * Status chips by meaning: StatusChip and a legend entry take a
+ * `StatusTone`, a branded Health (`packages/ui/src/lib/status.ts`), so a literal, `as Health`, a map over any number of
+ * lines or another prop name fails typecheck. This checks the one way around it: making the brand. Only the meaning
+ * map (`lib/shared/categories.ts`), the design system (`packages/ui/src/{lib/status.ts,ds/}`, the /ds pages, which
+ * show every tone) and tests call `toStatusTone` or cast to `StatusTone`.
+ */
+const BRAND_MAKERS = [`${WEB}lib/shared/categories.ts`, `${UI}lib/status.ts`, `${UI}ds/`, `${WEB}features/ds/`];
+function statusToneViolations(fs: F[]): string[] {
+  return fs.filter(({ r }) => /\.tsx?$/.test(r) && !/\.test\.tsx?$/.test(r) && !BRAND_MAKERS.some((p) => r.startsWith(p)))
+    .flatMap(({ r, src }) => src.split("\n").flatMap((l, i) => (/\btoStatusTone\b|\bas\s+(unknown\s+as\s+)?StatusTone\b|<StatusTone>/.test(l) ? [`${r}:${i + 1}`] : [])));
+}
+
+/** Tailwind 4: `outline-none` sets --tw-outline-style: none, which `focus-visible:outline-2` reads, so no ring shows unless `focus-visible:outline-solid` is also there (AGENTS.md §7). */
+function focusRingViolations(fs: F[]): string[] {
+  return fs.filter(({ r }) => r.endsWith(".tsx")).flatMap(({ r, src }) =>
+    src.split("\n").flatMap((l, i) => (/\boutline-none\b/.test(l) && /focus-visible:-?outline-\d/.test(l) && !/focus-visible:outline-solid\b/.test(l) ? [`${r}:${i + 1}`] : [])));
 }
 
 /** sonner (~10 kB gz) loads on demand: `toast` from ui/toast.ts, the Toaster through next/dynamic (providers.tsx). */
@@ -120,7 +232,8 @@ function runtimeViolations(fs: F[]): string[] {
  * and activity entries of every other endpoint live in the API (apps/api/test/architecture/conformance.test.ts).
  */
 const ROUTE_FILES = [
-  "app/api/[...path]/route.ts", "app/api/auth/2fa/route.ts", "app/api/auth/forgot/route.ts", "app/api/auth/login/route.ts",
+  "app/api/[...path]/route.ts", "app/api/auth/2fa/route.ts", "app/api/auth/device/forget/route.ts", "app/api/auth/device/route.ts",
+  "app/api/auth/forgot/route.ts", "app/api/auth/login/route.ts",
   "app/api/auth/logout/route.ts", "app/api/auth/oauth/[provider]/callback/route.ts", "app/api/auth/oauth/[provider]/mock-authorize/route.ts",
   "app/api/auth/oauth/[provider]/route.ts", "app/api/auth/reset/route.ts",
 ].map((r) => WEB + r);
@@ -181,8 +294,31 @@ const sharedZodViolations = (fs: F[]) => fs
 /** A list screen's call, generic or not: `useTableQuery(` and `useTableQuery<T, F>(`. */
 const LIST_CALL = /\buseTableQuery\s*[<(]/;
 
-function columnsMenuViolations(fs: F[]): string[] {
-  return fs.filter(({ r, src }) => r.startsWith(`${WEB}features/`) && LIST_CALL.test(strip(src)))
+/**
+ * A useTableQuery screen that is not a list page, with why it has no saved views or column chooser. The stale-entry
+ * check fails when a file listed here no longer calls useTableQuery.
+ */
+const COLUMNS_MENU_ALLOWED: Record<string, string> = {};
+
+/**
+ * A `defaultHidden` column is reachable only through ColumnsMenu (and kept only on a VIEW_PAGES page, tested below):
+ * a file that defines one renders ColumnsMenu where it renders the DataTable; a columns module without a DataTable
+ * is checked in every file that imports it and renders a DataTable.
+ */
+function defaultHiddenViolations(fs: F[]): string[] {
+  const table = (src: string) => /<DataTable\b/.test(src), menu = (src: string) => /<ColumnsMenu\b/.test(src);
+  return fs.filter(({ r }) => r.startsWith(WEB) && !r.startsWith(`${WEB}features/ds/`) && /\.tsx?$/.test(r) && !r.endsWith(".test.ts")).flatMap(({ r, src }) => {
+    const code = strip(src);
+    if (!/\bdefaultHidden\s*:\s*true\b/.test(code)) return [];
+    if (table(code)) return menu(code) ? [] : [`${r}: a defaultHidden column without ColumnsMenu`];
+    const self = r.replace(/\.tsx?$/, "");
+    return fs.filter((x) => x.imp.some((s) => resolveSpec(x.r, s) === self) && table(strip(x.src)) && !menu(strip(x.src)))
+      .map((x) => `${x.r}: a defaultHidden column (${r}) without ColumnsMenu`);
+  });
+}
+
+function columnsMenuViolations(fs: F[], allowed: Record<string, string> = COLUMNS_MENU_ALLOWED): string[] {
+  return fs.filter(({ r, src }) => r.startsWith(`${WEB}features/`) && !(r in allowed) && LIST_CALL.test(strip(src)))
     .filter(({ src }) => {
       const code = strip(src);
       return !/<SavedViewsMenu\b/.test(code) || !/<ColumnsMenu\b[^>]*hidden=/.test(code) || !/<DataTable\b[^>]*\bhidden=/.test(code);
@@ -192,12 +328,13 @@ function columnsMenuViolations(fs: F[]): string[] {
 
 /**
  * A page that renders a list screen (a features/ file calling useTableQuery, directly or through a file of the same
- * feature folder it imports) is in VIEW_PAGES, so the navigation reopens its last view and its saved views work.
+ * feature folder it imports) is in VIEW_PAGES, so the navigation reopens its last view and its saved views work. A
+ * dynamic route is listed by its pattern (`/projects/[id]/members`, prefs.ts `viewPageOf`).
  */
 function viewPageViolations(fs: F[], viewPages: readonly string[]): string[] {
   const byPath = new Map(fs.map((x) => [x.r, x]));
   const isList = (x: F | undefined) => !!x && LIST_CALL.test(strip(x.src));
-  return fs.filter(({ r }) => r.startsWith(`${WEB}app/(main)/`) && r.endsWith("/page.tsx") && !r.includes("[")).flatMap(({ r, imp }) => {
+  return fs.filter(({ r }) => r.startsWith(`${WEB}app/(main)/`) && r.endsWith("/page.tsx")).flatMap(({ r, imp }) => {
     const route = r.slice(`${WEB}app/(main)`.length, -"/page.tsx".length) || "/";
     const screens = imp.filter((i) => i.startsWith("@/features/")).map((i) => `${WEB}${i.slice(2)}.tsx`);
     const reached = screens.flatMap((s) => {
@@ -214,6 +351,22 @@ const NAME = new RegExp(`\\b${BRAND.name}\\b`);
 const brandViolations = (fs: F[]) => fs.filter(({ r, src }) => r !== BRAND_HOME && NAME.test(src)).map(({ r }) => `${r}: write BRAND.name, not the product name`);
 
 /** Each signed-in page.tsx guards with the permission pagePerm gives its path (the layout's 404 check uses pagePerm). */
+/**
+ * A space permission decision reads SPACE_ACTION through `mayDo` (`packages/shared/src/spaces.ts`), the lists the API's
+ * space guards name, never a role literal in feature, component or page code: the web can offer an action only to the
+ * roles the API accepts. A label goes through ROLE_LABEL; the design system's sample data and tests are outside. A
+ * member rule about one role itself (not who may act) is allowlisted per file and role, with its reason.
+ */
+const SPACE_ROLE_LITERAL = new RegExp(`["'\`](${SPACE_ROLES.join("|")})["'\`]`, "g");
+const SPACE_ROLE_LITERAL_ALLOWED: Record<string, string> = {
+  [`${WEB}features/spaces/members-page.tsx space_admin`]: "the last active space admin can't be removed (LAST_SPACE_ADMIN), the API's 409",
+  [`${WEB}components/role-checklist.tsx space_admin`]: "the last space admin's role is locked (LAST_SPACE_ADMIN)",
+};
+const spaceRoleLiteralHits = (fs: F[]) => fs
+  .filter(({ r }) => /\.tsx?$/.test(r) && !/\.test\.tsx?$/.test(r) && [`${WEB}features/`, `${WEB}components/`, `${WEB}app/`].some((p) => r.startsWith(p)) && !r.startsWith(`${WEB}features/ds/`))
+  .flatMap(({ r, src }) => strip(src).split("\n").flatMap((l, i) => [...l.matchAll(SPACE_ROLE_LITERAL)].map((m) => ({ key: `${r} ${m[1]}`, at: `${r}:${i + 1} "${m[1]}"` }))));
+const spaceRoleLiteralViolations = (fs: F[]) => spaceRoleLiteralHits(fs).filter((h) => !(h.key in SPACE_ROLE_LITERAL_ALLOWED)).map((h) => `${h.at}: use mayDo(roles, <SpaceAction>)`);
+
 function pageGuardViolations(fs: F[]): string[] {
   return fs.filter(({ r }) => r.startsWith(`${WEB}app/(main)/`) && r.endsWith("/page.tsx")).flatMap(({ r, src }) => {
     const route = r.slice(`${WEB}app/(main)`.length, -"/page.tsx".length).replace(/\[\w+\]/g, "x") || "/";
@@ -233,7 +386,7 @@ const RAW_PASSWORD = /\btype=(?:"password"|'password'|\{[^}]*["']password["'][^}
 const passwordFieldViolations = (fs: F[]) => fs.filter(({ r, src }) => r !== PASSWORD_HOME && r.endsWith(".tsx") && RAW_PASSWORD.test(strip(src)))
   .map(({ r }) => `${r}: a raw password input; use PasswordInput`);
 /** A new-password field lists its requirements while the user types (PasswordChecks + passwordChecks()). */
-const newPasswordViolations = (fs: F[]) => fs.filter(({ r, src }) => r.startsWith(WEB) && /autoComplete=["']new-password["']/.test(src) && !/<PasswordChecks\b/.test(strip(src)))
+const newPasswordViolations = (fs: F[]) => fs.filter(({ r, src }) => r.startsWith(WEB) && !r.startsWith(`${WEB}features/ds/`) && /autoComplete=["']new-password["']/.test(src) && !/<PasswordChecks\b/.test(strip(src)))
   .map(({ r }) => `${r}: a new-password field without PasswordChecks`);
 
 /**
@@ -244,6 +397,38 @@ const OVERFLOW_AUTO = /\boverflow(?:-[xy])?-auto\b/;
 const scrollViolations = (fs: F[]) => fs.filter(({ r }) => r.endsWith(".tsx")).flatMap(({ r, src }) =>
   [...strip(src).matchAll(/"[^"\n]*"|`[^`]*`/g)].map((m) => m[0]).filter((c) => OVERFLOW_AUTO.test(c) && !/\bscroll-(?:quiet|none)\b/.test(c))
     .map((c) => `${r}: ${c.match(OVERFLOW_AUTO)![0]} without scroll-quiet`));
+
+/**
+ * A `next/dynamic` component that renders on the server must load its chunk before the page hydrates, so it is part of
+ * the first load, but bundle-budget.mjs counts no dynamic chunk: every `dynamic(` call in apps/web passes `ssr: false`
+ * (below-the-fold content mounts through LazyMount, prefetched data renders from the cache). An exception names the
+ * file and the module it imports, with the reason.
+ */
+const SSR_DYNAMIC_ALLOWED: Record<string, string> = {};
+/**
+ * "file → module" of each `dynamic(` call without `ssr: false` (the module = the first import("…") in its arguments).
+ * The call is found under the name the file imports it as (`import lazy from`, `import { default as lazy } from`), also
+ * with a type argument (`dynamic<Props>(`) or a space before the parenthesis.
+ */
+function dynamicSsrCalls(fs: F[]): string[] {
+  return fs.filter(({ r, imp }) => r.startsWith(WEB) && imp.includes("next/dynamic")).flatMap(({ r, src }) => {
+    const code = strip(src);
+    const name = /import\s+(?:(\w+)|\{[^}]*\bdefault\s+as\s+(\w+)[^}]*\})\s+from\s+["']next\/dynamic["']/.exec(code)?.slice(1).find(Boolean) ?? "dynamic";
+    const out: string[] = [];
+    for (const m of code.matchAll(new RegExp(`\\b${name}\\s*(?:<[^()]*?>)?\\s*\\(`, "g"))) {
+      let depth = 0, end = m.index + m[0].length - 1;
+      for (; end < code.length; end++) {
+        if (code[end] === "(") depth++;
+        else if (code[end] === ")" && --depth === 0) break;
+      }
+      const args = code.slice(m.index, end + 1);
+      if (!/\bssr\s*:\s*false\b/.test(args)) out.push(`${r} → ${/import\(\s*["'`]([^"'`]+)/.exec(args)?.[1] ?? "?"}`);
+    }
+    return out;
+  });
+}
+const dynamicSsrViolations = (fs: F[], allowed: Record<string, string> = SSR_DYNAMIC_ALLOWED) =>
+  dynamicSsrCalls(fs).filter((c) => !(c in allowed)).map((c) => `${c}: pass ssr: false (or allowlist it with a reason)`);
 
 describe("architecture", () => {
   it("inner scroll areas use the quiet scrollbar (scroll-quiet next to overflow-*-auto)", () => {
@@ -259,12 +444,22 @@ describe("architecture", () => {
     expect(zoneViolations(files)).toEqual([]);
   });
 
+  it("a space permission decision reads SPACE_ACTION (mayDo), never a role literal; the allowlist has no stale entry", () => {
+    expect(spaceRoleLiteralViolations(files)).toEqual([]);
+    const hit = new Set(spaceRoleLiteralHits(files).map((h) => h.key));
+    expect(Object.keys(SPACE_ROLE_LITERAL_ALLOWED).filter((k) => !hit.has(k))).toEqual([]);
+  });
+
   it("each signed-in page guards with the permission pagePerm gives its path", () => {
     expect(pageGuardViolations(files)).toEqual([]);
   });
 
   it("the product name appears only in packages/shared/src/brand.ts", () => {
     expect(brandViolations(files)).toEqual([]);
+  });
+
+  it("outline-none with a focus-visible outline width also sets focus-visible:outline-solid", () => {
+    expect(focusRingViolations(files)).toEqual([]);
   });
 
   it("layers import downward only (ui/motion → ds → charts → components/shell → features)", () => {
@@ -315,8 +510,29 @@ describe("architecture", () => {
     expect(files.filter(({ src }) => src.includes("dangerouslySetInnerHTML")).map((f) => f.r)).toEqual([]);
   });
 
+  it("every button says its intent: create (green), edit (blue), remove (red), caution for a negative decision, the verb icon on Edit / Export / Retry", () => {
+    expect(intentViolations(files)).toEqual([]);
+  });
+  it("one solid primary per page: at most one default or create-solid Button in a page component", () => {
+    expect(primaryViolations(files)).toEqual([]);
+  });
+  it("status chips take their tone from the shared map (lib/shared/categories.ts STATUS_TONE): nothing else makes the StatusTone brand", () => {
+    expect(statusToneViolations(files)).toEqual([]);
+  });
+  it("a dialog with a footer holds its content in DialogBody (modals tidy and symmetric)", () => {
+    // DialogBody gives every dialog the same 24 px sides and bottom, 16 px under the header; a body padded by hand drifted
+    const bare = files.filter(({ r, src }) => r.endsWith(".tsx") && !r.startsWith(VENDORED) && !r.endsWith("ui/dialog.tsx")
+      && /<DialogFooter\b/.test(src) && !/<DialogBody\b/.test(src)).map(({ r }) => r);
+    expect(bare).toEqual([]);
+  });
   it("only charts imports recharts", () => {
     expect(files.filter(({ r, imp }) => imp.includes("recharts") && !r.startsWith(`${UI}charts/`)).map((f) => f.r)).toEqual([]);
+  });
+
+  it("every next/dynamic call passes ssr: false (its chunk is outside the measured first load); the allowlist has no stale entry", () => {
+    expect(dynamicSsrViolations(files)).toEqual([]);
+    const calls = dynamicSsrCalls(files);
+    expect(Object.keys(SSR_DYNAMIC_ALLOWED).filter((k) => !calls.includes(k))).toEqual([]);
   });
 
   it("sonner stays out of first loads: only ui/sonner.tsx and ui/toast.ts import it; ui/sonner only through import()", () => {
@@ -351,6 +567,11 @@ describe("architecture", () => {
 
   it("every list screen has saved views and the column chooser (SavedViewsMenu, ColumnsMenu + DataTable hidden)", () => {
     expect(columnsMenuViolations(files)).toEqual([]);
+    expect(Object.keys(COLUMNS_MENU_ALLOWED).filter((k) => !files.some((x) => x.r === k && LIST_CALL.test(strip(x.src))))).toEqual([]);
+  });
+
+  it("a defaultHidden column is reachable: its table renders ColumnsMenu", () => {
+    expect(defaultHiddenViolations(files)).toEqual([]);
   });
 
   it("every page with a list screen is in VIEW_PAGES", () => {
@@ -375,6 +596,84 @@ describe("architecture", () => {
 /** The rules above are vacuous until shell, features and routes exist; these fixtures prove each checker bites. */
 describe("architecture checkers (fixtures)", () => {
   const f = (r: string, src: string): F => ({ r, src, imp: [...src.matchAll(/from\s+["']([^"']+)["']/g)].map((m) => m[1]!) });
+
+  it("intents: a Remove / Delete button not variant remove, a Create / Add / New button not create (or create-solid, the page's main one)", () => {
+    expect(intentViolations([
+      f(`${WEB}features/x/a.tsx`, `<Button type="button" variant="ghost" size="icon" aria-label={\`Remove \${n}\`} onClick={() => go()}><Icon icon={RemoveIcon} /></Button>`),
+      f(`${WEB}features/x/b.tsx`, `<Button type="button" variant="link" onClick={() => add()}>Add a filter</Button>`),
+      f(`${WEB}features/x/c.tsx`, `<Button variant="remove" size="icon" aria-label="Remove row"><Icon icon={RemoveIcon} /></Button><Button variant="create" onClick={() => a()}><Icon icon={AddIcon} />Add a row</Button><Button variant="create-solid" onClick={() => a()}><Icon icon={AddIcon} />Create project</Button><Button onClick={() => a()}>New report</Button><Button variant="destructive">Remove member</Button><Button variant="destructive">Delete view</Button><Button variant="secondary">Newer first</Button>`),
+      f(`${WEB}features/x/d.tsx`, `<button type="button" aria-label="Remove step 2" className="text-fg-3" onClick={() => r()}>x</button><ButtonGroup>Add a row</ButtonGroup><button type="button" className="text-fg-3">Delete</button>`),
+      f(`${WEB}features/x/e.tsx`, `<Button variant="outline" title="a > b" onClick={() => a()}>Add a column</Button>`),
+      f(`${WEB}features/x/f.tsx`, `<Button variant="secondary"><Icon icon={AddIcon} />New team</Button><BlockedButton variant="ghost" reason={r}>Create token</BlockedButton><Button variant="ghost" size="icon" aria-label="Add a filter"><Icon icon={AddIcon} /></Button>`),
+      f(`${WEB}features/x/g.tsx`, `<Button variant="ghost" onClick={() => d()}>Delete view</Button><Button variant="secondary" size="icon" aria-label="Delete row 2"><Icon icon={RemoveIcon} /></Button>`),
+    ])).toEqual([`${WEB}features/x/a.tsx: Remove \${n} is variant="ghost", not remove`, `${WEB}features/x/b.tsx: Add a filter is variant="link", not create`,
+      `${WEB}features/x/c.tsx: New report is variant="default", not create`,
+      `${WEB}features/x/d.tsx: raw Remove / Delete button without text-down-ink`, `${WEB}features/x/d.tsx: raw Remove / Delete button without text-down-ink`,
+      `${WEB}features/x/e.tsx: Add a column is variant="outline", not create`,
+      `${WEB}features/x/f.tsx: New team is variant="secondary", not create`, `${WEB}features/x/f.tsx: Create token is variant="ghost", not create`, `${WEB}features/x/f.tsx: Add a filter is variant="ghost", not create`,
+      `${WEB}features/x/g.tsx: Delete view is variant="ghost", not remove`, `${WEB}features/x/g.tsx: Delete row 2 is variant="secondary", not remove`]);
+  });
+  it("intents: a page's main Create (create-solid) carries AddIcon, also around a Link; a submit needn't", () => {
+    expect(intentViolations([
+      f(`${WEB}features/x/a.tsx`, `<Button variant="create-solid" onClick={() => a()}>Create role</Button><Button variant="create-solid" asChild><Link href="/p/new">Create project</Link></Button>`),
+      f(`${WEB}features/x/b.tsx`, `<Button variant="create-solid" onClick={() => a()}><Icon icon={AddIcon} />Create role</Button><Button variant="create-solid" asChild><Link href="/p/new"><Icon icon={AddIcon} />Create project</Link></Button><Button type="submit" variant="create-solid">Create team</Button>`),
+    ])).toEqual([`${WEB}features/x/a.tsx: Create role without AddIcon`, `${WEB}features/x/a.tsx: Create project without AddIcon`]);
+  });
+  it("primaries: a page with two solid primaries; a ternary's two arms and a submit count once or not at all", () => {
+    expect(primaryViolations([
+      f(`${WEB}features/x/a.tsx`, `<PageHeader actions={<Button variant="create-solid"><Icon icon={AddIcon} />Create project</Button>} /><Button size="sm" onClick={go}>Run report</Button>`),
+      f(`${WEB}features/x/b.tsx`, `<PageHeader actions={ok ? <Button variant="create-solid" asChild><Link href="/n"><Icon icon={AddIcon} />Create user</Link></Button> : <BlockedButton variant="create-solid" reason={r}><Icon icon={AddIcon} />Create user</BlockedButton>} /><Button type="submit">Save</Button><Button variant="create" size="sm">Add change</Button><Button variant={next ? "default" : "secondary"}>Take task</Button>`),
+      f(`${WEB}features/x/c.tsx`, `<Button variant="create-solid">Add change</Button><Button>Save</Button>`),
+    ])).toEqual([`${WEB}features/x/a.tsx: 2 primaries (Create project, Run report)`]);
+  });
+  it("intents: a negative decision not variant caution, an Edit / Replace / Export / Retry without its icon", () => {
+    expect(intentViolations([
+      f(`${WEB}features/x/a.tsx`, `<Button type="button" variant="secondary" onClick={() => open({ a: 1 })}>Reject</Button><BlockedButton variant="ghost" reason={r}>Cancel request</BlockedButton>`),
+      f(`${WEB}features/x/b.tsx`, `<Button variant="caution" onClick={() => x()}><Icon icon={ErrorIcon} />Reject</Button><Button variant="destructive">Turn off sign-in</Button><Button>Turn the page</Button>`),
+      f(`${WEB}features/x/c.tsx`, `<Button variant="edit" size="sm" onClick={() => go(5)}>Edit</Button><Button asChild variant="edit"><Link href={\`/u/\${id}/edit\`}>Edit user</Link></Button><Button variant="secondary" onClick={retry}>Retry</Button>`),
+      f(`${WEB}features/x/d.tsx`, `<Button variant="edit" onClick={() => go()}><Icon icon={EditIcon} />Edit<span className="sr-only"> code</span></Button><Button asChild variant="edit"><Link href="/e"><Icon icon={EditIcon} />Edit user</Link></Button><Button variant="secondary"><Icon icon={ExportIcon} />Export CSV</Button><Button>Editor settings</Button>`),
+    ])).toEqual([`${WEB}features/x/a.tsx: Reject is variant="secondary", not caution`, `${WEB}features/x/a.tsx: Cancel request is variant="ghost", not caution`,
+      `${WEB}features/x/c.tsx: Edit without its icon`, `${WEB}features/x/c.tsx: Edit user without its icon`, `${WEB}features/x/c.tsx: Retry without its icon`]);
+  });
+  it("intents: a Button labelled Edit … is variant edit, as every other Edit (a BlockedButton too)", () => {
+    expect(intentViolations([
+      f(`${WEB}features/x/a.tsx`, `<Button asChild variant="ghost"><Link href="/p/1/edit"><Icon icon={EditIcon} />Edit project</Link></Button><BlockedButton variant="secondary" reason={r}><Icon icon={EditIcon} />Edit rule</BlockedButton>`),
+      f(`${WEB}features/x/b.tsx`, `<Button asChild variant="edit"><Link href="/p/1/edit"><Icon icon={EditIcon} />Edit project</Link></Button><Button variant="secondary">Editor settings</Button><Button><Icon icon={EditIcon} />Edit</Button>`),
+    ])).toEqual([`${WEB}features/x/a.tsx: Edit project is variant="ghost", not edit`, `${WEB}features/x/a.tsx: Edit rule is variant="secondary", not edit`,
+      `${WEB}features/x/b.tsx: Edit is variant="default", not edit`]);
+  });
+  it("intents: a self-closing Button has no children (the next button's are not its own); a conditional or bare icon is no icon", () => {
+    expect(intentViolations([
+      f(`${WEB}features/x/a.tsx`, `<Button variant="secondary" {...props} /><Button variant="caution" onClick={() => r()}>Reject</Button><Button variant="ghost" aria-label="Close" />Add a row`),
+      f(`${WEB}features/x/b.tsx`, `<Button variant="secondary" onClick={retry}>{busy && <Icon icon={RetryIcon} />}Retry</Button><Button variant="secondary">{busy ? <Spinner /> : <Icon icon={ExportIcon} />}Export CSV</Button>`),
+      f(`${WEB}features/x/c.tsx`, `<Button variant="edit"><EditIcon />Edit</Button><Button variant="edit"><IconBadge />Edit user</Button><Button variant="edit"><Icon icon={EditIcon} className="size-4" />Edit rule</Button>`),
+    ])).toEqual([`${WEB}features/x/b.tsx: Retry without its icon`, `${WEB}features/x/b.tsx: Export CSV without its icon`,
+      `${WEB}features/x/c.tsx: Edit without its icon`, `${WEB}features/x/c.tsx: Edit user without its icon`]);
+  });
+  it("intents: a View / Open / Review link (Button asChild around a Link) is variant link with a trailing icon", () => {
+    expect(intentViolations([
+      f(`${WEB}features/x/a.tsx`, `<Button asChild size="sm"><Link href={h(r)}>Review</Link></Button><Button asChild variant="link"><Link href="/h"><Icon icon={ArrowRightIcon} />View history</Link></Button>`),
+      f(`${WEB}features/x/b.tsx`, `<Button asChild variant="link" size="sm"><Link href={h(r)}>Review<Icon icon={ArrowRightIcon} /></Link></Button><Button variant="secondary" onClick={() => o()}>Open dialog</Button><Button asChild variant="secondary"><Link href="/x">Go to report</Link></Button>`),
+    ])).toEqual([`${WEB}features/x/a.tsx: Review link is variant="default", not link`, `${WEB}features/x/a.tsx: Review link without its trailing icon`,
+      `${WEB}features/x/a.tsx: View history link without its trailing icon`]);
+  });
+  it("status tone: only the meaning map, the design system and tests make a StatusTone (the brand StatusChip takes)", () => {
+    expect(statusToneViolations([
+      f(`${WEB}features/x/a.tsx`, `import { toStatusTone } from "@starterkit/ui/lib/status";\n<StatusChip health={toStatusTone("down")} label="Failed" />`),
+      f(`${WEB}lib/shared/b.ts`, `const H = { active: "healthy" as StatusTone };\nconst L = "down" as unknown as StatusTone;\nconst M = <StatusTone>"down";`),
+      f(`${WEB}features/x/c.tsx`, `<StatusChip health={statusTone("failed")} label="Failed" />\nconst c = statusChip("queued", "Queued");\nconst t: StatusTone = TONES[s];`),
+      f(`${WEB}lib/shared/categories.ts`, `[m, toStatusTone(tone as Health)]`),
+      f(`${UI}ds/status-legend.tsx`, `toStatusTone("healthy")`),
+      f(`${WEB}features/ds/pages/x.tsx`, `toStatusTone(h)`),
+      f(`${WEB}features/x/d.test.ts`, `toStatusTone("down")`),
+    ])).toEqual([`${WEB}features/x/a.tsx:1`, `${WEB}features/x/a.tsx:2`, `${WEB}lib/shared/b.ts:1`, `${WEB}lib/shared/b.ts:2`, `${WEB}lib/shared/b.ts:3`]);
+  });
+  it("focus ring: outline-none + focus-visible:outline-2 without outline-solid", () => {
+    expect(focusRingViolations([
+      f(`${UI}ui/a.tsx`, `<b className="outline-none focus-visible:outline-2 focus-visible:outline-primary" />`),
+      f(`${UI}ui/b.tsx`, `<b className="outline-none focus-visible:outline-2 focus-visible:outline-solid" />`),
+    ])).toEqual([`${UI}ui/a.tsx:1`]);
+  });
 
   it("layer: shell importing a feature, ds importing charts", () => {
     expect(layerViolations([
@@ -461,7 +760,9 @@ describe("architecture checkers (fixtures)", () => {
     expect(runtimeViolations([
       g(`${WEB}lib/server/a.ts`, `import { SQL } from "bun";\nimport { Database } from "bun:sqlite";\nimport { Pool } from "pg";`),
       g(`${WEB}lib/server/b.ts`, `import { createApp } from "@starterkit/api/app";\nimport { sql } from "../../../../api/src/db/client";`),
-      g(`${WEB}lib/server/ok.ts`, `import { randomUUID } from "node:crypto";\nimport { z } from "zod";\nimport { BRAND } from "@starterkit/shared/brand";\nimport x from "bunyan";`),
+      g(`${WEB}lib/server/ok.ts`, `import { randomUUID } from "node:crypto";\nimport { z } from "zod";\nimport { BRAND } from "@starterkit/shared/brand";
+import { SPACE_ROLES } from "@starterkit/shared/spaces";
+import { INTENTS } from "@starterkit/ui/ds";\nimport x from "bunyan";`),
       g(`${UI}lib/c.ts`, `import { SQL } from "bun";`),
     ])).toEqual([
       `${WEB}lib/server/a.ts → bun`, `${WEB}lib/server/a.ts → bun:sqlite`, `${WEB}lib/server/a.ts → pg`,
@@ -583,7 +884,35 @@ describe("architecture checkers (fixtures)", () => {
       f(`${WEB}features/e/list.tsx`, `const t = useTableQuery<T, F>({}); <ColumnsMenu columns={c} hidden={t.hidden} /> <DataTable columns={c} hidden={t.hidden} />`),
       f(`${WEB}features/c/list.tsx`, `const t = useTableQuery({}); <SavedViewsMenu /> <ColumnsMenu columns={c} hidden={t.hidden} onChange={t.setHidden} /> <DataTable columns={c} hidden={t.hidden} />`),
       f(`${WEB}features/d/detail.tsx`, `<DataTable columns={c} rows={u.recent} />`),
-    ])).toEqual([`${WEB}features/a/list.tsx: ${msg}`, `${WEB}features/b/list.tsx: ${msg}`, `${WEB}features/e/list.tsx: ${msg}`]);
+      f(`${WEB}features/f/picker.tsx`, `const t = useTableQuery({}); <DataTable columns={c} />`),
+    ], { [`${WEB}features/f/picker.tsx`]: "a picker" })).toEqual([`${WEB}features/a/list.tsx: ${msg}`, `${WEB}features/b/list.tsx: ${msg}`, `${WEB}features/e/list.tsx: ${msg}`]);
+  });
+
+  it("fixture: a defaultHidden column on a table without ColumnsMenu, in the file or through a columns module", () => {
+    expect(defaultHiddenViolations([
+      f(`${WEB}features/a/list.tsx`, `const c = [{ key: "at", defaultHidden: true }]; <ColumnsMenu columns={c} /> <DataTable columns={c} />`),
+      f(`${WEB}features/b/list.tsx`, `const c = [{ key: "at", defaultHidden: true }]; <DataTable columns={c} />`),
+      f(`${WEB}features/c/c-columns.tsx`, `export const cols = [{ key: "at", defaultHidden: true }];`),
+      f(`${WEB}features/c/list.tsx`, `import { cols } from "./c-columns"; <DataTable columns={cols} />`),
+      f(`${WEB}features/c/page.tsx`, `import { cols } from "./c-columns"; <ColumnsMenu columns={cols} /> <DataTable columns={cols} />`),
+      f(`${WEB}features/d/list.tsx`, `const c = [{ key: "at", defaultHidden: false }]; <DataTable columns={c} />`),
+    ])).toEqual([`${WEB}features/b/list.tsx: a defaultHidden column without ColumnsMenu`, `${WEB}features/c/list.tsx: a defaultHidden column (${WEB}features/c/c-columns.tsx) without ColumnsMenu`]);
+  });
+
+  it("fixture: a role literal deciding a space permission is caught in features, components and pages; mayDo, labels, ds samples, tests and allowlisted rules pass", () => {
+    expect(spaceRoleLiteralViolations([
+      f(`${WEB}features/x/a.tsx`, `const canEdit = roles.some((r) => r === "space_admin" || r === 'checker');`),
+      f(`${WEB}components/x/b.ts`, "const maker = roles.includes(`maker`);"),
+      f(`${WEB}app/(main)/x/page.tsx`, `const canManage = space.roles.includes("space_admin");`),
+      f(`${WEB}features/x/c.tsx`, `const ok = mayDo(roles, "manageMembers"); const l = ROLE_LABEL[r]; // "checker" in a comment`),
+      f(`${WEB}features/ds/d.tsx`, `const [role] = useState("viewer");`),
+      f(`${WEB}features/x/e.test.ts`, `expect(mayDo(["maker"], "manageMembers")).toBe(false);`),
+      f(`${WEB}features/spaces/members-page.tsx`, `const activeAdmin = (m) => m.active && m.roles.includes("space_admin"); const x = m.roles.includes("maker");`),
+    ])).toEqual([
+      `${WEB}features/x/a.tsx:1 "space_admin": use mayDo(roles, <SpaceAction>)`, `${WEB}features/x/a.tsx:1 "checker": use mayDo(roles, <SpaceAction>)`,
+      `${WEB}components/x/b.ts:1 "maker": use mayDo(roles, <SpaceAction>)`, `${WEB}app/(main)/x/page.tsx:1 "space_admin": use mayDo(roles, <SpaceAction>)`,
+      `${WEB}features/spaces/members-page.tsx:1 "maker": use mayDo(roles, <SpaceAction>)`,
+    ]);
   });
 
   it("fixture: a shared file outside contracts/ importing zod", () => {
@@ -598,7 +927,7 @@ describe("architecture checkers (fixtures)", () => {
     ]);
   });
 
-  it("fixture: a page rendering a list screen, directly or through its feature folder, must be in VIEW_PAGES", () => {
+  it("fixture: a page rendering a list screen, directly or through its feature folder, must be in VIEW_PAGES (a dynamic route by its pattern)", () => {
     const list = `const t = useTableQuery({}); <SavedViewsMenu />`;
     const fs = [
       f(`${WEB}app/(main)/things/page.tsx`, `import { ThingsPage } from "@/features/things/things-page";`),
@@ -606,13 +935,19 @@ describe("architecture checkers (fixtures)", () => {
       f(`${WEB}app/(main)/logs/page.tsx`, `import { LogsPage } from "@/features/logs/logs-page";`),
       f(`${WEB}features/logs/logs-page.tsx`, `import { LogTable } from "./log-table";`),
       f(`${WEB}features/logs/log-table.tsx`, `const t = useTableQuery<T, F>(table); <SavedViewsMenu />`),
-      f(`${WEB}app/(main)/things/[id]/page.tsx`, `import { ThingDetail } from "@/features/things/things-page";`),
+      f(`${WEB}app/(main)/things/[id]/page.tsx`, `import { ThingDetail } from "@/features/things/thing-detail";`),
+      f(`${WEB}features/things/thing-detail.tsx`, `<p>One thing</p>`),
+      f(`${WEB}app/(main)/groups/[groupId]/items/page.tsx`, `import { ItemsPage } from "@/features/groups/items-page";`),
+      f(`${WEB}features/groups/items-page.tsx`, list),
       f(`${WEB}app/(main)/about/page.tsx`, `import { About } from "@/features/about/about";`),
       f(`${WEB}features/about/about.tsx`, `<p>Text</p>`),
     ];
-    expect(viewPageViolations(fs, ["/logs"])).toEqual([`${WEB}app/(main)/things/page.tsx: renders a list screen; add "/things" to VIEW_PAGES (lib/shared/prefs.ts)`]);
-    expect(viewPageViolations(fs, ["/things"])).toEqual([`${WEB}app/(main)/logs/page.tsx: renders a list screen; add "/logs" to VIEW_PAGES (lib/shared/prefs.ts)`]);
-    expect(viewPageViolations(fs, ["/things", "/logs"])).toEqual([]);
+    const groups = `${WEB}app/(main)/groups/[groupId]/items/page.tsx: renders a list screen; add "/groups/[groupId]/items" to VIEW_PAGES (lib/shared/prefs.ts)`;
+    expect(viewPageViolations(fs, ["/logs", "/groups/[groupId]/items"])).toEqual([`${WEB}app/(main)/things/page.tsx: renders a list screen; add "/things" to VIEW_PAGES (lib/shared/prefs.ts)`]);
+    expect(viewPageViolations(fs, ["/things", "/groups/[groupId]/items"])).toEqual([`${WEB}app/(main)/logs/page.tsx: renders a list screen; add "/logs" to VIEW_PAGES (lib/shared/prefs.ts)`]);
+    // A dynamic route is checked too, by its pattern: one list view for every id.
+    expect(viewPageViolations(fs, ["/things", "/logs"])).toEqual([groups]);
+    expect(viewPageViolations(fs, ["/things", "/logs", "/groups/[groupId]/items"])).toEqual([]);
   });
 
   it("StatusLegend outside Panel (page header, toolbar, gallery) is reported; Panel and StatusLegendList pass", () => {
@@ -625,6 +960,32 @@ describe("architecture checkers (fixtures)", () => {
     ])).toEqual([
       `${WEB}features/users/page.tsx: renders StatusLegend; pass Panel legend instead`,
       `${WEB}features/ds/gallery.tsx: renders StatusLegend; pass Panel legend instead`,
+    ]);
+  });
+  it("fixture: a next/dynamic call without ssr: false is reported unless allowlisted; ssr: false (any layout) passes", () => {
+    const fx = [
+      f(`${WEB}features/users/a.tsx`, `import dynamic from "next/dynamic";\nconst P = dynamic(() => import("./panel").then((m) => m.P));`),
+      f(`${WEB}features/users/b.tsx`, `import dynamic from "next/dynamic";\nconst F = dynamic(() => import("./filters").then((m) => m.F), {\n  loading: () => <Spin />,\n});`),
+      f(`${WEB}features/users/c.tsx`, `import dynamic from "next/dynamic";\nconst D = dynamic(() => import("./dialog").then((m) => m.D), { ssr: false });\nconst E = dynamic(\n  () => import("./e"),\n  { loading: () => null, ssr: false },\n);`),
+      f(`${WEB}features/users/d.tsx`, `import lazy from "next/dynamic";\nconst G = lazy(() => import("./g")); // dynamic(() => import("./x"))`),
+      f(`${WEB}features/users/e.tsx`, `const dynamic = (x: unknown) => x; dynamic(() => import("./h"));`),
+    ];
+    expect(dynamicSsrViolations(fx, {})).toEqual([
+      `${WEB}features/users/a.tsx → ./panel: pass ssr: false (or allowlist it with a reason)`,
+      `${WEB}features/users/b.tsx → ./filters: pass ssr: false (or allowlist it with a reason)`,
+      `${WEB}features/users/d.tsx → ./g: pass ssr: false (or allowlist it with a reason)`,
+    ]);
+    expect(dynamicSsrViolations(fx, { [`${WEB}features/users/a.tsx → ./panel`]: "reason", [`${WEB}features/users/b.tsx → ./filters`]: "reason", [`${WEB}features/users/d.tsx → ./g`]: "reason" })).toEqual([]);
+  });
+  it("fixture: the ssr: false check sees a type argument, a space before the parenthesis and a named default import", () => {
+    expect(dynamicSsrViolations([
+      f(`${WEB}features/users/f.tsx`, `import dynamic from "next/dynamic";\nconst A = dynamic<{ id: string }>(() => import("./typed"));\nconst B = dynamic<Props<X>>(() => import("./nested"), { ssr: false });`),
+      f(`${WEB}features/users/g.tsx`, `import dynamic from "next/dynamic";\nconst C = dynamic (() => import("./spaced"));`),
+      f(`${WEB}features/users/h.tsx`, `import { default as later } from "next/dynamic";\nconst D = later(() => import("./aliased"));\nconst E = later<P>(() => import("./ok"), { ssr: false });`),
+    ], {})).toEqual([
+      `${WEB}features/users/f.tsx → ./typed: pass ssr: false (or allowlist it with a reason)`,
+      `${WEB}features/users/g.tsx → ./spaced: pass ssr: false (or allowlist it with a reason)`,
+      `${WEB}features/users/h.tsx → ./aliased: pass ssr: false (or allowlist it with a reason)`,
     ]);
   });
 });

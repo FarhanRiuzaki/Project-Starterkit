@@ -1,7 +1,11 @@
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { importsIn, read, scan, SHARED_SRC, UI_SRC, WEB_SRC } from "./scan";
 
 const BANNED = /jumpserver|\bjms\b|squid|egress|prometheus|\bloki\b|bifrost|bilik|tibsdev|bankmega|workspace|\bkoko\b|megacode/i;
+/** The product this template's core was ported back from: none of its domain may come back (API included). */
+const FORK = /\brecon(?!struct|nect|sider)|unmatch|bi-?fast|\bksei\b|bank ?mega/i;
+const API_SRC = path.resolve(WEB_SRC, "../../api/src");
 const SELF = /no-domain\.test\.ts$/;
 
 /** A specifier that reaches into the app: the `@/` alias or a path through apps/. */
@@ -13,6 +17,12 @@ describe("domain guard", () => {
   it("no source-app domain word in apps/web/src, packages/ui/src or packages/shared/src", () => {
     const hits = scan([WEB_SRC, UI_SRC, SHARED_SRC], /\.(ts|tsx|css|md)$/, true).filter((f) => !SELF.test(f) && BANNED.test(read(f)));
     expect(hits).toEqual([]);
+  });
+  it("no word of the product fork (its domain, its bank) in apps/web/src, apps/api/src, packages/ui/src or packages/shared/src", () => {
+    const hits = scan([WEB_SRC, API_SRC, UI_SRC, SHARED_SRC], /\.(ts|tsx|css|md|sql)$/, true).filter((f) => !SELF.test(f) && FORK.test(read(f)));
+    expect(hits).toEqual([]);
+    expect(["Recon config", "reconcile", "Unmatch", "BI-FAST", "KSEI file", "Bank Mega"].every((w) => FORK.test(w))).toBe(true);
+    expect(["reconstruct", "reconnect", "reconsider"].some((w) => FORK.test(w))).toBe(false);
   });
   it("packages/ui never imports apps/ or @/", () => {
     expect(uiImportViolations(scan([UI_SRC], /\.(ts|tsx)$/, true).map((f) => ({ f, src: read(f) })))).toEqual([]);

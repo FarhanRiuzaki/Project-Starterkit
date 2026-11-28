@@ -11,6 +11,7 @@ export {
   CubeIcon as FleetIcon, // Fleet, a managed item (palette result, empty states)
   ComputerTerminal01Icon as SessionsIcon, // Sessions, session lists, "No sessions"
   SparklesIcon as AiUsageIcon,
+  SparklesIcon as SuggestedIcon, // a value the system suggested (a form field filled from the data, Field `suggested`)
   Globe02Icon as InternetIcon, // Internet, internet access (tile, chart panels, empty states)
   Analytics01Icon as ReportsIcon, // Usage reports
   HierarchySquare01Icon as InfraIcon, // Infra, topology
@@ -79,11 +80,19 @@ export {
   Upload01Icon as UploadIcon,
   File02Icon as FileIcon,
   Delete02Icon as RemoveIcon,
+  Link01Icon as ForceMatchIcon, // Force match: items matched across a difference
+  MoneyRemove01Icon as WriteOffIcon, // Write off an amount
+  UserCheck01Icon as TakeIcon, // Take an item: it becomes yours
+  UserArrowLeftRightIcon as AssignIcon, // Assign an item to someone
+  HourglassIcon as WaitIcon, // Mark an item as waiting on someone outside
+  InvestigationIcon as InvestigateIcon, // Mark an item as being investigated (not search)
+  PlusSignIcon as AddIcon, // The create intent (variant="create"): a record, a row, a condition, an item
   LinkSquare02Icon as ExternalLinkIcon,
   Copy01Icon as CopyIcon,
   Tick02Icon as CheckIcon,
   Image01Icon as ImageIcon, // An image file before its preview loads
   Cancel01Icon as CloseIcon,
+  MinusSignIcon as NoneIcon, // Nothing on this side (a dash), e.g. a result row with no record on a side
   MoreHorizontalIcon as MoreIcon,
   CommandLineIcon as CommandsIcon,
   Key01Icon as KeyIcon,
@@ -104,5 +113,6 @@ export {
   PanelLeftOpenIcon as SidebarCollapseIcon, // Hugeicons names are the reverse of Lucide's: this glyph points left
   PanelLeftCloseIcon as SidebarExpandIcon, // …and this one points right
   Menu01Icon as MenuIcon, // Open the navigation drawer (phone top bar)
+  DragDropVerticalIcon as DragHandleIcon, // Drag a row to reorder it (SortableList's grip)
   CircleIcon as DotIcon, // Radio item indicator (filled with `fill-current`)
 } from "@hugeicons/core-free-icons";

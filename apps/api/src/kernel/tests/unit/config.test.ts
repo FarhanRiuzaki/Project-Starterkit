@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { CONFIG_KEYS, loadConfig, loadDbConfig } from "../../config";
+import { CONFIG_KEYS, loadConfig, loadDbConfig, loadJobsConfig, loadWorkerConfig } from "../../config";
 
 const KEY = Buffer.alloc(32, 7).toString("base64");
 const base = {
@@ -26,7 +26,7 @@ describe("loadConfig", () => {
     expect(c).toMatchObject({
       NODE_ENV: "development", API_HOST: "127.0.0.1", API_PORT: 4000, MIGRATION_DATABASE_URL: base.DATABASE_URL,
       DB_POOL_MAX: 10, SESSION_TTL_HOURS: 12, SESSION_IDLE_MINUTES: 120, APP_URL: "http://localhost:3000",
-      MAIL_TRANSPORT: "log", AUDIT_RETENTION_DAYS: 365, LOG_LEVEL: "info", OAUTH_MOCK: false, LDAP_MOCK: false,
+      MAIL_TRANSPORT: "log", AUDIT_RETENTION_DAYS: 365, LOG_LEVEL: "info", OAUTH_MOCK: false, LDAP_MOCK: false, INTEGRATION_ALLOW_PRIVATE: false, INTEGRATION_PRIVATE_CIDRS: "",
     });
   });
 
@@ -55,6 +55,8 @@ describe("loadConfig", () => {
     expect(loadConfig(prod).NODE_ENV).toBe("production");
     expect(failure({ ...prod, OAUTH_MOCK: "true" })).toContain("OAUTH_MOCK");
     expect(failure({ ...prod, LDAP_MOCK: "true" })).toContain("LDAP_MOCK");
+    expect(failure({ ...prod, INTEGRATION_ALLOW_PRIVATE: "true" })).toContain("INTEGRATION_ALLOW_PRIVATE (must be false in production)");
+    expect(loadConfig({ ...base, INTEGRATION_ALLOW_PRIVATE: "true" }).INTEGRATION_ALLOW_PRIVATE).toBe(true);
   });
 
   it("names cross-key problems next to field problems", () => {
@@ -80,6 +82,30 @@ describe("loadConfig", () => {
     expect(loadDbConfig({ DATABASE_URL: base.DATABASE_URL })).toEqual({ DATABASE_URL: base.DATABASE_URL, DB_POOL_MAX: 10 });
     expect(loadDbConfig({ DATABASE_URL: base.DATABASE_URL, DB_POOL_MAX: "3", INTERNAL_API_TOKEN: "" })).toEqual({ DATABASE_URL: base.DATABASE_URL, DB_POOL_MAX: 3 });
     expect(() => loadDbConfig({ DATABASE_URL: "" })).toThrow("Invalid API configuration: DATABASE_URL (invalid_type)");
+  });
+
+  it("loadJobsConfig: pg-boss's pool has its own small cap, JOBS_POOL_MAX 1–20, default 3", () => {
+    expect(loadJobsConfig({ DATABASE_URL: base.DATABASE_URL, DB_POOL_MAX: "50" })).toEqual({ DATABASE_URL: base.DATABASE_URL, JOBS_POOL_MAX: 3 });
+    expect(loadJobsConfig({ DATABASE_URL: base.DATABASE_URL, JOBS_POOL_MAX: "20" }).JOBS_POOL_MAX).toBe(20);
+    for (const v of ["0", "21"]) expect(() => loadJobsConfig({ DATABASE_URL: base.DATABASE_URL, JOBS_POOL_MAX: v })).toThrow("JOBS_POOL_MAX");
+  });
+
+  it("loadWorkerConfig: the worker reads its pool, timeout and probe port without the API's secrets", () => {
+    expect(loadWorkerConfig({ DATABASE_URL: base.DATABASE_URL })).toEqual({
+      DATABASE_URL: base.DATABASE_URL, JOBS_POOL_MAX: 3, API_HOST: "127.0.0.1", WORKER_DB_POOL_MAX: 10, JOB_STATEMENT_TIMEOUT_MS: 120_000, WORKER_HEALTH_PORT: 4100,
+    });
+    expect(() => loadWorkerConfig({ DATABASE_URL: base.DATABASE_URL, JOB_STATEMENT_TIMEOUT_MS: "10" })).toThrow("JOB_STATEMENT_TIMEOUT_MS");
+  });
+
+  it("ALLOW_MAIL_LOG=true lets production keep mail in the log (a trial); without it log is refused", () => {
+    const prod = { ...base, NODE_ENV: "production", APP_URL: "https://app.example.com", MAIL_TRANSPORT: "log" };
+    expect(failure(prod)).toContain("MAIL_TRANSPORT (must be smtp in production");
+    expect(failure({ ...prod, ALLOW_MAIL_LOG: "false" })).toContain("MAIL_TRANSPORT");
+    const c = loadConfig({ ...prod, ALLOW_MAIL_LOG: "true" });
+    expect([c.MAIL_TRANSPORT, c.ALLOW_MAIL_LOG]).toEqual(["log", true]);
+    // the switch is about log only: the SMTP rules stay as they are
+    expect(failure({ ...prod, ALLOW_MAIL_LOG: "true", MAIL_TRANSPORT: "smtp", SMTP_URL: "smtp://mail:587", MAIL_FROM: "a@b.c" })).toContain("SMTP_URL (production needs");
+    expect(loadConfig(base).ALLOW_MAIL_LOG).toBe(false);
   });
 
   it("production requires APP_URL (the links in reset and invitation mail); elsewhere it defaults to the dev web", () => {

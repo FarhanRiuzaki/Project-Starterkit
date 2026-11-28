@@ -43,11 +43,14 @@ function hueSat(hex: string): [number, number] {
 }
 
 const SURFACES = ["bg", "sheet", "tray", "card", "inset", "raised", "row-selected", "primary-soft"];
-const INKS = ["fg", "fg-2", "fg-3", "primary", "primary-ink", "healthy-ink", "degraded-ink", "down-ink", "stopped-ink", "unknown-ink"];
-const STATES = ["healthy", "degraded", "down", "stopped", "unknown"];
+// create-ink / edit-ink: the action intents by verb (owner 24 Nov: Create green, Edit blue, Remove red)
+const INKS = ["fg", "fg-2", "fg-3", "primary", "primary-ink", "healthy-ink", "degraded-ink", "down-ink", "stopped-ink", "unknown-ink", "progress-ink", "create-ink", "edit-ink"];
+const STATES = ["healthy", "degraded", "down", "stopped", "unknown", "progress"];
 const TEXT: [string, string][] = [
   ...INKS.flatMap((ink) => SURFACES.map((s) => [ink, s] as [string, string])),
   ...STATES.map((s) => [`${s}-ink`, `${s}-soft`] as [string, string]),
+  // SqlEditor's syntax colours on the field (card) and a disabled field (inset)
+  ...["keyword", "string", "number", "comment", "param"].flatMap((k) => [[`code-${k}`, "card"], [`code-${k}`, "inset"]] as [string, string][]),
   ...STATES.map((s) => ["fg", `${s}-soft`] as [string, string]),
   ["primary-foreground", "primary"], ["primary-foreground", "primary-hover"], ["action-fg", "action"], ["action-fg", "action-hover"], ["on-crit", "down-ink"],
   // Primary button label on both stops of its gradient, at rest and on hover; Danger button label on its hover fill.
@@ -56,15 +59,22 @@ const TEXT: [string, string][] = [
   // ds/segmented.tsx never uses fg-3 inside the active segment.
   ["fg", "seg-active"], ["fg-2", "seg-active"],
   ["tip-fg", "tip"], ["tip-2", "tip"],
+  // the Create, Edit and Remove intent buttons: ink on their soft fill at rest and on hover
+  ["create-ink", "create-soft"], ["create-ink", "create-soft-hover"], ["create-solid-fg", "create-solid"], ["create-solid-fg", "create-solid-hover"], ["edit-ink", "edit-soft"], ["edit-ink", "edit-soft-hover"],
+  ["down-ink", "down-soft"], ["down-ink", "down-soft-hover"],
 ];
 const MARKS: [string, string][] = [
-  ...["healthy-mark", "degraded-mark", "down-mark"].flatMap((m) => [[m, "card"], [m, "sheet"]] as [string, string][]),
+  ...["healthy-mark", "degraded-mark", "down-mark", "progress-mark"].flatMap((m) => [[m, "card"], [m, "sheet"]] as [string, string][]),
   ...[1, 2, 3, 4, 5, 6].map((i) => [`chart-${i}`, "card"] as [string, string]),
   ["primary", "card"],
   // Focus ring (2 px outline) against the surfaces it sits on.
   ["ring", "bg"], ["ring", "sheet"], ["ring", "card"],
   // StatusChip draws Stopped and Unknown shapes in stopped-mark (unknown-mark is decorative only, < 3:1).
   ["stopped-mark", "card"], ["stopped-mark", "sheet"],
+  // a Panel header (status legend, icons) sits on the tray
+  ...["healthy-mark", "degraded-mark", "down-mark", "stopped-mark", "progress-mark"].map((m) => [m, "tray"] as [string, string]),
+  // StatusGlyph: the icon in its status's mark on that status's soft square (unknown draws stopped-mark)
+  ...["healthy", "degraded", "down", "stopped", "progress"].map((s) => [`${s}-mark`, `${s}-soft`] as [string, string]), ["stopped-mark", "unknown-soft"],
 ];
 
 /** Spec §3.3: slot order is fixed (hue follows the entity, never the rank). */
@@ -86,6 +96,14 @@ describe.each([["light", false], ["dark", true]] as const)("tokens (%s)", (name,
   it.each(MARKS)("mark %s on %s ≥ 3:1", (a, b) => {
     expect(contrast(t[a]!, t[b]!)).toBeGreaterThanOrEqual(3);
   });
+  // Separation (owner, 22 Nov: "separasinya terlalu mute, jadi nyaru semua"): hairlines and surface steps must read.
+  it("separation: a line on card and sheet ≥ 1.3:1, a strong line ≥ 1.5:1, the page behind a card ≥ 1.1:1", () => {
+    for (const s of ["card", "sheet"]) {
+      expect(contrast(t.line!, t[s]!), `line on ${s}`).toBeGreaterThanOrEqual(1.3);
+      expect(contrast(t["line-strong"]!, t[s]!), `line-strong on ${s}`).toBeGreaterThanOrEqual(1.5);
+    }
+    expect(contrast(t.bg!, t.card!), "bg behind card").toBeGreaterThanOrEqual(1.1);
+  });
   it("categorical palette: six slots in the fixed order", () => {
     expect([1, 2, 3, 4, 5, 6].map((i) => t[`chart-${i}`])).toEqual(PALETTE[name]);
   });
@@ -102,14 +120,40 @@ describe.each([["light", false], ["dark", true]] as const)("tokens (%s)", (name,
     expect(Object.keys(t).filter((k) => t[k] === "#ffa928")).toEqual(["brand-sun"]);
     if (!dark) expect([t.primary, t["primary-ink"], t["primary-soft"]]).toEqual(["#0d1530", "#0d1530", "#eff2fa"]);
   });
+  it("logo: the artwork's own colours in both themes; only the lettering turns white in dark", () => {
+    expect(["yellow", "orange", "flame", "silver", "grey"].map((k) => t[`logo-${k}`])).toEqual(["#ffca08", "#fa9d1c", "#f37022", "#9e9fa3", "#636466"]);
+    expect(t["logo-ink"]).toBe(dark ? "#ffffff" : "#636466");
+  });
   it("amber only for the sun: no amber/orange status token within 1.3:1 of --brand-sun", () => {
     // Hue-scoped: luminance contrast alone ignores hue, and green or grey status inks at the sun's lightness are no amber.
     const [sunHue] = hueSat(t["brand-sun"]!);
-    const near = Object.keys(t).filter((k) => /^(healthy|degraded|down|stopped|unknown)-(mark|ink|soft)$/.test(k)).filter((k) => {
+    const near = Object.keys(t).filter((k) => /^(healthy|degraded|down|stopped|unknown|progress)-(mark|ink|soft)$/.test(k)).filter((k) => {
       const [h, sat] = hueSat(t[k]!);
       return sat > 0.3 && Math.abs(h - sunHue) <= 30 && contrast(t[k]!, t["brand-sun"]!) < 1.3;
     });
     expect(near).toEqual([]);
+  });
+  it("category hues (review 24 Nov): six, none a status hue; the dot 3:1 on card, text 4.5:1 on its 10 % tint", () => {
+    const CATS = ["indigo", "violet", "pink", "teal", "brown", "slate"].map((c) => `cat-${c}`);
+    const mix = (a: string, b: string, share: number) => `#${[1, 3, 5].map((i) =>
+      Math.round(parseInt(a.slice(i, i + 2), 16) * share + parseInt(b.slice(i, i + 2), 16) * (1 - share)).toString(16).padStart(2, "0")).join("")}`;
+    const gap = (a: number, b: number) => Math.min(Math.abs(a - b), 360 - Math.abs(a - b));
+    for (const c of CATS) {
+      expect(t[c], c).toMatch(/^#[0-9a-f]{6}$/);
+      expect(contrast(t[c]!, t.card!), `${c} on card`).toBeGreaterThanOrEqual(3);
+      expect(contrast(t.fg!, mix(t[c]!, t.card!, 0.1)), `fg on ${c} tint`).toBeGreaterThanOrEqual(4.5);
+      const [h, sat] = hueSat(t[c]!);
+      // a saturated hue stays clear of the status marks (green, amber, red, the in-progress blue) by 20°
+      if (sat > 0.25) for (const st of ["healthy", "degraded", "down", "progress"]) expect(gap(h, hueSat(t[`${st}-mark`]!)[0]), `${c} vs ${st}`).toBeGreaterThanOrEqual(20);
+    }
+    expect(new Set(CATS.map((c) => t[c])).size).toBe(CATS.length);
+  });
+  it("action intents by verb (owner 24 Nov): create ink green, edit ink blue, remove (down) ink red; In progress is the Edit blue", () => {
+    const hue = (k: string) => hueSat(t[k]!)[0];
+    expect(hue("create-ink")).toBeGreaterThan(90); expect(hue("create-ink")).toBeLessThan(170);
+    expect(hue("edit-ink")).toBeGreaterThan(200); expect(hue("edit-ink")).toBeLessThan(240);
+    expect(hue("down-ink") > 340 || hue("down-ink") < 15).toBe(true);
+    expect([t["progress-ink"], t["progress-soft"]]).toEqual([t["edit-ink"], t["edit-soft"]]);
   });
   it("surfaces step: bg ≠ sheet ≠ tray, card distinct from tray", () => {
     expect(new Set([t.bg, t.sheet, t.tray]).size).toBe(3);
@@ -177,6 +221,13 @@ describe("affectUI look on the shared components (design-system.md §3.7)", () =
     const px = (name: string) => Number(new RegExp(`--radius-${name}: (\\d+)px;`).exec(BASE)?.[1]);
     expect(["xs", "sm", "md", "tick", "ctl", "lg", "xl", "full"].map(px)).toEqual([4, 6, 10, 2, 10, 16, 20, 9999]);
     expect(px("xl") - Number(/--spacing-tray: (\d+)px;/.exec(BASE)?.[1])).toBe(px("lg"));
+  });
+  it("spacing scale (audit 2 A1-A5): card 16, panels 24 apart, list items 12, expanded row 12 / 16 / 16, dialog end 16; base.css spacing = tokens.css gap", () => {
+    const gap = decls(":root");
+    expect(["card", "section", "list", "expand-top", "expand", "dialog-end"].map((k) => gap[`gap-${k}`])).toEqual(["16px", "24px", "12px", "12px", "16px", "16px"]);
+    for (const k of ["card", "section", "list", "expand-top", "expand", "dialog-end"]) {
+      expect(new RegExp(`--spacing-${k}: (\\d+px);`).exec(BASE)?.[1], k).toBe(gap[`gap-${k}`]);
+    }
   });
   it("press scale 0.97", () => { expect(decls(":root")["press-scale"]).toBe("0.97"); });
   it("the primary button's gradient, edge and ring are tokens, keyed on the class and variant (a trigger's data-slot replaces the Button's)", () => {

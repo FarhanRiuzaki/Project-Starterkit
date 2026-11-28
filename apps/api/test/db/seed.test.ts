@@ -2,8 +2,9 @@ import { beforeEach, describe, expect, it, spyOn } from "bun:test";
 import path from "node:path";
 import { PERMISSIONS } from "@starterkit/shared/permissions";
 import { seedDemo } from "../../src/db/seed/demo";
+import { LOCAL_ROLES, PEOPLE_ROLES, seedLocal } from "../../src/db/seed/local";
 import { seedSystem } from "../../src/db/seed/system";
-import { decryptSecret } from "../../src/kernel/crypto";
+import { decryptSecret, totpAad } from "../../src/kernel/crypto";
 import { and, asc, count, eq, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import { db } from "../../src/kernel/db";
 import { log } from "../../src/kernel/log";
@@ -11,14 +12,16 @@ import { activity, authLog } from "../../src/modules/audit";
 import { rolesOf, verifyPassword } from "../../src/modules/auth";
 import { userIdentities } from "../../src/modules/oauth";
 import { permissions, rolePermissions, roles, userRoles } from "../../src/modules/rbac";
+import { spaceMembers, spaces } from "../../src/modules/spaces";
 import { recoveryCodes, users } from "../../src/modules/users";
+import { signIn } from "../helpers/app";
 import { truncateAll } from "../helpers/db";
 
 // Explicit env: never the SEED_SUPERADMIN_* values bun test loads from apps/api/.env.
 const OWNER = { SEED_SUPERADMIN_NAME: "Seed Owner", SEED_SUPERADMIN_EMAIL: "Owner@Example.test", SEED_SUPERADMIN_USERNAME: "owner", SEED_SUPERADMIN_PASSWORD: "Owner-Password-1!" };
 
 /** Every user with its role names. */
-const usersWithRoles = () => db.select({ u: users, roles: rolesOf(users.id) }).from(users).orderBy(users.email).then((rs) => rs.map((r) => ({ ...r.u, roles: r.roles })));
+const usersWithRoles = () => db.select({ u: users, roles: rolesOf(users.id) }).from(users).orderBy(users.username).then((rs) => rs.map((r) => ({ ...r.u, roles: r.roles })));
 const userCount = async () => (await db.select({ n: count() }).from(users))[0]!.n;
 
 const snapshot = async () => ({
@@ -33,13 +36,36 @@ const snapshot = async () => ({
 beforeEach(truncateAll);
 
 describe("seedSystem", () => {
+  it("the role seeder adds Admin, Viewer, Maker and Approver; the user seeder adds the default maker and approver only with their password keys, once", async () => {
+    await seedSystem(db, {});
+    expect((await db.select({ name: roles.name }).from(roles).orderBy(roles.name)).map((r) => r.name)).toEqual(["Admin", "Approver", "Maker", "Superadmin", "Viewer"]);
+    expect(await userCount()).toBe(0);
+    const env = { SEED_MAKER_PASSWORD: "Maker-Password-1!", SEED_APPROVER_PASSWORD: "Approver-Password-1!" };
+    await seedSystem(db, env);
+    await seedSystem(db, env);
+    expect((await usersWithRoles()).map((u) => [u.username, u.roles])).toEqual([["approver", ["Approver"]], ["maker", ["Maker"]]]);
+    expect(await signIn("maker", "Maker-Password-1!").then(() => true, () => false)).toBe(true);
+    expect(await signIn("approver", "Approver-Password-1!").then(() => true, () => false)).toBe(true);
+    const short = await seedSystem(db, { NODE_ENV: "production", SEED_MAKER_PASSWORD: "short" }).catch((e: Error) => e.message);
+    expect(short).toBe("SEED_MAKER_PASSWORD must be 12 to 128 characters in production.");
+  });
+
+  it("a seeded role edited later keeps its permissions on the next seed", async () => {
+    await seedSystem(db, {});
+    const [maker] = await db.select({ id: roles.id }).from(roles).where(eq(roles.name, "Maker"));
+    await db.delete(rolePermissions).where(and(eq(rolePermissions.roleId, maker!.id), eq(rolePermissions.permission, "audit.view")));
+    await seedSystem(db, {});
+    expect((await db.select({ p: rolePermissions.permission }).from(rolePermissions).where(eq(rolePermissions.roleId, maker!.id))).map((r) => r.p)).toEqual(["user.view"]);
+  });
+
   it("system seed twice changes nothing", async () => {
     await seedSystem(db, OWNER);
     const first = await snapshot();
     expect(first.permissions.map((p: { name: string }) => p.name)).toEqual([...PERMISSIONS]);
     expect(first.roles.map((r: { name: string; locked: boolean; perms: string[] }) => [r.name, r.locked, r.perms])).toEqual([
-      // Admin: every permission but role.* and permission.*, so a new module's permissions come with it on a fresh install.
-      ["Admin", false, PERMISSIONS.filter((p) => !p.startsWith("role.") && !p.startsWith("permission.")).sort()],
+      ["Admin", false, PERMISSIONS.filter((p) => !p.startsWith("role.") && !p.startsWith("permission.") && p !== "integration.debug").sort()],
+      ["Approver", false, ["audit.view", "project.view", "user.view"]],
+      ["Maker", false, ["audit.view", "user.view"]],
       ["Superadmin", true, [...PERMISSIONS].sort()],
       ["Viewer", false, ["audit.view", "user.view"]],
     ]);
@@ -133,6 +159,41 @@ describe("seedSystem", () => {
   });
 });
 
+describe("seedLocal", () => {
+  it("adds the space Demo with the Superadmin as its space admin, once however often it runs", async () => {
+    await seedSystem(db, OWNER);
+    await seedLocal(db, OWNER);
+    await seedLocal(db, OWNER);
+    const rows = await db.select({ code: spaces.code, name: spaces.name, role: spaceMembers.role, username: users.username }).from(spaceMembers)
+      .innerJoin(spaces, eq(spaces.id, spaceMembers.spaceId)).innerJoin(users, eq(users.id, spaceMembers.userId)).orderBy(spaceMembers.role);
+    expect(rows).toEqual([...LOCAL_ROLES].sort().map((role) => ({ code: "demo", name: "Demo", role, username: "owner" })));
+    expect((await db.select({ n: count() }).from(spaces))[0]!.n).toBe(1);
+  });
+
+  it("gives the default maker and approver their roles in Demo, once; without them nobody else is added", async () => {
+    await seedSystem(db, OWNER);
+    await seedLocal(db, OWNER);
+    expect((await db.select().from(users).where(or(eq(users.username, "maker"), eq(users.username, "approver")))).length).toBe(0);
+    const env = { ...OWNER, SEED_MAKER_PASSWORD: "Maker-Password-1!", SEED_APPROVER_PASSWORD: "Approver-Password-1!" };
+    await seedSystem(db, env);
+    await seedLocal(db, env);
+    await seedLocal(db, env);
+    const rows = await db.select({ username: users.username, role: spaceMembers.role }).from(spaceMembers).innerJoin(users, eq(users.id, spaceMembers.userId))
+      .where(or(eq(users.username, "maker"), eq(users.username, "approver"))).orderBy(users.username, spaceMembers.role);
+    expect(rows).toEqual([
+      ...PEOPLE_ROLES.approver.map((role) => ({ username: "approver", role })),
+      ...[...PEOPLE_ROLES.maker].sort().map((role) => ({ username: "maker", role })),
+    ]);
+  });
+
+  it("refuses without SEED_SUPERADMIN_USERNAME or a user by that name", async () => {
+    const none = await seedLocal(db, {}).catch((e: Error) => e.message);
+    expect(none).toContain("SEED_SUPERADMIN_USERNAME");
+    const missing = await seedLocal(db, { SEED_SUPERADMIN_USERNAME: "nobody" }).catch((e: Error) => e.message);
+    expect(missing).toContain("names no user");
+  });
+});
+
 describe("seedDemo", () => {
   it("demo accounts sign in with Password123!", async () => {
     await seedSystem(db, {});
@@ -145,7 +206,7 @@ describe("seedDemo", () => {
     }
     expect(by("inactive")).toMatchObject({ isActive: false, lastLoginAt: null });
     expect(by("ldap")).toMatchObject({ isLdap: true, passwordHash: null, roles: ["Viewer"] });
-    expect(decryptSecret(by("twofa").totpSecret!)).toBe("JBSWY3DPEHPK3PXP");
+    expect(decryptSecret(by("twofa").totpSecret!, totpAad(by("twofa").id))).toBe("JBSWY3DPEHPK3PXP");
     const codes = await db.select({ codeHash: recoveryCodes.codeHash }).from(recoveryCodes).where(eq(recoveryCodes.userId, by("twofa").id));
     expect(codes).toHaveLength(8);
     for (const code of ["aaaa-1111", "hhhh-8888"]) {

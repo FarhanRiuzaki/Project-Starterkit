@@ -28,7 +28,7 @@ export function Pagination({ label, page, pageSize, total, totalCapped, maxPage,
         {onPageSizeChange && pageSizes && (
           <label className="flex items-center gap-2 text-body-sm text-fg-3">
             Rows
-            <Select aria-label="Rows per page" className="h-7 px-1.5 text-body-sm" value={pageSize} onChange={(e) => onPageSizeChange(Number(e.target.value))}>
+            <Select aria-label="Rows per page" className="h-7 pr-7 pl-1.5 text-body-sm" value={pageSize} onChange={(e) => onPageSizeChange(Number(e.target.value))}>
               {pageSizes.map((s) => <option key={s} value={s}>{s}</option>)}
             </Select>
           </label>
@@ -55,7 +55,7 @@ const WIDE = "max-md:hidden";
 function PageButton({ children, onClick, disabled, current, label, className }: { children: ReactNode; onClick: () => void; disabled?: boolean; current?: boolean; label: string; className?: string }) {
   return (
     <button type="button" onClick={onClick} disabled={disabled} aria-label={label} aria-current={current ? "page" : undefined}
-      className={cn("press-feedback inline-grid h-7 min-w-7 cursor-pointer place-items-center rounded-md border border-transparent px-1.5 text-body-sm tabular outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:pointer-events-none disabled:opacity-40",
+      className={cn("press-feedback inline-grid h-7 min-w-7 cursor-pointer place-items-center rounded-md border border-transparent px-1.5 text-body-sm tabular outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-primary disabled:pointer-events-none disabled:opacity-40",
         current ? "bg-tray text-fg" : "text-fg-2 hover:bg-tray hover:text-fg", className)}>
       {children}
     </button>

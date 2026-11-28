@@ -1,13 +1,14 @@
 // The /v1/users* logic, and the writes on users and recovery_codes that other modules make (auth: sign-in, 2FA step,
 // reset; me: own profile, password and 2FA; each one statement, or one transaction step of the caller's `tx`).
-// Every check that compares the actor with another user runs inside the transaction: the target rows are locked first
-// (id order), then the roles the request names are share-locked (bulk share-locks its one role before the rows), then
-// the actor's permissions are read (never the request's earlier ctx.perms), and last the Superadmin count takes its
-// advisory lock.
+// Every check that compares the actor with another user runs inside the transaction: a delete or deactivation first
+// takes the space-admin lock (spaces' assertNotLastSpaceAdmin: a member change holds it while share-locking a user row,
+// so it comes before any user row), then the target rows are locked (id order), then the roles the request names are
+// share-locked (bulk share-locks its one role before the rows), then the actor's permissions are read (never the
+// request's earlier ctx.perms), and last the Superadmin count takes its advisory lock.
 import {
   and, asc, desc, eq, exists, getTableColumns, ilike, inArray, isNotNull, isNull, lt, ne, or, sql, type SQLWrapper,
 } from "drizzle-orm";
-import type { BulkResult, ErrorCode, Page } from "@starterkit/shared/contracts/common";
+import type { BulkResult, ErrorCode, FacetsDto, Page } from "@starterkit/shared/contracts/common";
 import {
   type ActivityBrief, BULK_ALL_MAX, type BulkUserBody, type BulkUserFilter, type CreateUserBody, MAX_USER_ROLES, type UpdateUserBody, UserDto, type UserDetailDto, type UserListQuery,
   type UserRowDto,
@@ -19,14 +20,15 @@ import { db, type InTx, type Tx } from "../../kernel/db";
 import { ApiError, currentSession, isUniqueViolation, notFound } from "../../kernel/errors";
 import { xactLock } from "../../kernel/locks";
 import { sendMail } from "../../kernel/mailer";
-import { likeEscape, one, pageQuery, sortSql } from "../../kernel/pagination";
+import { countN, facetOf, likeEscape, one, pageQuery, sortSql } from "../../kernel/pagination";
 import { isUuid } from "../../kernel/parse";
 import { activity, recordActivity } from "../audit";
 import {
-  actorPermissions, createInvite, type Ctx, deleteUserTokens, endSession, endUserSessions, hashPassword, permsOf, providersOf, rolesOf, sessionLive,
+  actorPermissions, createInvite, type Ctx, deleteUserTokens, endSession, endUserSessions, revokeTrustedDevice, revokeTrustedDevices, hashPassword, permsOf, providersOf, rolesOf, sessionLive,
   sessions, toUserRow,
 } from "../auth";
 import { checkRoleGrant, grantRoles, inCatalogOrder, type RoleRef, revokeRoles, roles, rolesByName, rolesOfUser, userRoles } from "../rbac";
+import { assertNotLastSpaceAdmin } from "../spaces";
 import { bulk, canonical, checkPasswordOp, checkTargetRank, checkUserChange, SUPERADMIN, temporaryPassword, type UserChange } from "./rules";
 import { recoveryCodes, users } from "./schema";
 
@@ -49,14 +51,14 @@ export async function duplicateOf(tx: Tx, username: string | undefined, email: s
 
 /** Name, username, email, password hash and/or status, and `updated_at` stamped. */
 export async function updateUser(
-  tx: Tx, id: string, v: { name?: string; username?: string; email?: string; passwordHash?: string; isActive?: boolean },
+  tx: Tx, id: string, v: { name?: string; username?: string; email?: string; passwordHash?: string; mustChangePassword?: boolean; isActive?: boolean },
 ): Promise<void> {
   await tx.update(users).set({ ...v, updatedAt: NOW }).where(eq(users.id, id));
 }
 
-/** The password hash and nothing else (a reset or invitation link). */
+/** The password hash the user chose (a reset or invitation link): no change is due any more. */
 export async function setPassword(tx: Tx, id: string, hash: string): Promise<void> {
-  await tx.update(users).set({ passwordHash: hash }).where(eq(users.id, id));
+  await tx.update(users).set({ passwordHash: hash, mustChangePassword: false }).where(eq(users.id, id));
 }
 
 /** `last_login_at` = now (a full sign-in). */
@@ -164,6 +166,17 @@ function userWhere(q: BulkUserFilter) {
   );
 }
 
+/** GET /v1/users/facets: users per role (by role name) and per status, each with the other filters applied. */
+export async function userFacets(q: UserListQuery): Promise<FacetsDto> {
+  const status = sql<string>`case when ${users.isActive} then 'active' else 'inactive' end`;
+  const [byRole, byStatus] = await Promise.all([
+    db.select({ v: roles.name, n: sql<number>`count(distinct ${users.id})::int` }).from(users).innerJoin(userRoles, eq(userRoles.userId, users.id)).innerJoin(roles, eq(roles.id, userRoles.roleId))
+      .where(userWhere({ ...q, role: undefined })).groupBy(roles.name),
+    db.select({ v: status, n: countN }).from(users).where(userWhere({ ...q, status: undefined })).groupBy(status),
+  ]);
+  return { role: facetOf(byRole), status: facetOf(byStatus) };
+}
+
 export async function userPage(q: UserListQuery): Promise<Page<UserRowDto>> {
   const where = userWhere(q);
   const page = await pageQuery({
@@ -225,9 +238,33 @@ async function lockTarget(tx: Tx, ctx: Ctx, id: string): Promise<{ u: UserRowDto
 /** checkUserChange with the other active Superadmins counted under the Superadmin lock. */
 const userChange = (tx: Tx, ctx: Ctx, u: UserRowDto, change: UserChange) => checkUserChange(ctx.user.id, u, change, () => otherSuperadmins(tx, u.id));
 
-/** The rule for setting a user active or inactive (deactivating: not yourself, not the last active Superadmin); PATCH isActive, /status and bulk share it. */
-const statusRule = async (tx: Tx, ctx: Ctx, u: UserRowDto, active: boolean): Promise<ErrorCode | null> =>
-  active ? null : userChange(tx, ctx, u, { kind: "deactivate" });
+/** The space-admin lock, taken before any user row by a request that may delete or deactivate (see the top of this file). */
+const lockSpaceAdmins = (tx: Tx) => xactLock(tx, "spaceAdmins");
+
+/** Why a change is refused: a code (its fixed copy), or the error itself when its message names more (the space). */
+type Stop = ErrorCode | ApiError;
+const refusal = (s: Stop) => (s instanceof ApiError ? s : new ApiError(s));
+const stopCode = (s: Stop | null) => (s instanceof ApiError ? s.code : s);
+
+/** The `last_space_admin` error, naming the space, when `u` is active and its only active space_admin (under the space-admin lock). */
+const spaceAdminRule = async (tx: Tx, u: UserRowDto): Promise<Stop | null> => {
+  if (!u.isActive) return null;
+  const e = await assertNotLastSpaceAdmin(tx, [u.id]).catch((e: unknown) => e);
+  if (e instanceof ApiError) return e;
+  if (e) throw e;
+  return null;
+};
+
+/** The rule for deleting a user: checkUserChange, then not the last active space_admin of a space. */
+const deleteRule = async (tx: Tx, ctx: Ctx, u: UserRowDto): Promise<Stop | null> =>
+  (await userChange(tx, ctx, u, { kind: "delete" })) ?? spaceAdminRule(tx, u);
+
+/**
+ * The rule for setting a user active or inactive (deactivating: not yourself, not the last active Superadmin, not the
+ * last active space_admin of a space); PATCH isActive, /status and bulk share it.
+ */
+const statusRule = async (tx: Tx, ctx: Ctx, u: UserRowDto, active: boolean): Promise<Stop | null> =>
+  active ? null : (await userChange(tx, ctx, u, { kind: "deactivate" })) ?? spaceAdminRule(tx, u);
 
 /**
  * Sets it: deactivating ends the user's sessions and spends their reset and invitation links; one entry, user.activate /
@@ -239,6 +276,7 @@ async function applyStatus(tx: InTx, ctx: Ctx, u: UserRowDto, active: boolean): 
   if (!active) {
     await endUserSessions(tx, u.id);
     await deleteUserTokens(tx, u.id);
+    await revokeTrustedDevices(tx, u, ctx.client);
   }
   await recordActivity(tx, ctx, { action: active ? "user.activate" : "user.deactivate", target: { type: "user", id: u.id, label: u.name }, before: { isActive: !active }, after: { isActive: active } });
 }
@@ -264,7 +302,7 @@ export async function createUser(ctx: Ctx, b: CreateUserBody): Promise<UserDto> 
     if (!rs) throw UNKNOWN_ROLE();
     roleGrantDenied(await actorPermissions(tx, ctx.user.id), rs);
     const id = Bun.randomUUIDv7();
-    const made = await tx.insert(users).values({ id, name: b.name, username: b.username, email: b.email, isActive: b.isActive, isLdap: b.isLdap, passwordHash: hash })
+    const made = await tx.insert(users).values({ id, name: b.name, username: b.username, email: b.email, isActive: b.isActive, isLdap: b.isLdap, passwordHash: hash, mustChangePassword: hash !== null })
       .onConflictDoNothing().returning({ id: users.id });
     if (!made.length) throw DUPLICATE();
     await grantRoles(tx, id, rs.map((r) => r.id));
@@ -304,6 +342,7 @@ async function matchingIds(tx: InTx, filter: BulkUserFilter): Promise<string[]> 
 export async function bulkUsers(ctx: Ctx, b: BulkUserBody): Promise<BulkResult> {
   const { action, role: roleName } = b;
   return db.transaction(async (tx) => {
+    if (action === "delete" || action === "deactivate") await lockSpaceAdmins(tx);
     const ids = b.filter ? await matchingIds(tx, b.filter) : [...new Set(b.ids)];
     const role = roleName === undefined ? undefined : (await rolesByName(tx, [roleName])).get(roleName.toLowerCase());
     if (action === "assignRole" && !role) throw new ApiError("bad_request", "This role doesn't exist. Pick a role from the list.");
@@ -311,8 +350,8 @@ export async function bulkUsers(ctx: Ctx, b: BulkUserBody): Promise<BulkResult> 
     const actor = await actorPermissions(tx, ctx.user.id);
     const grant = role ? checkRoleGrant(actor, role) : null;
     const rule = async (u: UserRowDto): Promise<ErrorCode | null> => {
-      if (action === "activate" || action === "deactivate") return statusRule(tx, ctx, u, action === "activate");
-      if (action === "delete") return userChange(tx, ctx, u, { kind: "delete" });
+      if (action === "activate" || action === "deactivate") return stopCode(await statusRule(tx, ctx, u, action === "activate"));
+      if (action === "delete") return stopCode(await deleteRule(tx, ctx, u));
       if (u.roles.includes(role!.name)) return (await userChange(tx, ctx, u, { kind: "setRoles", roles: u.roles })) ?? grant;
       if (u.roles.length >= MAX_USER_ROLES) return "bad_request";
       return (await userChange(tx, ctx, u, { kind: "setRoles", roles: [...u.roles, role!.name] })) ?? grant;
@@ -345,6 +384,7 @@ const FIELDS = ["name", "username", "email", "roles"] as const;
  */
 export async function editUser(ctx: Ctx, id: string, b: UpdateUserBody): Promise<UserDto> {
   return db.transaction(async (tx) => {
+    if (b.isActive === false) await lockSpaceAdmins(tx);
     const u = (await lockUsers(tx, [id])).get(id);
     if (!u) throw notFound("user");
     const rs = b.roles ? canonical(b.roles, await rolesByName(tx, b.roles)) : undefined; // share-locks the roles named
@@ -364,7 +404,7 @@ export async function editUser(ctx: Ctx, id: string, b: UpdateUserBody): Promise
     const statusChange = b.isActive !== undefined && b.isActive !== u.isActive;
     if (statusChange) {
       const stop = await statusRule(tx, ctx, u, b.isActive!);
-      if (stop) throw new ApiError(stop);
+      if (stop) throw refusal(stop);
     }
     const name = b.name ?? u.name, username = b.username ?? u.username, email = b.email ?? u.email;
     const fieldsChange = name !== u.name || username !== u.username || email !== u.email;
@@ -390,12 +430,13 @@ export async function editUser(ctx: Ctx, id: string, b: UpdateUserBody): Promise
   });
 }
 
-/** Deletes another user (not yourself, not the last active Superadmin, not one who outranks you). */
+/** Deletes another user (not yourself, not the last active Superadmin or space_admin of a space, not one who outranks you). */
 export async function removeUser(ctx: Ctx, id: string): Promise<void> {
   await db.transaction(async (tx) => {
+    await lockSpaceAdmins(tx);
     const { u } = await lockTarget(tx, ctx, id);
-    const stop = await userChange(tx, ctx, u, { kind: "delete" });
-    if (stop) throw new ApiError(stop);
+    const stop = await deleteRule(tx, ctx, u);
+    if (stop) throw refusal(stop);
     await deleteUser(tx, ctx, u);
   });
 }
@@ -410,9 +451,10 @@ export async function resetUserPassword(ctx: Ctx, id: string): Promise<string> {
     if (u.id === ctx.user.id) throw new ApiError("self_action"); // the reset would end the actor's own sessions; use Security
     const stop = checkPasswordOp(u);
     if (stop) throw new ApiError(stop);
-    await updateUser(tx, id, { passwordHash: hash });
+    await updateUser(tx, id, { passwordHash: hash, mustChangePassword: true });
     await endUserSessions(tx, id);
     await deleteUserTokens(tx, id);
+    await revokeTrustedDevices(tx, u, ctx.client);
     await recordActivity(tx, ctx, { action: "user.reset_password", target: { type: "user", id, label: u.name } });
   });
   return password;
@@ -421,9 +463,10 @@ export async function resetUserPassword(ctx: Ctx, id: string): Promise<string> {
 /** Activate or deactivate (the same rule and activity as PATCH isActive). Deactivating ends the user's sessions. */
 export async function setUserStatus(ctx: Ctx, id: string, active: boolean): Promise<UserDto> {
   return db.transaction(async (tx) => {
+    if (!active) await lockSpaceAdmins(tx);
     const { u } = await lockTarget(tx, ctx, id);
     const stop = await statusRule(tx, ctx, u, active);
-    if (stop) throw new ApiError(stop);
+    if (stop) throw refusal(stop);
     await applyStatus(tx, ctx, u, active);
     return UserDto.parse({ ...u, isActive: active });
   });
@@ -441,5 +484,19 @@ export async function endSessionOf(ctx: Ctx, id: string, sid: string): Promise<v
     if (sid === ctx.sid) throw currentSession();
     await endSession(sid, tx);
     await recordActivity(tx, ctx, { action: "user.session_end", target: { type: "user", id, label: u.name }, after: { session: s.device } });
+  });
+}
+
+/** Revoke one trusted device of another user. A device that isn't theirs, or has ended, answers like an unknown one. */
+export async function revokeDeviceOf(ctx: Ctx, id: string, did: string): Promise<void> {
+  const gone = () => new ApiError("not_found", "This trusted device doesn't exist or has already been removed.");
+  if (!isUuid(id) || !isUuid(did)) throw gone();
+  await db.transaction(async (tx) => {
+    const u = (await lockUsers(tx, [id])).get(id);
+    if (!u) throw gone();
+    await actorOver(tx, ctx, u);
+    const label = await revokeTrustedDevice(tx, u, did, ctx.client);
+    if (!label) throw gone();
+    await recordActivity(tx, ctx, { action: "user.device_revoke", target: { type: "user", id, label: u.name }, after: { device: label } });
   });
 }

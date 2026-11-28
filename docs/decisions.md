@@ -6,7 +6,7 @@ Diperbarui 8 November 2026. DEC-001–008 mempertahankan riwayat sesi Core; DEC-
 
 | ID | Status / sumber | Keputusan, alasan dan batas |
 | --- | --- | --- |
-| DEC-001 | Diterapkan; README/manifest | Template aplikasi internal/admin yang disalin per produk, paket workspace source-only, bukan penerbitan library. |
+| DEC-001 | Diterapkan; README/manifest | Template aplikasi internal/admin yang disalin per produk, paket monorepo source-only, bukan penerbitan library. |
 | DEC-002 | Diterapkan; source/tes arsitektur | Next BFF menjaga browser boundary, API modular privat memegang data/otorisasi, kontrak shared membatasi drift. |
 | DEC-003 | Diterapkan; kernel/modules dan tes concurrency | PostgreSQL menyimpan shared state; transaksi/lock menjaga invariant, tanpa Redis/broker. |
 | DEC-004 | Diterapkan; standar UI | Semantic tokens, reusable UI, lima state dan tiga viewport sebagai fondasi konsistensi/aksesibilitas. |
@@ -413,3 +413,82 @@ Batas yang diketahui:
 - Hasil run 44467962556 pada `b87ee04` (ubuntu-24.04, Chromium): gitleaks, check dan empat shard E2E sukses; 533 lulus, 99 dilewati, 0 gagal; budget lulus, tersempit `/users` 260 byte.
 - Tidak didiagnosis: osilasi tinggi screenshot galeri mobile (CI-DEV-002) dan first paint kosong `/users` gelap/reduced di mobile (CI-DEV-003). Galeri tunggal itu sudah dipecah jadi tujuh halaman (DEC-030) dan kasus `/users` lulus di kedua run PR; akar masalah lama tetap tidak diketahui, jadi keduanya dipantau, bukan ditutup.
 
+
+## DEC-034 — Space multi-tim + RLS (mengubah "Tidak ada tenant")
+
+(from recon-system)
+
+19 November 2026. Satu aplikasi dipakai banyak tim; tiap tim punya space dan membership sendiri. Model pool: tabel bersama dengan `space_id` + Row Level Security (`FORCE`, role app non-owner tanpa `BYPASSRLS`, `SET LOCAL` per transaksi), `space_id` di setiap unique/FK. Policy memeriksa baris lewat fungsi SQL `space_visible(space_id)`; tabel milik space diaktifkan dengan `enable_space_rls`, tabel volume besar dipartisi per bulan per `business_date` lewat `ensure_month_partitions` (`kernel/partitions.ts`, dipanggil sebelum menulis bulan baru atau dari job terjadwal). Role global yang ada tetap untuk administrasi aplikasi; per space ada empat role generik: `space_admin` (mengelola space dan anggotanya), `maker` (membuat dan mengubah record space), `checker` (menyetujui atau menolak buatan orang lain), `viewer` (membaca). Seorang user boleh memegang beberapa role dalam satu space. Dua permission global: `space.view` (melihat semua space dan anggotanya) dan `space.manage` (membuat space dan mengelola anggota space mana pun); keduanya tidak membuka data space. Produk turunan boleh menambah role space sendiri. `docs/architecture.md` bagian "Tidak ada tenant" perlu diperbarui saat modul `spaces` masuk. Terbuka per produk: penerimaan risiko atas isolasi logis (bukan database per tim).
+
+## DEC-035 — Proses worker + pg-boss, tanpa broker baru
+
+(from recon-system)
+
+`apps/api` punya dua entrypoint dari image yang sama: `api` (`src/index.ts`) dan `worker` (`src/worker.ts`, probe `GET /healthz` di `WORKER_HEALTH_PORT`). Job dan jadwal (`scheduleEvery`, cron) lewat `pg-boss` 12.38.2 di PostgreSQL yang sama (`kernel/jobs.ts`); bukan k8s CronJob, bukan Redis/broker, sesuai DEC-003. Schema pg-boss dipasang oleh `db:migrate` sebagai owner; saat jalan pg-boss memakai role app (`migrate: false`) dengan pool sendiri (`JOBS_POOL_MAX`, default 3). Handler job berjalan di pool worker (`kernel/worker-db.ts`, `WORKER_DB_POOL_MAX`, `JOB_STATEMENT_TIMEOUT_MS` default 120 s, terpisah dari batas 5 s pool api). Tiap job membawa kunci record yang dikerjakannya (`enqueue(queue, data, { key })`); queue dan konkurensinya didaftar di `QUEUES` / `CONCURRENCY`. Worker stateless: job yang workernya mati gagal dan diulang setelah heartbeat-nya basi. Starterkit hanya punya queue `maintenance`; modul menambah queue dan handler-nya sendiri.
+
+## DEC-039 — PostgreSQL untuk aplikasi dengan worker dan RLS
+
+(from recon-system)
+
+19 November 2026, dibuat generik. Bila produk mengelola PostgreSQL sendiri:
+- Replikasi synchronous (mis. Patroni dengan 1 standby sync), supaya aksi manual user (persetujuan, perubahan data) tidak hilang saat failover.
+- Tanpa PgBouncer mode transaction: kode memakai advisory lock per transaksi (`xactLock`, `LOCKS`) dan session-level (`pg_try_advisory_lock` di janitor dan migrasi); bila pooler diperlukan, mode session. Pool aplikasi dibatasi lewat `DB_POOL_MAX`, `WORKER_DB_POOL_MAX`, `JOBS_POOL_MAX`.
+- Role aplikasi bukan superuser dan tanpa `BYPASSRLS` (syarat RLS antar space, DEC-034); migrasi berjalan sebagai owner schema (`MIGRATION_DATABASE_URL`).
+
+## DEC-040 — Budget first-load JS: pagar, bukan target; UX dan library interaktif didahulukan
+
+(from recon-system)
+
+19 November 2026 — arahan pemilik: budget di atas 250 kB tidak masalah selama UI/UX bagus dan library interaktif yang tepat dipakai. Budget menjadi pagar terhadap pembengkakan yang tidak disengaja, bukan target. Produk turunan menaikkan angkanya lewat `--budget N` atau `BUNDLE_BUDGET_KB` (produk asal keputusan ini memakai 300 kB gzip per route). Amandemen 28 November 2026 (pemilik, port core dari recon-system): Starterkit ikut 300 kB, karena design system yang sama (intent, status tone, komponen baru) menambah sekitar 7 kB di setiap halaman; `apps/web/scripts/bundle-budget.mjs` memakai default 300 bila keduanya tidak diisi, dan AGENTS.md §9 mencatat angka yang sama. Pemeriksaan `next/dynamic` harus `ssr: false` tetap berlaku supaya angka budget jujur.
+
+## DEC-051 — Superadmin melakukan dan membuka semuanya, termasuk melewati maker-checker
+
+(from recon-system)
+
+22 November 2026 — pemilik. User yang memegang role global **Superadmin** (`isSuperadmin`, `packages/shared/src/permissions.ts`):
+
+- membuka setiap space yang ada seolah memegang keempat role space (`space_admin`, `maker`, `checker`, `viewer`); daftar space memuat semua space dengan semua role. Space yang tidak ada tetap 403 seperti untuk user lain;
+- boleh menyetujui atau menolak versi atau permintaan yang dia buat, ubah, atau kirim sendiri: pemeriksaan maker ≠ checker tidak menghalanginya. Pilihan pemilik dari dua opsi; opsi "akses penuh, SoD tetap" ditolak. Risiko yang diterima: kontrol maker ≠ checker bisa dilewati satu orang yang memegang Superadmin; jejaknya tetap di activity log (maker dan checker dengan user id yang sama). Bila nanti ada workflow approval, Superadmin lewat sebagai override dengan alasan.
+
+**Amandemen 28 November 2026:** bagian maker-checker diganti DEC-052 sejak engine approval masuk Starterkit: Superadmin tidak menyetujui permintaan atau versi buatannya sendiri lewat jalur biasa; ia memaksa approve dengan alasan wajib (override), tidak pernah untuk permintaannya sendiri.
+
+Yang **tidak** berubah: Superadmin tidak bisa menonaktifkan, menghapus, atau reset password dirinya sendiri, dan Superadmin aktif terakhir tetap dilindungi (`self_action`, `last_superadmin`), karena itu penjaga agar aplikasi tidak terkunci, bukan batas wewenang. Role global lain (Admin dengan `space.manage`) tetap tanpa akses data space.
+
+## DEC-052 — Approval jadi workflow engine generik; modul mendaftarkan trigger, Superadmin lewat override
+
+(from recon-system)
+
+28 November 2026, dibuat generik saat port core (pemilik: core generik masuk Starterkit, connector dan workflow jadi modul bawaan dipakai lebih dari satu produk). Modul `approvals`, global (tanpa space, tanpa RLS):
+
+- **Workflow** = rantai level bernama, berversi maker-checker (draft → in_review → published → retired). Tiap level satu atau lebih grup (role global per nama dan/atau user) dengan any / all / N; grup dalam satu level digabung AND. `workflow.manage` mengedit, pemegang `workflow.manage` lain mem-publish; hanya pembuat draft yang menyimpannya.
+- **Trigger** = perubahan sebuah modul yang boleh butuh approval. Modul mendaftarkannya di kode (`registerTriggers`, dipanggil `modules/index.ts`): `{ module, kind, label, description, viewPerm, fields, onApproved, onDropped? }`. `fields` = katalog field yang boleh diuji aturan; callback jalan di transaksi keputusan. Engine tidak tahu apa pun tentang modulnya; pemanggil mengirim subject (`subjectId`, `label`, `href`) dan `context` saat meminta (`requestApproval` di transaksinya sendiri).
+- **Binding** per trigger: aturan berurutan (kondisi atas `fields`, aturan pertama yang cocok memilih workflow), lalu `otherwise`. Trigger tanpa binding, atau tanpa aturan cocok dan `otherwise` kosong, = perubahan tanpa approval (aturan datang dari data, tidak diwajibkan menyeluruh). Request memakai versi published terbaru dan menyimpan salinan rantainya.
+- Lantai SoD tetap: peminta tidak menyetujui permintaannya sendiri, satu orang satu keputusan per request. Approver dihitung hanya bila aktif dan memegang `viewPerm` trigger. Reject di level mana pun mengakhiri request; peminta boleh cancel selama menunggu. Superadmin: override dengan alasan, tidak untuk permintaannya sendiri (mengganti bagian maker-checker DEC-051).
+- Konsumen rujukan: `projects.archive` (mengarsipkan project).
+
+Keputusan builder saat port: (1) ~~global, bukan per space~~ diubah saat review 28 November 2026: trigger bisa `scope: "space"`; request-nya membawa `space_id` (RLS `space_or_global`: request global tetap terlihat di mana saja, request space hanya di scope space-nya), hanya anggota space yang melihat dan memutuskan, dan grup bisa menyebut role space (`space:checker`). Workflow dan binding tetap global (satu binding per trigger berlaku di semua space; binding per space belum dibuat); (2) ~~binding disimpan langsung oleh `workflow.manage`~~ diganti saat review 28 November 2026: satu orang bisa mematikan approval, jadi binding kini berversi maker-checker seperti workflow (`approval_binding_versions`: draft → kirim → pemegang `workflow.manage` lain mem-publish, Superadmin miliknya sendiri hanya override dengan alasan; menghapus binding juga draft yang direview; binding live di `approval_bindings` tetap sampai publish); (3) tanpa outbox aksi setelah approval (panggilan connector dari event approval), lihat DEC-053.
+
+## DEC-053 — Connector Open API global, berversi maker-checker; rahasia per environment di luar versi; call log
+
+(from recon-system)
+
+28 November 2026, dibuat generik. Modul `integrations` (global, tanpa RLS; menu Access → Open API). Satu connector = versi yang direview berisi profil keamanan bawaan bernama netral `sealed_hmac_v1` (token client credentials di `tokenPath` environment; body JSON disegel AES-256-CBC dengan kunci acak per panggilan yang dikirim terbungkus RSA di `X-CREDENTIAL-KEY`; `X-SIGNATURE` HMAC-SHA512), environment dev dan prod (alamat, Host, partner id, channel id, `verifyTls` bawaan mati) dan operasinya (method, path, batas waktu, pohon field request/response dari contoh JSON, tabel spec atau file OpenAPI, aturan sukses, field referensi, field dimask, nilai tetap, nilai otomatis). `integration.manage` mengedit, orang lain mem-publish (Superadmin miliknya sendiri hanya override dengan alasan). Rahasia (client id, client secret, public key, CA bundle) per environment di `connector_secrets` (`encryptSecret`), tidak masuk versi, tidak pernah dijawab. Rahasia production berubah hanya lewat perubahan yang direview (review 28 November 2026): satu pemegang `integration.manage` mengirim nilai baru (`connector_secret_changes`, terenkripsi), pemegang lain menyetujui (Superadmin miliknya sendiri hanya override dengan alasan), sampai itu panggilan memakai yang lama; development tetap langsung. Token di-cache per connector dan environment; satu pemanggil meminta token ke provider (klaim `refreshing_until` di bawah advisory lock sesaat), di luar transaksi apa pun, yang lain menunggu juga di luar transaksi lalu memakai token itu (review 28 November 2026: sebelumnya permintaan token berjalan di dalam transaksi pemegang lock sampai 8 detik dan setiap penunggu menahan satu koneksi pool); `X-EXTERNAL-ID` = tanggal zona aplikasi + 12 digit per connector dan hari, tidak pernah dipakai ulang. "Try" hanya ke dev, 20 per menit per user bersama Check token. Circuit breaker: 5 kegagalan transport berturut-turut menahan panggilan environment itu 60 detik.
+
+Call log: setiap panggilan keluar (token dan operasi, termasuk yang tidak terkirim) satu baris yang ditulis transport, dengan origin generik dari pemanggil `{ module, kind, refId, label, href }`, actor dan `onBehalfOf`. Body dimask untuk `integration.view`; panggilan lengkap terenkripsi, dibuka dengan `integration.debug` (hanya Superadmin secara bawaan) dan tercatat di activity log. Janitor menghapus panggilan lengkap setelah `CALL_LOG_FULL_RETENTION_DAYS` (30) dan baris setelah `CALL_LOG_RETENTION_DAYS` (90). Modul lain memanggil operasi live lewat `callOperation`.
+
+Kripto `sealed_hmac_v1` adalah yang diwajibkan provider itu, bukan pilihan kita: body dan jawaban AES-256-CBC tanpa autentikasi (tanpa MAC atas ciphertext; integritas hanya dari HMAC tanda tangan request dan TLS), bungkus kunci RSA PKCS#1 v1.5 (rentan padding oracle bila provider membocorkan kesalahan dekripsi). Jangan disalin sebagai bawaan profil baru: profil baru memakai enkripsi terautentikasi (AES-GCM) dan RSA-OAEP, atau mTLS, kecuali provider-nya mewajibkan lain dan itu dicatat di sini.
+
+Tidak di-port: outbox aksi approval (panggilan connector yang dipicu event approval dengan mapping payload), posting group, dan batas body 512 KB untuk draft connector (Starterkit tetap 64 KB).
+
+## DEC-065 — Sign-in dengan perangkat tepercaya: akun → one-time code
+
+(from recon-system)
+
+26 November 2026 — standar pemilik `docs/standards/sign-in-trusted-device.md`.
+
+- Setelah sign-in penuh (password, lalu one-time code dengan "Trust this device", default menyala) browser yang sama sign in dengan akun (dipilih dari maksimal 5 yang diingat, atau diketik) dan one-time code saja. Perangkat menggantikan password; dua faktor tetap. Hanya akun dengan two-factor yang boleh mempercayai browser.
+- `trusted_devices` (modul auth): hash SHA-256 token, user, label, IP, dibuat, terakhir dipakai, `expires_at` (30 hari setelah pemakaian terakhir) dan `cap_at` (90 hari); `bound_hash` mengikatnya ke hash password dan secret TOTP saat dibuat. ≤ 5 per user, yang tertua dibuang. Web menyimpan token di cookie tersegel `sk_device`, yang tidak dihapus saat sign out.
+- Tanpa enumerasi: langkah akun menjawab sama untuk setiap kasus tanpa trust yang hidup, dan melewati gerbang sign-in seperti password. Batas dan backoff langkah kode sama di kedua jalur.
+- Dicabut saat password diganti atau di-reset, reset oleh admin, two-factor dinyalakan atau dimatikan, dan penonaktifan; oleh user (halaman Sessions) dan admin (halaman user); "Forget on this device" di sign-in. Setiap pembuatan dan pencabutan masuk sign-in log (`device_trusted`, `device_revoked`), setiap pemakaian adalah sign-in dengan metode `device`.
+- Akun direktori (LDAP): aplikasi tidak menyimpan hash password-nya, jadi tidak ada yang berubah di aplikasi saat password direktori diganti atau akun direktori dinonaktifkan. Trust-nya dibatasi 12 jam sejak dibuat, tanpa perpanjangan (`TRUST_LDAP_CAP_HOURS`, review 28 November 2026). Dalam 12 jam itu perubahan di direktori masih belum sampai ke trust yang hidup; penonaktifan di aplikasi mengakhirinya saat itu juga.
+- Langkah akun di browser tepercaya mencatat `password_ok` dengan metode `device` di sign-in log, seperti langkah password.

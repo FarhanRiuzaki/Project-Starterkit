@@ -1,7 +1,7 @@
 import { eq, sql } from "drizzle-orm";
 import type { ActivityAction } from "@starterkit/shared/audit";
 import type { AuthLogDto } from "@starterkit/shared/contracts/audit";
-import { encryptSecret } from "../../kernel/crypto";
+import { encryptSecret, totpAad } from "../../kernel/crypto";
 import type { Tx } from "../../kernel/db";
 import { log } from "../../kernel/log";
 import { activity as activityTable, authLog as authLogTable } from "../../modules/audit";
@@ -57,7 +57,8 @@ let hashes: Promise<{ password: string; codes: string[] }> | undefined;
 /**
  * Demo data on top of seedSystem: the 8 sign-in accounts of the mock (password Password123!, `ldap` signs in through
  * the directory, `twofa` has TOTP and recovery codes, `google`/`apple` are linked), 42 generated users, 200 activity
- * and 300 sign-in log entries. Refused in production; skipped when the demo accounts exist.
+ * and 300 sign-in log entries, with the system seed's roles Admin and Viewer. Refused in production; skipped
+ * when the demo accounts exist.
  */
 export async function seedDemo(db: Tx, env: Record<string, string | undefined> = process.env): Promise<void> {
   if (env.NODE_ENV === "production") throw new Error("Demo data is refused when NODE_ENV=production.");
@@ -65,8 +66,8 @@ export async function seedDemo(db: Tx, env: Record<string, string | undefined> =
     log.info("demo data exists: skipped");
     return;
   }
+  if (!(await db.select({ id: roles.id }).from(roles).where(eq(roles.name, "Superadmin")).limit(1)).length) throw new Error("Run the system seed first (bun run db:seed).");
   const roleIds = new Map((await db.select({ name: roles.name, id: roles.id }).from(roles)).map((r) => [r.name, r.id]));
-  if (!["Superadmin", "Admin", "Viewer"].every((r) => roleIds.has(r))) throw new Error("Run the system seed first (bun run db:seed).");
   const { password, codes } = await (hashes ??= Promise.all([hashPassword(SEED_PASSWORD), Promise.all(RECOVERY_CODES.map(hashPassword))])
     .then(([password, codes]) => ({ password, codes })));
 
@@ -123,7 +124,7 @@ export async function seedDemo(db: Tx, env: Record<string, string | undefined> =
   await db.transaction(async (tx) => {
     await tx.insert(usersTable).values(users.map((u) => ({
       id: u.id, name: u.name, username: u.username, email: u.email, isActive: u.isActive, isLdap: u.isLdap,
-      passwordHash: u.isLdap ? null : password, totpSecret: u.twoFactor ? encryptSecret(TOTP_SECRET) : null,
+      passwordHash: u.isLdap ? null : password, totpSecret: u.twoFactor ? encryptSecret(TOTP_SECRET, totpAad(u.id)) : null,
       lastLoginAt: u.lastLoginAt, createdAt: u.createdAt, updatedAt: u.createdAt,
     })));
     await tx.insert(userRoles).values(users.map((u) => ({ userId: u.id, roleId: roleIds.get(u.role)! })));

@@ -4,12 +4,12 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { type FormEvent, useRef, useState } from "react";
-import { ErrorSummary, Failure, Field, FormActions, Notice, Panel, RadioGroup, RequiredNote, useForm } from "@starterkit/ui/ds";
+import { ErrorSummary, Failure, Field, FormFooter, Notice, Panel, RadioGroup, RequiredNote, useForm } from "@starterkit/ui/ds";
 import { rules, type Rule, type Schema } from "@starterkit/ui/lib/validate";
 import { useDelayedFlag } from "@starterkit/ui/motion";
 import { Button } from "@starterkit/ui/ui/button";
 import { Icon } from "@starterkit/ui/ui/icon";
-import { SpinnerIcon } from "@starterkit/ui/ui/icons";
+import { RefreshIcon, SpinnerIcon } from "@starterkit/ui/ui/icons";
 import { Input } from "@starterkit/ui/ui/input";
 import { Textarea } from "@starterkit/ui/ui/textarea";
 import { toast } from "@starterkit/ui/ui/toast";
@@ -25,7 +25,7 @@ import { PROJECT_DESCRIPTION_MAX, PROJECT_NAME_MAX, type ProjectStatus } from "@
 import { PROJECT_FORM_SHAPE } from "./shapes";
 import { projectPage, PROJECTS_KEY, projectUrl, useProjectDetail } from "./use-projects";
 
-const CREATE = { title: "Create project", description: "Name the project and say what it is for." };
+const CREATE = { title: "New project", description: "Name the project and say what it is for." };
 const EDIT = { title: "Edit project", description: "Change the name, description or status." };
 
 type Values = { name: string; description: string; status: ProjectStatus };
@@ -63,12 +63,15 @@ function ProjectForm({ project }: { project?: ProjectDto }) {
     setBusy(true);
     setError(null);
     setDuplicate(null);
-    const body = JSON.stringify({ name: v.name.trim(), description: v.description.trim(), status: v.status });
+    // a new project is always active: archiving is a change of its own, which may wait for approval
+    const body = JSON.stringify({ name: v.name.trim(), description: v.description.trim(), ...(project ? { status: v.status } : {}) });
     try {
       const saved = project
         ? await api<ProjectDto>(projectUrl(project.id), { method: "PATCH", body })
         : await api<ProjectDto>("/api/projects", { method: "POST", body });
-      toast(project ? `Saved ${saved.name}.` : `Created ${saved.name}.`);
+      // archiving may wait for approval (DEC-052): the status stays and the request holds it
+      const held = !!project && v.status === "archived" && saved.status !== "archived" && !!saved.pendingApproval;
+      toast(held ? `Sent ${saved.name} for approval to archive.` : project ? `Saved ${saved.name}.` : `Created ${saved.name}.`);
       await qc.invalidateQueries({ queryKey: PROJECTS_KEY });
       router.push(projectPage(saved.id));
     } catch (err) {
@@ -93,16 +96,15 @@ function ProjectForm({ project }: { project?: ProjectDto }) {
         <Field id={f.id("description")} label="Description" optional error={f.error("description")}>
           <Textarea {...f.text("description")} limit={PROJECT_DESCRIPTION_MAX} countValue={f.values.description.trim()} />
         </Field>
-        <RadioGroup name="p-status" legend="Status" required value={f.values.status} onChange={(s) => f.set("status", s)} options={[
+        {project && <RadioGroup name="p-status" legend="Status" required value={f.values.status} onChange={(s) => f.set("status", s)} options={[
           { value: "active", label: "Active", description: "In use." },
           { value: "archived", label: "Archived", description: "Put away. It can be made active again later." },
-        ]} />
+        ]} />}
         {error && <p role="alert" className="text-body-sm text-down-ink">{error}</p>}
-        <FormActions className="md:-mx-6 md:-mb-6 md:px-6">
-          <Button type="submit" disabled={busy} aria-busy={busy || undefined}>{busy && <Icon icon={SpinnerIcon} className="motion-safe:animate-spin" />}{project ? "Save project" : "Create project"}</Button>
-          {busy ? <Button type="button" variant="ghost" disabled>Cancel</Button>
-            : <Button asChild variant="ghost"><Link href={project ? projectPage(project.id) : "/projects"}>Cancel</Link></Button>}
-        </FormActions>
+        <FormFooter className="md:-mx-6 md:-mb-6 md:px-6"
+          primary={<Button type="submit" disabled={busy} aria-busy={busy || undefined}>{busy && <Icon icon={SpinnerIcon} className="motion-safe:animate-spin" />}{project ? "Save project" : "Create project"}</Button>}
+          cancel={busy ? <Button type="button" variant="ghost" disabled>Cancel</Button>
+            : <Button asChild variant="ghost"><Link href={project ? projectPage(project.id) : "/projects"}>Cancel</Link></Button>} />
         </fieldset>
       </form>
       {guard.leaving && (
@@ -128,7 +130,7 @@ export function EditProject({ id }: { id: string }) {
     {q.error && <Notice tone="warn" live>
       Couldn&apos;t refresh this project; showing the last loaded details.
       <Button type="button" variant="link" size="sm" className="ml-2" disabled={q.isFetching} aria-busy={refreshing || undefined} onClick={() => void q.refetch()}>
-        {refreshing && <Icon icon={SpinnerIcon} className="motion-safe:animate-spin" />}Retry refresh
+        <Icon icon={refreshing ? SpinnerIcon : RefreshIcon} className={refreshing ? "motion-safe:animate-spin" : undefined} />Retry refresh
       </Button>
     </Notice>}
     <ProjectForm key={q.data.id} project={q.data} />

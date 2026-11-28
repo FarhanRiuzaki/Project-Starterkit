@@ -9,7 +9,7 @@ import { asc, eq, sql } from "drizzle-orm";
 import { call, resetData } from "../../../../../test/helpers/app";
 import { holdTx, lockWaiters, rows, sqlColumns } from "../../../../../test/helpers/db";
 import { LDAP_PASSWORD, RECOVERY_CODES, SEED_PASSWORD } from "../../../../db/seed/demo";
-import { decryptSecret, hashToken } from "../../../../kernel/crypto";
+import { decryptSecret, hashToken, totpAad } from "../../../../kernel/crypto";
 import { db } from "../../../../kernel/db";
 import { activity } from "../../../audit";
 import { createSession, hashPassword, sessions, totpCode, userTokens } from "../../../auth";
@@ -170,7 +170,7 @@ describe("/api/me/2fa", () => {
     let row = await userRow("admin");
     expect(row.totp_secret).toBeNull();
     expect(row.pending_totp_secret).not.toBe(secret); // encrypted at rest
-    expect(decryptSecret(row.pending_totp_secret)).toBe(secret);
+    expect(decryptSecret(row.pending_totp_secret, totpAad(row.id))).toBe(secret);
 
     expect((await me("PUT", "/2fa", token, { code: "000000" })).status).toBe(400);
     expect((await userRow("admin")).totp_secret).toBeNull();
@@ -180,7 +180,7 @@ describe("/api/me/2fa", () => {
     const { recoveryCodes } = (await c.json()) as { recoveryCodes: string[] };
     expect(recoveryCodes).toHaveLength(8);
     row = await userRow("admin");
-    expect(decryptSecret(row.totp_secret)).toBe(secret);
+    expect(decryptSecret(row.totp_secret, totpAad(row.id))).toBe(secret);
     expect(row.pending_totp_secret).toBeNull();
     expect(row.totp_last_step).not.toBeNull(); // replay guard
     const stored = await db.select({ code_hash: codesTable.codeHash, used_at: codesTable.usedAt }).from(codesTable).where(eq(codesTable.userId, row.id));

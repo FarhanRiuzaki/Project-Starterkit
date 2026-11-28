@@ -1,11 +1,17 @@
-export type Action = "view" | "create" | "edit" | "delete";
+export type Action = "view" | "create" | "edit" | "delete" | "manage" | "debug";
 
-export const MODULES: { key: "user" | "role" | "permission" | "audit" | "project"; actions: Action[] }[] = [
+export const MODULES: { key: "user" | "role" | "permission" | "audit" | "project" | "space" | "workflow" | "integration"; actions: Action[] }[] = [
   { key: "user", actions: ["view", "create", "edit", "delete"] },
   { key: "role", actions: ["view", "create", "edit", "delete"] },
   { key: "permission", actions: ["view", "create"] },
   { key: "audit", actions: ["view"] },
   { key: "project", actions: ["view", "create", "edit", "delete"] },
+  /** `space.view` lists every space and its members; `space.manage` creates spaces and manages any space's members (neither opens a space's data). */
+  { key: "space", actions: ["view", "manage"] },
+  /** `workflow.view` reads the approval workflows and the triggers' bindings; `workflow.manage` edits them (another holder publishes a workflow). */
+  { key: "workflow", actions: ["view", "manage"] },
+  /** `integration.view` reads the connectors and the call log (masked); `manage` edits, publishes another's version and replaces secrets; `debug` reads a call in full. */
+  { key: "integration", actions: ["view", "manage", "debug"] },
 ];
 
 export type PermissionName =
@@ -13,7 +19,10 @@ export type PermissionName =
   | "role.view" | "role.create" | "role.edit" | "role.delete"
   | "permission.view" | "permission.create"
   | "audit.view"
-  | "project.view" | "project.create" | "project.edit" | "project.delete";
+  | "project.view" | "project.create" | "project.edit" | "project.delete"
+  | "space.view" | "space.manage"
+  | "workflow.view" | "workflow.manage"
+  | "integration.view" | "integration.manage" | "integration.debug";
 
 /** A permission name: `<module>.<action>`, an action of lowercase letters, digits or underscores (the module is checked against MODULES separately). */
 export const PERMISSION_KEY = /^[a-z]+\.[a-z][a-z0-9_]{0,31}$/;
@@ -37,3 +46,12 @@ export function withViews<P extends string>(perms: Iterable<P>): Set<P> {
   }
   return out;
 }
+
+/** The locked built-in role that holds every permission. */
+export const SUPERADMIN_ROLE = "Superadmin";
+/**
+ * A Superadmin may do everything and open everything: every space as if holding every space role. Maker-checker
+ * (an approval request, a version in review) still holds: a Superadmin decides what someone else made, or overrides
+ * with a reason, never their own request (DEC-052). Every action is in the activity log.
+ */
+export const isSuperadmin = (roles: readonly string[]): boolean => roles.includes(SUPERADMIN_ROLE);

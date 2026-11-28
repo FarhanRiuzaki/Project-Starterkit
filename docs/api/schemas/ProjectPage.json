@@ -32,6 +32,12 @@
           },
           "updatedAt": {
             "type": "string"
+          },
+          "pendingApproval": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -40,7 +46,8 @@
           "description",
           "status",
           "createdAt",
-          "updatedAt"
+          "updatedAt",
+          "pendingApproval"
         ],
         "additionalProperties": false
       }

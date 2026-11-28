@@ -10,7 +10,7 @@ test("projects: create, edit, delete", async ({ page }) => {
   await page.goto("/projects");
   await heading(page, "Projects");
   await page.getByRole("link", { name: "Create project" }).click();
-  await heading(page, "Create project");
+  await heading(page, "New project");
 
   await page.getByRole("button", { name: "Create project" }).click();
   await expect(page.getByRole("alert").filter({ hasText: "There is a problem" })).toBeVisible();
@@ -29,7 +29,8 @@ test("projects: create, edit, delete", async ({ page }) => {
   await heading(page, name);
   await expect(page.getByText("Archived").first()).toBeVisible();
 
-  await page.getByRole("button", { name: "Delete project" }).click();
+  await page.getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("menuitem", { name: "Delete project" }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toContainText("This can't be undone.");
   await dialog.getByRole("button", { name: "Delete project" }).click();
@@ -71,13 +72,12 @@ test("projects: duplicate identifies Name and keeps the other draft fields", asy
   const name = page.getByRole("textbox", { name: "Name", exact: true });
   await name.fill("Apollo");
   await page.getByRole("textbox", { name: "Description" }).fill("Keep this description");
-  await page.getByRole("radio", { name: "Archived", exact: true }).check();
+  await expect(page.getByRole("radio", { name: "Archived", exact: true })).toHaveCount(0); // a new project is always active
   await page.getByRole("button", { name: "Create project", exact: true }).click();
   await expect(name).toHaveAttribute("aria-invalid", "true");
   await expect(name).toBeFocused();
   await expect(page.getByRole("alert").filter({ hasText: "There is a problem" })).toContainText("Name");
   await expect(page.getByRole("textbox", { name: "Description" })).toHaveValue("Keep this description");
-  await expect(page.getByRole("radio", { name: "Archived", exact: true })).toBeChecked();
   await name.fill(`Recovered ${Date.now()}`);
   await expect(name).not.toHaveAttribute("aria-invalid", "true");
 });
@@ -164,7 +164,8 @@ for (const mode of ["create", "edit"] as const) {
       await expect.poll(() => mutations).toBe(1);
       await expect(name).toBeDisabled();
       await expect(description).toBeDisabled();
-      await expect(page.getByRole("radio", { name: "Archived", exact: true })).toBeDisabled();
+      // a new project is always active: only the edit form has Status
+      if (mode === "edit") await expect(page.getByRole("radio", { name: "Archived", exact: true })).toBeDisabled();
       const cancel = page.getByRole("button", { name: "Cancel", exact: true });
       await expect(cancel).toBeDisabled();
       const before = page.url();
@@ -174,7 +175,7 @@ for (const mode of ["create", "edit"] as const) {
       await page.locator('form[aria-label]').evaluate((form: HTMLFormElement) => { form.requestSubmit(); form.requestSubmit(); });
       expect(page.url()).toBe(before);
       expect(mutations).toBe(1);
-      expect(payload).toEqual({ name: `${label} saved`, description: "Frozen snapshot", status: "active" });
+      expect(payload).toEqual({ name: `${label} saved`, description: "Frozen snapshot", ...(mode === "edit" ? { status: "active" } : {}) });
       release();
       await heading(page, `${label} saved`);
       const detail = new URL(page.url()).pathname;

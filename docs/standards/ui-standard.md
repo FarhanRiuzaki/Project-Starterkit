@@ -83,12 +83,55 @@ through `next/font`.
 
 Detail pages add `Tabs` (line variant) directly under the header; the tab value lives in the URL `tab`.
 
+## 1a. Page types (anatomy every page follows: existing pages and every new module)
+
+Every page is one of four types. A user who learns one list, one detail, one version and one form page knows them
+all (Jakob's law applied inside the app).
+
+**Rules for every type**
+- Header = `PageHeader`, never a page-made header. Breadcrumb: parents, then the open page; every crumb but the last
+  links back.
+- Title: a noun. A record's title is its name. Description: one line of facts (scope, state, who, when), never advice.
+- Status chip right after the title, only when the record has a state (Draft, In review, Published, Active …).
+- **One primary action, top right**, the most frequent next step, as a verb + object ("Create user", "Edit
+  version 2", "Add member"). Secondary actions follow it as buttons from 768 px.
+- **A destructive action is always in the ⋯ menu** ("More actions", last in the header; per row in a table), never a
+  button of its own, never in a form footer. It opens a confirmation dialog that names the record and the impact; the
+  confirm button repeats the action ("Delete project"). Destructive = deletes, deactivates, revokes, resets, retires.
+- Exception, an editor that saves itself: removing a part of the draft (a condition, a row) can be undone, so it takes
+  no dialog. The part is removed from its ⋯ menu or by the × at the end of its row (label "Remove condition {n}"). A
+  toast confirms with Undo: "Removed condition {n}." · Undo; Undo restores only that item. The dialog stays for what
+  can't be undone (deleting the whole draft).
+- One surface level: section `Panel` → its items. No card inside a card, no tray inside a card (§0a).
+- States per region (§3): loading in the page's own shape, empty = fact + one next step, error = fact + Retry.
+
+| | List | Detail | Version | Form (create, edit, wizard, editor) |
+|---|---|---|---|---|
+| Example | Users, Roles, Projects, Members, Activity log | User, Role, Project | A versioned config's version n | New user, Edit user, New project |
+| Breadcrumb | `Users` | `Users / Rina` | `Projects / Apollo / Version 2` | `Users / New user`, `Users / Rina / Edit user` |
+| Title | Plural noun | The record's name | `{name} · version {n}` | `New {noun}` / `Edit {noun}` (the name is in the breadcrumb); an editor keeps the record's name |
+| Description | Scope in one sentence | Facts: role, state, last sign-in (`Admin · Active · signed in 2 hours ago`) | `Published {date} · approved by {name}` / `In review · sent by {name}, {time}` / `Draft · last saved by {name}, {time}` | What the form makes, one sentence |
+| Primary (top right) | `Create {noun}` (new record) or `Add {noun}` (attach an existing one) | The next step (`Edit user`, `Add member`) | Maker of a draft: `Edit version {n}`. Checker of a version in review: the decision panel, first under the header, with `Approve version {n}` (primary) and `Reject` | None in the header; the form's primary is in its footer |
+| ⋯ menu | Per row, when a row has actions; never inline row buttons | Destructive actions (`Delete project`, `Deactivate user`, `Delete role`) | — | `Delete draft {noun}` on a draft that exists |
+| Below the header | Filters rail (§1 item 4), one table panel named by its view (`All users 13`), paging | `Tabs`: `Overview` first, `Versions`, `Activity` last; others between them | `Changes from version {n−1}` → `Settings of version {n}` → preview | Sections in dependency order (design-system §5.15) |
+| Side panel | — | Inspector of the selected item: right 340 px ≥ 1280, under the list 768–1279, bottom sheet < 768 | — | Same inspector rule |
+| Read-only values | Table cells | Facts and settings as text | Settings as text (a label and a value per row), **never disabled inputs** | Read-only fields use the read-only look, not disabled |
+| Footer | Table paging | — | — | Sticky, left under the fields: `Back` in a wizard, then the primary (`Create {noun}`, `Save {noun}`, `Next: {step}`), then `Cancel`; a wizard that saves its draft ends with `Save and close` (ghost) on the right edge instead (`FormFooter close`). An editor that saves itself has no footer; it shows `Saved` / `Saving…` / `Not saved · Retry` in the header description |
+
+A new module picks one of these types per screen in its first Figma frame and names the type in its spec; a screen
+that needs something else is decided before it is drawn.
+
 ## 2. Grid, spacing, sizing
 
 - Content fills the sheet's width, no max (padding 32 px horizontal, 24 top, 40 bottom): a collapsed sidebar or a wide
   screen widens the grid instead of leaving empty margins. Rhythm tokens (spec §2.2):
   page sections `gap-section` (24), sibling panels/tiles `gap-gutter` (16; `--gap-grid` in tokens.css), tray padding `p-tray` (4), inside a card
-  `gap-panel` (16), dense rows `gap-dense` (8).
+  `gap-panel` (16), dense rows `gap-dense` (8). A card body pads `p-card` (16); stacked panels
+  sit `gap-section` (24) apart, `gap-gutter` only between panels side by side; items of one list `gap-list` (12); a
+  table in a card is flush with its first and last cell 16 in (`Table`); a row's in-place panel is `TableExpandRow`
+  (12 under the row, 16 at the sides and bottom) and its Edit/Done is `EditToggle` (one variant, one width); a dialog
+  body ends 16 above the footer line; label/value rows are `Facts`; a KPI value that doesn't fit shows compact with
+  the exact value in its title; a chip in a table cell never wraps.
 - Content padding: 32 px sides from 768 px, 16 px on a phone (the sheet is edge to edge there).
 - 12-column grid at every desktop width; siblings in a row share width and height. Spans: KPI strip = one tray of
   4 (or 3) equal tiles; primary chart 8 + 4 companion; paired charts 6 + 6; card grids 3 col (4 per row) ≥ 1440,
@@ -131,7 +174,7 @@ Detail pages add `Tabs` (line variant) directly under the header; the tab value 
   tabular figures. First column = identity (28 px `Avatar` + name + secondary id), with a `min-w-*` on the column so
   auto layout never squeezes it. `Avatar seed={id}`: the tint follows the stable id, the initials the display name, so one user looks
   the same on every page. Status column uses `StatusChip`. Timestamps use
-  `RelativeTime` (absolute in tooltip; on touch a second line). Long values `Truncate` with title. On a phone the rows
+  `RelativeTime` (absolute in tooltip; on touch a second line). Long values wrap in their column, never cut (`TableCell`, also over a `Truncate` inside it); `Truncate` with title only outside tables. A `Notice` spins only for a running process (`tone="progress"`); a failure is `warn` (warning icon), a fact `info`. On a phone the rows
   are stacked cards: give every column a `mobile` role (`title` exactly once, `meta`, `hidden`, `lead` for the row
   checkbox); sorting becomes the "Sort by" select and the pagination compact (design-system §0 "Data surfaces"). Put
   module filters, including search, in `FilterLayout` with the applied count (the phone's "Filters" sheet).
@@ -146,12 +189,18 @@ Detail pages add `Tabs` (line variant) directly under the header; the tab value 
   toolbar ends with `ColumnsMenu` (`end` of `Toolbar`), fed by `useTableQuery`'s `hidden` / `setHidden` and passed to
   `DataTable hidden`. The button says how many are hidden ("Columns · 2 hidden"); the menu lists every column but the
   row checkbox, stays open while ticking, and ends with "Reset to default". The identity column (mobile `title`) and a
-  column marked `hideable: false` are listed ticked and disabled. The choice is per viewer and per page in the prefs
-  cookie (`cols:/users`), so the table renders without those columns on first paint; a hidden column also leaves the
+  column marked `hideable: false` are listed ticked and disabled. The choice is per viewer and per table in the prefs
+  cookie (`columns:/users#users=+createdAt,-type`: the page and the table's last API path segment, so two tables on one
+  page choose apart), kept as changes against the table's defaults (`+` = a `defaultHidden` column shown, `-` = another
+  column hidden), so a column added later as `defaultHidden` starts hidden for everyone who hasn't shown it, and the
+  table renders without the hidden columns on first paint; a hidden column also leaves the
   phone card. Not on a record's short fixed lists.
 - Sticky parts (NN/g data tables): from 768 px the header row sticks to the top of the window while a long page
   scrolls (the table box stops being a scroll container once the table fits); while a wide table scrolls sideways in its
   card, the row checkbox and the first column stick to its left edge and the row actions to its right, with a hairline.
+  A table whose leading columns are all needed to read a row (a comparison: Status, Before, After) marks them
+  `sticky` instead: each sticks where the one before ends, the hairline on the last; `align: "center"` centres an
+  icon column.
 - Select all (Polaris, Carbon batch actions): once every row of the page is ticked, the bulk bar offers "Select all N
   users" (every match of the search and filters, at most 1,000: above that it says to narrow them) and then "Select this
   page only"; a bulk action then sends the list's filters (`filter`) instead of ids, and its dialog names the count.
@@ -199,7 +248,7 @@ Detail pages add `Tabs` (line variant) directly under the header; the tab value 
 - Animate `transform` and `opacity` only. No `layout`/`layoutId` and no stagger on table rows, list items or anything
   with > 20 siblings; tables fade in once. `will-change` never in static CSS.
 - `prefers-reduced-motion`: opacity only (no translate, scale, spring, stroke-draw, number tween, shimmer sweep).
-- Bundle: only the base layer is in a route's first load; each route stays ≤ 250 kB gz (`bun run budget`).
+- Bundle: only the base layer is in a route's first load; each route stays ≤ 250 kB gz (`bun run budget`; DEC-040).
   Below-the-fold tables load lazily (`next/dynamic`) when a route would otherwise cross the budget.
 
 ## 5b. Interaction standards (from Laws of UX, NN/g, WCAG 2.2, Airform)
@@ -209,7 +258,7 @@ same kind extends this list (and its check) first.
 
 | Rule | Source | Where / enforced by |
 |---|---|---|
-| A reversible action on one record (deactivate, and the like) runs at once and answers with `toast.undo(message, onUndo, { description })` (Undo for 8 s). Irreversible actions (delete) and bulk actions keep `ConfirmActionDialog` with their impact. | NN/g confirmation dialogs; Laws of UX: Peak-End | `packages/ui/src/ui/toast.ts`, `toast.test.ts`; `features/users/users-page.tsx`, `user-detail.tsx`; `tests/e2e/ux-patterns.spec.ts` |
+| A destructive action (§1a: deletes, deactivates, revokes, resets, retires) sits in the ⋯ menu (header `more` with `destructive` + `confirm`, row `ActionMenu`) and confirms through `ConfirmActionDialog` with its impact; a reversible one (deactivate) still answers with `toast.undo(message, onUndo, { description })` (Undo for 8 s). A reversible action that is not destructive (activate) runs at once. Bulk actions confirm. | NN/g confirmation dialogs; Laws of UX: Peak-End | `components/shell/page-header.tsx` (`HeaderAction`), `packages/ui/src/ui/toast.ts`, `toast.test.ts`; `features/users/users-page.tsx`, `user-detail.tsx`; `tests/e2e/ux-patterns.spec.ts` |
 | Such a toggle is optimistic: the record shows its new state at once in every cached list page and its detail, and goes back (with `toast.error`) when the server refuses; on success the lists refetch as usual. | TanStack Query optimistic updates; Laws of UX: Doherty threshold (under 400 ms) | `patchUserCache` in `features/users/use-users.ts` (+ test) |
 | A press on a button while the page's JS is still on the way acts once React handles that button (the last press, at most 5 s old, once; never a form's submit button, which the browser submits itself). A screen needs nothing for it. | Measured: with every script 1 s late, a press on "Views" or "Columns" opened nothing, also after hydration (e2e probe, 2026-10-21) | `apps/web/src/lib/shared/early-press.ts` (+ test), inline in `app/layout.tsx`; `tests/e2e/ux-patterns.spec.ts` "a press before the JS arrives" |
 | `?` outside a text field lists every keyboard shortcut (the "Go to" ones only for pages the viewer can open); so do the account menu's and the palette's "Keyboard shortcuts". Its switch turns single-key shortcuts (G then a letter, `?`) off, kept in the prefs cookie (`keys`); ⌘K has a modifier and stays. A shortcut shows its key caps (`Kbd`) wherever its action is named: palette rows, rail tooltips, the menu item. | GitHub and Linear (`?`); NN/g UI accelerators; WCAG 2.1.4 Character Key Shortcuts | `components/shell/{shortcuts-dialog,command-palette,palette-dialog,sidebar,account-menu}.tsx`; `lib/shared/shortcuts.test.ts`, `prefs.test.ts` |
@@ -243,5 +292,5 @@ same kind extends this list (and its check) first.
    axe 0 serious or critical, touch targets ≥ 44 px on the phone? (`bun run e2e`: `responsive.spec.ts` on the
    desktop, tablet and mobile projects; `a11y.spec.ts` on the same three.)
 9. Surfaces follow §0a (sheet → tray → card), siblings symmetric (§2), motion per §5a?
-10. Interaction standards of §5b (undo over confirm for one reversible action, PasswordInput and PasswordChecks,
+10. Interaction standards of §5b (destructive actions in the ⋯ menu with a confirmation, PasswordInput and PasswordChecks,
     read-only look, leave guard, remembered list view, numbers with context)?

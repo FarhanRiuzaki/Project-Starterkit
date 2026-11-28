@@ -82,7 +82,7 @@ starterkit.
 4. **Numbers are the interface.** KPI values are large, regular weight (not bold), tabular. Units, denominators
    and minor digits drop to the muted ink ("82 % / 100 %", "4.2M"). Deltas sit beside the number in a tinted pill.
 5. **Ink is neutral; colour is information.** Text and chrome are greyscale. Navy (the brand ink) means selection/primary;
-   blue means "series 1". Status colours are reserved for the five health states. The categorical palette is for series only.
+   blue means "series 1". Status colours are reserved for the six status tones (§3.1), chosen by the status's meaning (§5.8). The categorical palette is for series only.
 6. **Charts are quiet.** Dashed recessive grid, no axis lines, rounded bar caps, 2 px lines, gradient-to-zero area,
    one highlighted point with a dark tooltip. Every chart has a legend for ≥ 2 series and a table view.
 7. **Smooth, never showy.** Motion explains change (where did it come from, what is loading, what moved) in
@@ -127,10 +127,19 @@ starterkit.
 | Gap | Value | Use |
 |---|---|---|
 | `--gap-section` | 24 px | Between page sections (header → tiles → toolbar → panels) |
+| `--gap-zone` | 40 px | Between page zones (`PageZone`: Summary, Act, History; class `gap-zone`, §5.19) |
 | `--gap-grid` | 16 px | Between sibling panels/tiles (row and column) |
 | `--gap-tray` | 4 px | Tray padding around its inner card(s); between tiles inside a KPI tray |
 | `--gap-panel` | 16 px | Inside a card |
 | `--gap-dense` | 8 px | Rows of chips, label ↔ value |
+| `--gap-card` | 16 px | A card body's padding (`p-card`; `CardSurface`, `Panel`) |
+| `--gap-list` | 12 px | Between items of one list inside a card (action cards, editor rows; `gap-list`) |
+| `--gap-expand-top` | 12 px | A table row → the panel it opens under it (`TableExpandRow`) |
+| `--gap-expand` | 16 px | That panel's sides and bottom inside its cell |
+| `--gap-dialog-end` | 16 px | Under a dialog body's last field, above the footer line (`DialogBody`) |
+
+Stacked panels sit `gap-section` (24) apart; `gap-gutter` (16) is only between panels side by side in one row;
+`gap-list` (12) only between items of one list.
 
 Symmetry rules: siblings in a row share width and height (`grid-auto-rows: 1fr` per row); charts in one row share
 `CHART_HEIGHT`; a right rail is always 4 columns next to an 8-column main; never 5 or 7 equal items in a row.
@@ -155,19 +164,19 @@ All colours are CSS custom properties in `packages/ui/src/styles/tokens.css`, ma
 
 | Token | Hex | Role | Contrast note |
 |---|---|---|---|
-| `--bg` | `#f3f3f4` | App background, sidebar | — |
+| `--bg` | `#f1f1f3` | App background, sidebar | — |
 | `--sheet` | `#ffffff` | Content sheet | — |
-| `--tray` | `#f7f7f8` | Tray, table header, segmented track, KPI group | fg-3 on tray 4.6:1 |
+| `--tray` | `#eeeef2` | Tray, table header, segmented track, KPI group (one step deeper than `--bg` so a panel reads as a frame) | fg-3 on tray 4.62:1, degraded ink 4.56:1 |
 | `--card` | `#ffffff` | Inner card, table rows, chart surface | — |
 | `--inset` | `#f4f4f5` | Inset well inside a card (sparkline wells, code) | fg-3 4.59:1 |
 | `--raised` | `#ffffff` | Menus, popovers, dialogs (with shadow) | — |
-| `--line` | `#ececee` | Hairlines: sheet, tray, card, row dividers, the secondary button's edge, the header's search, time range and refresh groups | non-text |
-| `--line-strong` | `#dcdce0` | Stronger hairlines: radio and switch at rest, step and timeline rails, chart baseline, a hovered card | non-text |
+| `--line` | `#dedee3` | Hairlines: sheet, tray, card, row dividers, the secondary button's edge, the header's search, time range and refresh groups | non-text, ≥ 1.3:1 on card and sheet (tokens.test.ts "separation") |
+| `--line-strong` | `#c9c9d1` | Stronger hairlines: radio and switch at rest, step and timeline rails, chart baseline, a hovered card | non-text, ≥ 1.5:1 on card and sheet |
 | `--control-border` | `#858591` | The boundary of a field: input, select, textarea, affix, number input and the combobox field (§5.12) | 3.65:1 on card (WCAG 1.4.11) |
 | `--grid` | `#ececee` | Chart gridlines (dashed) | non-text |
 | `--fg` | `#151518` | Primary text, KPI values | 18.2:1 on card |
 | `--fg-2` | `#4a5263` | Secondary text, labels, panel titles' icons (cool grey, from Airform's ink family) | 7.84:1 card, 6.95:1 stopped-soft |
-| `--fg-3` | `#636b7c` | Muted text, captions, axis ticks, denominators | 5.35:1 card, 5.00:1 tray, 4.74:1 stopped-soft |
+| `--fg-3` | `#636b7c` | Muted text, captions, axis ticks, denominators | 5.35:1 card, 4.62:1 tray, 4.74:1 stopped-soft |
 | `--fg-4` | `#a1a1aa` | Disabled, placeholder glyphs only — never information | decorative |
 | `--primary` | `#0d1530` | Brand navy: selection, links, focus ring, checkbox, active tab underline. Links are always underlined: navy is 1.01:1 against `--fg` | 17.99:1 card, 16.23:1 bg |
 | `--primary-hover` | `#1b2547` | | white on it 14.98:1 |
@@ -181,19 +190,22 @@ All colours are CSS custom properties in `packages/ui/src/styles/tokens.css`, ma
 | `--row-selected` | `#f5f9ff` | Selected table row | primary 17.03:1 |
 | `--brand-ink` | `#0d1530` | Logo letters only (`components/brand`) | logo, exempt |
 | `--brand-sun` | `#ffa928` | Logo sun only; amber is never a UI colour | logo, exempt |
+| `--logo-yellow` / `-orange` / `-flame` / `-silver` / `-grey` | `#ffca08` / `#fa9d1c` / `#f37022` / `#9e9fa3` / `#636466` | A product's own logo artwork, when it replaces the SunnyGo mark: its colours, the same in every theme and palette. The SunnyGo mark uses `--brand-ink` / `--brand-sun` | logo, exempt |
+| `--logo-ink` | `#636466` | That logo's lettering | logo, exempt |
 
 Status (reserved — never used as series colours). Each has a mark (icon/dot), an ink (text, ≥ 4.5:1 on its soft)
 and a soft (chip bg):
 
 | State | Mark | Ink | Soft | Shape |
 |---|---|---|---|---|
-| Healthy | `#16a05a` | `#117a46` | `#e9f7ef` | filled circle-check |
-| Degraded | `#c96a05` | `#b25309` | `#fff2e6` | triangle |
+| Healthy | `#149a56` | `#117a46` | `#e9f7ef` | filled circle-check |
+| Degraded | `#c96a05` | `#ae5109` | `#fff2e6` | triangle |
 | Down | `#e5303a` | `#c8262f` | `#feeced` | circle-x |
-| Stopped | `#8a8a93` | `#55555c` | `#f1f1f3` | square |
+| Stopped | `#868690` | `#55555c` | `#f1f1f3` | square |
 | Unknown | `#a1a1aa` (dashed ring) | `#55555c` | `#f1f1f3` | dashed circle |
+| In progress | `--edit-ink` `#1d5fcc` | `#1d5fcc` | `#ebf2fe` | ring, half filled |
 
-Contrast verified: Healthy ink on soft 4.88:1, Degraded 4.62:1, Down 4.88:1, Stopped ink on soft 5.54:1;
+Contrast verified: Healthy ink on soft 4.88:1, Degraded 4.80:1 (ink `#ae5109`, one step darker than `#b25309` so it keeps 4.5:1 on the deeper tray), Down 4.88:1, Stopped ink on soft 5.54:1;
 marks ≥ 3:1 on white (3.38 / 3.79 / 4.36) except Stopped/Unknown, which are always paired with their label.
 `--down-soft-hover` `#fde3e5` (dark `#4d2024`) is the Danger button's hover fill, one step stronger than Down soft:
 Down ink on it 4.58:1 (dark 5.39:1), pinned by `tokens.test.ts` "text down-ink on down-soft-hover ≥ 4.5:1".
@@ -208,8 +220,8 @@ Down ink on it 4.58:1 (dark 5.39:1), pinned by `tokens.test.ts` "text down-ink o
 | `--card` | `#1f1f23` | chart surface (validator run against it) |
 | `--inset` | `#18181b` | wells are *darker* than the card in dark |
 | `--raised` | `#26262b` | popovers + `0 0 0 1px #2c2c31` ring |
-| `--line` | `#2c2c31` | |
-| `--line-strong` | `#3a3a40` | |
+| `--line` | `#38383f` | |
+| `--line-strong` | `#4a4a52` | |
 | `--grid` | `#2c2c31` | dashed |
 | `--fg` | `#f2f2f3` | 14.7:1 on card |
 | `--fg-2` | `#a8a8b1` | 6.96:1 |
@@ -219,6 +231,7 @@ Down ink on it 4.58:1 (dark 5.39:1), pinned by `tokens.test.ts` "text down-ink o
 | `--primary-hover` | `#dde3f6` | navy on it 14.05:1 |
 | `--primary-soft` | `#18233a` | primary on it 10.49:1 |
 | `--brand-ink` / `--brand-sun` | `#ffffff` / `#ffa928` | logo only (dark version of the kit) |
+| `--logo-ink` | `#ffffff` | logo lettering on a dark page (the symbol keeps its colours) |
 | `--action` | `#f2f2f3` (text `#151517`) | the CTA inverts to white in dark |
 | `--action-top` / `--action-bottom` | `#f4f4f5` / `#e4e4e7` | primary button gradient; `#151517` on them 16.59 / 14.37:1 |
 | `--action-hover-top` / `--action-hover-bottom` | `#ffffff` / `#ececef` | `#151517` on them 18.24 / 15.47:1 |
@@ -231,6 +244,7 @@ Down ink on it 4.58:1 (dark 5.39:1), pinned by `tokens.test.ts` "text down-ink o
 | Down | mark `#ff6b70` · ink `#ff7a7f` · soft `#3d1a1d` | 6.12:1 |
 | Stopped | mark `#7d7d86` · ink `#a8a8b1` · soft `#2a2a2f` | 6.05:1 |
 | Unknown | mark `#5d5d66` dashed · ink `#a8a8b1` · soft `#2a2a2f` | |
+| In progress | mark and ink `#7aaeff` · soft `#172540` (the Edit blue, aliased) | |
 
 ### 3.3 Categorical chart palette (6 slots, fixed order)
 
@@ -324,7 +338,7 @@ their corners are large for the height and have not been reviewed by eye.
 |---|---|---|---|
 | 0 | bg | — | — |
 | 1 | sheet, tray | 1 px `--line` | 1 px `--line` |
-| 2 | card; a secondary button; a field at rest (§5.12) | 1 px `--line` (a field: `--control-border`) + `--shadow-xs` `0 1px 2px rgb(21 21 24 / 0.04)` | 1 px line, no shadow; a card also has the inner top highlight `inset 0 1px 0 rgb(255 255 255 / 0.03)` |
+| 2 | card; a secondary button; a field at rest (§5.12) | 1 px `--line` (a field: `--control-border`) + `--shadow-xs` `0 1px 2px rgb(21 21 24 / 0.06)` | 1 px line, no shadow; a card also has the inner top highlight `inset 0 1px 0 rgb(255 255 255 / 0.03)` |
 | 2 | primary button | no shadow outside the box: the ring is its 1 px border (`--action-ring` `#0d0d0d`), the lit edge three inset shadows | ring `#d4d4d8` |
 | 3 | active segment, active nav, hovered card | `--shadow-sm` `0 1px 2px rgb(21 21 24 / 0.06), 0 1px 1px rgb(21 21 24 / 0.04)` | fill `#2c2c31` |
 | 4 | popover, menu, tooltip, dialog | `--shadow-overlay` `0 1px 2px rgb(21 21 24 / 0.06), 0 12px 32px rgb(21 21 24 / 0.12)` | `0 0 0 1px #2c2c31, 0 16px 40px rgb(0 0 0 / 0.5)` |
@@ -555,8 +569,44 @@ ancestors fg-2 (links). Header controls share a 32 px drawn height, radius 10 an
 | Secondary | `--card` | fg | 1 px `--line` + `--shadow-xs` | 32 |
 | Ghost | transparent → `--tray` on hover | fg-2 | none | 32 |
 | Danger | `--down-soft` → `--down-soft-hover` on hover | Down ink | none, no shadow; disabled: 1 px `--down-mark` | 32 |
+| Create (intent) | `--create-soft` → `--create-soft-hover` on hover | `--create-ink` (`#0f6e3f`, dark `#4cc98a`) | none; disabled: 1 px `--healthy-mark` | 32 (28 sm, icon 32/28) |
+| Edit (intent) | `--edit-soft` → `--edit-soft-hover` on hover | `--edit-ink` (`#1d5fcc`, dark `#7aaeff`) | none; disabled: 1 px `--edit-ink` | 32 (28 sm, icon 32/28) |
+| Remove (intent) | `--down-soft` → `--down-soft-hover` on hover | Down ink | none; disabled: 1 px `--down-mark` | 32 (28 sm, icon 32/28) |
+| Caution (intent) | transparent → `--down-soft` on hover, `--down-soft-hover` pressed | Down ink | 1 px `--line` | 32 (28 sm) |
 Padding 0 12, icon 16 + 6 gap, radius 10, `label`→ `body` 14/500. Press: scale 0.97 (`--press-scale`, §7.5).
-Disabled: opacity 0.4; a `BlockedButton` stays at 0.5, since it keeps focus and its label must stay readable. One
+Intents by verb: **Create / Add / New** is
+`variant="create"` (green), **Edit** is `variant="edit"` (blue), **Delete / Remove** is `variant="remove"` (red),
+whether it shows a bin or an X. All three are soft-filled: the ink on its soft fill at rest, one step darker under the
+pointer; an icon-only Remove (bin, X) or Edit (pencil), `size="icon"` / `"icon-sm"`, is clear at rest with its ink
+alone and takes its soft fill on hover and keyboard focus (a row of them stays quiet), while a labelled
+one keeps the fill (`button.test.ts` "icon-only …"). An X that closes (a dialog, a sheet, a chip's filter) stays ghost: closing loses nothing. The page's main
+Create / Add / New ("Create user", "New project", "Add member", a create dialog's submit) is `variant="create-solid"`:
+the page's one primary, solid `--create-solid` `#0f6e3f` with `--create-solid-fg` white (dark `#4cc98a` with
+`#0b2216`), `--create-solid-hover` `#0c5a33` (dark `#6dd6a0`), with its `AddIcon` (a Link inside it too; a form's
+submit needn't). Only the page header's main create and a create dialog's submit are create-solid; an inline adder
+("Add member" inside a panel, "Add a condition") is `create`. A page component has at most one solid primary (`default` or
+`create-solid`, counted by label, a submit and a run-time `variant={…}` not counted: `architecture.test.ts` "one solid
+primary per page"). A confirm dialog's "Remove …" / "Delete …" stays Danger.
+"Edit", "Replace" and "Continue editing" are edit; an Edit ↔ Done toggle keeps edit in both states. A header action
+whose label is data takes its variant from `verbVariant(label, "secondary")` (`ds/intent-verbs.ts`). A list adder ("Add a
+rule", "Add an action", "Add a condition") is `create` at `size="sm"` with its `AddIcon`, never a bare
+link. Light / dark values: create `#0f6e3f` on `#e9f7ef` / `#d9f1e3` (dark `#4cc98a` on `#143323` / `#1a4230`), edit
+`#1d5fcc` on `#ebf2fe` / `#dde9fd` (dark `#7aaeff` on `#172540` / `#1e3156`); each ink ≥ 4.5:1 on every surface and on
+both its fills, and its hue green / blue / red (`tokens.test.ts` "action intents by verb"). Pinned by
+`architecture.test.ts` "every button says its intent".
+Intent rule: **colour marks what changes data; everything else is neutral and carries its verb
+icon.** The table is data in `ds/intent.ts` (`INTENTS`): the next step is Primary (one per page); a second choice
+(Close, Assign) Secondary with its verb icon; a negative decision (Reject, Turn off, Cancel
+request) `variant="caution"` with `ErrorIcon`, its confirm inside a dialog Danger; Create / Remove as above; Edit and
+Replace `variant="edit"` with `EditIcon`, never the bare word; Open / View / Review a link with a trailing arrow; Export a
+Secondary with `ExportIcon`; Retry / Try again a Secondary with `RefreshIcon`. `architecture.test.ts` reads
+`INTENTS`: a Button or BlockedButton labelled Reject / Turn off / Cancel request is caution (or Danger), one labelled
+Create / Add / New is create (or create-solid), Edit / Replace / Continue editing is edit, Delete / Remove … is remove (or Danger), one labelled
+Edit / Replace / Export / Retry renders an `<Icon>`, and a `Button asChild` around a `Link` labelled View / Open /
+Review is `variant="link"` with its `<Icon>` after the words.
+Disabled: opacity 0.4; a `BlockedButton` stays at 0.5, since it keeps focus and its label must stay readable. A
+`disabled` passed with a `reason` is ignored (aria-disabled instead), so the reason still reaches mouse and keyboard
+(`blocked-button.test.ts`). One
 primary per page. The primary's gradient, edge and ring are drawn by `base.css` on
 `.bg-action[data-variant="default"]` (under an `asChild` trigger the `data-slot` is the trigger's, so the rule keys on
 the class); under a palette other than Current the button is flat `--action`. Values, contrast and
@@ -572,10 +622,12 @@ tests: §3.7.
 │  footnote / StaleNote (optional, caption, padding 8 12)                  │
 └──────────────────────────────────────────────────────────────────────────┘
 ```
-- Title `title-2` with a 16 px fg-3 icon; optional count pill; actions right. A tray may hold 2–4 cards side by side
+- Title `title-3` (14/600) with a 16 px fg-2 icon; optional count pill; actions right. A tray may hold 2–4 cards side by side
   with a 4 px gap (KPI strip, legend cards).
 - Tables: the table **is** the card (header row on the card top uses `--tray`, rows `--card`).
 - Every standalone content card, including login, forms and Home summaries, uses the outer tray. `flat` is reserved for content already enclosed by a floating dialog.
+- `tone="quiet"`: a history region (run history, activity, past decisions), last on the page (Summary → Act →
+  History): no tray fill (the 1 px line stays), the title in fg-2; the card inside is unchanged.
 
 ### 5.5 KPI tile (`StatTile`)
 Lives in a KPI tray (4 tiles, 4 px gap). Tile = card, padding 16, min-height 104.
@@ -591,6 +643,15 @@ Delta pill: 20 px, radius full, padding 0 6, `label`, arrow 12 px; good = Health
 ink on Down soft, neutral = fg-2 on `--tray`. Direction of "good" is set per metric (cost up = bad). Caption
 "vs previous 24 h" in `caption` fg-3. Number tween on change (§7.4). The value is the tile's accessible name
 together with its label.
+A tile that filters the list under it takes `onSelect` and `selected`: the tile is a toggle button (`aria-pressed`),
+lifts on hover like `InteractiveCard`, shows the focus ring, and draws a `--primary` edge while selected; pressing the
+selected tile clears the filter, which also shows as a chip in the list's `FilterLayout`.
+(`packages/ui/src/ds/stat-tile.test.ts` "StatTile as a filter")
+A plain number wider than its tile shows compact (`formatCompact`: K, M, B, T with one decimal, "1.5T"; `fitStat`), and
+its exact value is a focus, hover or tap away: the compact text is a button drawn as text that opens the tooltip with
+the exact amount and unit, and screen readers read the exact amount. In a tile that is itself a button
+(`onSelect`) the exact value stays in the title, since a button can't nest. (`stat-tile.test.ts` "a KPI value never
+wider than its tile")
 
 ### 5.6 Toolbar & filters
 Active direction: **FIL-DES-004 / DEC-019** rail/refresh, **FIL-DES-003 / DEC-018** anchor, DEC-017 live multi.
@@ -669,6 +730,21 @@ implementation approval waits for review of the delivered revision.
 | Footer | 48 px: "1–25 of 312" fg-3 left · rows-per-page dropdown · pagination right (28 px square buttons radius 10, current = `--tray` fill without a line; `markup.test.ts` "Pagination: the current page is a tray fill without a line") |
 | Density | `data-density="compact"` → rows 36/44 |
 
+Header help: a column whose meaning isn't plain from its name gets an ⓘ after its header (`InfoTip`;
+`Column.help` in `DataTable`, an `InfoTip` inside `TableHead` in a plain `Table`). One or two sentences, written as
+copy-guide §4 "Help text" says. (`data-table.test.ts` "header help")
+
+Any scroll, either axis: a list, panel body or table that scrolls shows the same fade on each side
+with content hidden past it. A table has it built in (`Table`, below); anything else scrolls inside `ScrollFade`
+(`ds/scroll-fade.tsx`: top, bottom, left, right, each on only while content is hidden there). Never a bare
+`overflow-auto` around data. (`scroll-fade.test.ts`)
+
+Sideways scroll: a table wider than its card scrolls inside it, and each side with content hidden past
+it shows a 48 px fade from `--line` (the row divider) through `--tray` (the header row's surface) to clear, on while hidden content is there and off at that edge (the
+scroll position, re-read on resize), so a reader notices the table goes on. It is `Table`'s own (`ui/table.tsx`), so
+every table and `DataTable` has it; decoration only (`aria-hidden`): the scroll region stays named and focusable.
+(`table.test.ts` "wider than its box …")
+
 ### 5.8 Chips & badges
 - **StatusChip** (glossary states only): 22 px, radius full, padding 0 8 0 6, 1 px `--line`, `--card` bg, 12 px state
   icon/shape in the mark colour + label in the ink colour (`label`). Strong variant (tables with many rows): soft bg,
@@ -676,9 +752,35 @@ implementation approval waits for review of the delivered revision.
 - **Category chip** (role, team, event type): 22 px, radius 6, padding 0 8, soft tint of its categorical slot
   (10 % on card) with text in `--fg` (never the series colour, per text-token rule) and a 6 px slot-colour dot.
   `slot="neutral"` (inset fill, `--fg-4` dot) is the plain, lowest member of a set (Viewer).
+- **Status tones** (`apps/web/src/lib/shared/categories.ts` `STATUS_TONE`): every status, state or result chip is a
+  StatusChip whose tone comes from one map, by the status's meaning, through `statusTone(meaning)` or
+  `statusChip(meaning, label)`: success / healthy / active / live / published / done / on / set / ready → **green**
+  (healthy); error / failed / timeout / refused / down / missing → **red** (down); warning / degraded / stale / late /
+  out of date / check / sent back / unanswered → **amber** (degraded); nothing / idle / skipped / off / paused / draft /
+  retired / superseded / inactive / archived / not live / signed out → **grey** (stopped); in progress / queued /
+  sending / open / running / loading / in review / waiting → **blue** (progress); unknown / no data → unknown. The
+  meaning, not the word on the chip: "Waiting to send" is `queued`. Examples: a user Active green, Inactive grey; a
+  project Archived grey; a version Draft grey, In review blue, Published green, Retired grey; a sign-in Success green,
+  Failed red; a job Running blue, Failed red (Stopped is only the grey of turned off on purpose).
+  A StatusChip's `health` and a legend entry's take a `StatusTone` (`packages/ui/src/lib/status.ts`), a branded Health
+  only `statusTone`/`statusChip` make, so a literal, `as Health` or a hand-written map fails typecheck
+  (`status-chip.test.ts`); `architecture.test.ts` "status chips take their tone from the shared map" fails on
+  `toStatusTone` or a cast to `StatusTone` outside categories.ts, the design system and the /ds pages. A domain's
+  chips come from one table, `statusChips({ key: [meaning, label] })`, so a caller passes only the domain's key
+  (`projectChip("archived")`).
+- **Categories** (the same file): a categorical value that is not a status is a Category chip whose hue comes from
+  one map, `CATEGORIES`, read through `categoryChip(domain, value)` (an unknown value is neutral). The kit's entry is
+  the global role (Superadmin slot 4, Admin slot 1, Viewer neutral); a module adds its own domain there (a project's
+  kind, an environment, a space role). Within a set each value has a hue of its own; the plain or starting member is
+  neutral. A new category takes a `--cat-*` hue (indigo, violet, pink, teal, brown, slate: 3:1 on card in both themes,
+  20° clear of the status marks, `tokens.test.ts` "category hues"), never a chart slot: slot 1 (blue) reads as In
+  progress beside a status chip, 2 / 3 / 5 as Degraded or Healthy (`categories.test.ts`). A breakdown of a categorical
+  value gives each part the hue of its chip (`categoryColor`, `BreakdownPart.color`). All-neutral sets need no entry:
+  pass `slot="neutral"`. A value that is a status in some states and a category in others is a `Chip` drawn by
+  `components/state-chip.tsx`.
 - **Count badge**: 18 px pill, `--tray` (in tray: `--card`), `label` fg-2, tabular.
-- **Result chip** (sign-in Success / Failed, or any pass / block outcome): use slot 1 / slot 2 dots, not status
-  colours (a failed sign-in is an event, not a system failure).
+- **Result chip** (sign-in Success / Failed, a pass / fail, a try's Answered / Refused): a StatusChip by meaning, as
+  any status (no longer the slot 1 / slot 2 dots).
 
 ### 5.9 Segmented control, tabs
 - Segmented: track `--tray` without a visible line (its 1 px border is transparent, set in `base.css` on
@@ -717,6 +819,27 @@ under the field in Down ink `body-sm` with the 14 px alert icon (`Field error`),
 same look, 3 lines at least; `limit` adds the count ("120 of 500 characters", "12 characters too many" past it; typing
 is never blocked). `Switch`: 36 × 20 pill, primary when on, for a setting that applies at once; in a form that saves
 later, a Checkbox.
+Native `Select` draws its own chevron (`--fg-3`, 12 px from the edge; `base.css`), the text kept clear of it. A list a
+person searches, or longer than a short fixed set, is a `Combobox` (`ds/combobox`). A Combobox option may carry `tone`:
+`ok` = a check in Healthy mark, `bad` = a cross in Down mark with the reason (its description) in Down ink; a `bad`
+option that can't be chosen stays at full colour so the reason reads (`combobox.test.ts` "Combobox option tone"). The
+icon always comes with words: the label, and for `bad` the reason.
+A SQL field is `SqlEditor` (`ds/sql-editor.tsx`): the textarea's text coloured as SQL by a copy drawn under it, VS Code
+Light+ / Dark+ hues as `--code-keyword`, `--code-string`, `--code-number`, `--code-comment` (italic) and `--code-param`
+(`:name`), each ≥ 4.5:1 on card and inset (`tokens.test.ts`); its `action` (a secondary small "Check query") sits inside
+the box at the bottom right. A check's failure is the field's error; a pass is a Healthy-ink line under it
+(`sql-editor.test.ts`; shown on /ds/forms). Suggestions open at the caret as in VS Code while a word is typed or on
+Ctrl+Space (↑/↓, Enter or Tab inserts as one undo step, Esc closes): keywords and functions, `params` after ":", and what
+the caller's `suggest` gives for the context `sqlContext` reads (tables after FROM/JOIN; after `alias.` the columns of
+that table; else the columns of the tables the query names), each with a kind letter and its detail (a type, a table).
+`suggest` is asked once typing pauses (250 ms), the previous request aborted; a caller reading a connection caches.
+A field whose name is a technical term (cron expression, base URL, retention days) passes `help` to `Field`: an `InfoTip` ⓘ
+(28 px ghost, "About <label>") beside the label, outside it, opens a popover with the term in plain words and one
+example, by click, tap or keyboard, never hover only. The note under the field stays for what to pick; the ⓘ explains
+why (progressive disclosure: the form stays short, the meaning is one press away). (`info-tip.test.ts`) A value the system
+filled from the data passes `suggested`: a ✦ in `--chart-1` blue and "Suggested" (fg-2) beside the label, so the note
+under the field stays free for what to pick. A Combobox's clear ✕ and a chip's remove ✕ are in Down mark (ink on
+hover, Down soft fill): removing reads as removing.
 
 ### 5.13 Empty, error, loading, stale (the five states)
 - **Loading**: shimmer skeletons in the final shape (§7.2): text bars 10 px radius 4, chart = gridlines + 3 ghost
@@ -733,6 +856,11 @@ radius, padding 16. The re-skin changed only their radii (§3.7). Tooltip (UI): 
 (dark: `#f2f2f3` text `#151517`), radius 10, `body-sm`, padding 6 10, max 280 px. Dialog: 480 / 640 px, radius 20,
 padding 24, title `title-1`, footer buttons right; confirm copy per copy guide. Below 768 px the dialog is a bottom
 sheet (§0): full width, top corners 20, at most 90 dvh, content scrolls, footer sticky at the bottom.
+
+- Dialog anatomy (tidy and symmetric): `DialogHeader` (24 px top and sides, the close X level with the
+  title, 24 px from the corner), `DialogBody` (24 px sides and above the footer's line, 16 px under the header, children
+  16 px apart, scrolls inside when tall), `DialogFooter` (16 px, a line above, Cancel then the action on the right).
+  Every dialog with a footer holds its content in `DialogBody` (`architecture.test.ts`); no body is padded by hand.
 
 ### 5.15 Forms and flows (`packages/ui/src/ds`, shown on /ds/forms "Forms and flows")
 Sources: WAI-ARIA APG (combobox, disclosure), GOV.UK Design System (error summary, error message, character count,
@@ -830,6 +958,46 @@ set up, in named groups, with the progress as a count and a bar. Written for the
 
 ---
 
+### 5.18 Numbered sections and the full-screen editor
+
+- **SectionHeading** (`ds/form-layout.tsx`; /ds/forms "Numbered sections"): a long editor's parts in the order to fill
+  them, a solid primary marker (`--primary` / `--primary-foreground`, decorative: the heading names the part), title
+  `title-3`, what the part is for in `body-sm` fg-3, actions on the right. Parts are divided by a `--line-strong`
+  hairline. Use it where a page or panel holds two parts or more that a person fills in order; never as decoration.
+- **FullScreenEditor** (`ds/full-screen-editor.tsx`, loaded on demand): one record too big for a dialog (a long
+  config or a template). A modal over the page, 12 px inside the window from 768 px (full screen below), header with title,
+  description and actions (View, Cancel, Done), a settings rail (18–20 rem), the work area, an inspector (22 rem, only
+  while something is open in it) and a dock under the work area; each a labelled region with its own quiet scroll and
+  a `--line-strong` edge. Escape asks the caller, which keeps it open while there are unsaved edits. Header padding is
+  equal top and bottom; the safe-area inset is added on a phone only.
+
+### 5.19 Page zones, editor rows, comparisons and action cards
+
+- **PageZone** (`ds/page-zone.tsx`; /ds/components): one part of a page (Summary, Act, History) under an `eyebrow`
+  heading in fg-3, its panels 16 px apart (`gap-gutter`). Zones stack in `grid gap-zone` (40 px, `--gap-zone`).
+  History comes last and its panels take `tone="quiet"` (§5.4). The zone title is the h2; a Panel inside a zone titles
+  itself h3 (`PanelHeading` context), outside one h2.
+- **EditorRow** (`ds/editor-row.tsx`; /ds/components): a row of an editor on the fixed grid
+  `grid-cols-[9rem_minmax(0,1fr)_2rem] items-start gap-2`: lead (a label or a level name), main (the controls), trailing
+  (a remove button). The trailing column is reserved when the row has none (an invisible cell), so rows line up and
+  nothing moves when one gains a remove button. One column below 768 px.
+- **CompareCard** (`ds/compare-card.tsx`; /ds/data): two sides of one comparison in a Panel, a row per field (`rows`:
+  `{ label, a, b, delta?, differs }`, `sides` names the columns), a Difference column when any row has a delta. A row
+  that differs has a 2 px `--line-strong` left rule, bold values and a screen-reader "differs". The table's caption
+  (screen reader only) is the card title; the scroll box is named by it and, while it overflows, is a focusable region
+  (`ScrollFade focusable`) so a keyboard can scroll it.
+- **ActionCard** (`ds/action-card.tsx`; /ds/components): an action that says its consequence before the press: title
+  (`title-3`), consequence (`body-sm` fg-2), optional meta (`caption` fg-3, "Needs approval · Admins only") and the
+  button (Primary, Secondary or a `BlockedButton` with its reason) pinned to the bottom (`mt-auto`); `h-full`, so cards
+  in a grid row are as tall as the row and their buttons sit on one line. On touch a BlockedButton's caption goes above
+  its button (`flex-col-reverse`), so the buttons still line up.
+- **Hidden by default** (`Column.defaultHidden`, `ds/data-table.tsx`): a table shows at most 7 columns at 1440 px; the rest start
+  hidden until the viewer turns them on in ColumnsMenu (saved per viewer and table as changes against these defaults, so
+  a column made `defaultHidden` later starts hidden for everyone who hasn't shown it; "Reset to default" goes back to
+  them). Only reachable through ColumnsMenu: a table with a `defaultHidden` column renders ColumnsMenu
+  (`architecture.test.ts` "a defaultHidden column is reachable"), and its page needs a `VIEW_PAGES` entry
+  (`lib/shared/prefs.ts`): without one `useTableQuery` keeps no choice and the menu changes nothing.
+
 ## 6. Charts
 
 Built with Recharts 3.8 via `@starterkit/ui/charts`; every chart sits in a Panel card, height from `CHART_HEIGHT`
@@ -852,6 +1020,9 @@ Horizontal gridlines only, `--grid`, 1 px, `strokeDasharray="4 4"`; 4–5 ticks 
   texture (2 px line / 4 px gap, `--stripe`) over its fill; one look for all bars (`bar-chart.tsx`, `hbar-chart.tsx`,
   `distribution-bar.tsx`, `StatTile progress`).
 - Secondary/partial series: the same hue's soft tint (35 %), striped too (reference "Attended / Partial").
+- Series tones (`tone`, `chart-theme.ts` `toneColor`): `down` = a failure count beside successes (Down mark), such as
+  failed sign-ins beside successful ones; `neutral` = a count that is neither, such as what still waits beside done
+  (`--fg-3`, with `striped` its soft tint). An outcome that is not a failure takes a palette slot.
 - Highlight on hover: other bars drop to 40 % opacity (150 ms).
 - Direct labels only on the max or the selected bar, `label` fg above the cap.
 - Horizontal bars (top-N): 20 px rows, 8 px bars radius full on a `--inset` track, label left (`body-sm` fg), value
@@ -937,7 +1108,7 @@ exported statically like `DistributionBar`. It has no Figma node yet (DEC-031).
 ## 7. Motion
 
 Library: **`motion` 14.0.0** (Framer Motion's current package name), imported from `motion/react` only inside
-`packages/ui/src/motion/framer.tsx`, which loads after idle (R1 in §7.8). Route first-load stays **≤ 250 kB gz**
+`packages/ui/src/motion/framer.tsx`, which loads after idle (R1 in §7.8). Route first-load stays **≤ 300 kB gz** (DEC-040: a product may raise it)
 (`bun run budget`). No `layout` prop on large lists, no `drag`. Anything that can be CSS is CSS.
 
 ### 7.1 Tokens
@@ -1023,7 +1194,7 @@ kept but shortened to 100 ms. `MotionConfig reducedMotion="user"` is set at the 
 - At most 12 simultaneously animating elements per region; stagger cap enforces it.
 - `will-change` only during an animation (motion sets it), never in static CSS.
 - Long tasks: page transition must not block input; INP target < 200 ms on a page with 50 cards.
-- Bundle: `motion` stays out of every route's first-load JS (R1 in §7.8); `bun run budget` (≤ 250 kB gz per route) is the gate.
+- Bundle: `motion` stays out of every route's first-load JS (R1 in §7.8); `bun run budget` (≤ 300 kB gz per route; DEC-040) is the gate.
 
 ### 7.8 Micro-interactions (2026-10-19)
 The `/ds/motion` page is the source of truth for these patterns; this is its inventory.
@@ -1133,6 +1304,13 @@ No new animation runtime or per-control pointer listeners are needed. Data refre
 No permanent `will-change`, cursor follower, parallax, validation shake, or layout animation on tables is introduced.
 Motion preferences follow [WCAG 2.2, Animation from Interactions](https://www.w3.org/WAI/WCAG22/Understanding/animation-from-interactions).
 
+**New or rarely seen action, and what it adds.** An action a person may not notice (Add a
+condition) wraps its label in `text-shimmer`: a light band sweeps across the text (`--fg` / `--fg-2`, ≥ 4.5:1 throughout,
+`--dur-flash`), only until the action is first used in this browser (`useFirstUse(name)`, `ds/first-use.ts`); reduced
+motion shows plain text. The button keeps its variant: a step's one primary action stays the only primary (§5.15).
+An action that adds a form section moves the focus to that section's first field and brings it to the middle of the
+window (`focusNew(id)`: smooth, at once under reduced motion). (`first-use.test.ts`)
+
 ### 7.10 Vendored affectUI items (2026-11-14)
 `packages/ui/src/affect/` holds 73 free affectUI items (MIT, https://github.com/flohoeller/affectui; components,
 illustrations, motion effects and blocks) as upstream wrote them, at the owner's request for a 1:1 copy of their
@@ -1175,11 +1353,11 @@ This folder is a second visual language beside §3-§7, not part of it:
 ## 9. Copy and accessibility (binding)
 
 - Copy follows `docs/standards/copy-guide.md` exactly: English, sentence case, numerals, house date/time format with WIB,
-  the glossary terms, and the five health states **Healthy / Degraded / Down / Stopped / Unknown**. Delta pills and
+  the glossary terms, and the six health states **Healthy / Degraded / Down / Stopped / Unknown / In progress**. Delta pills and
   "vs previous 7 days" captions follow the number-first rule. Eyebrow text is sentence case in source and uppercased
   by CSS.
 - `docs/standards/ui-standard.md` stays binding: page anatomy, URL state, `LazyMount` for below-the-fold charts, the
-  five-state matrix, `StatusChip` + `StatusLegend` (never colour alone), numbers via `format.ts`, ≤ 250 kB gz first load.
+  five-state matrix, `StatusChip` + `StatusLegend` (never colour alone), numbers via `format.ts`, ≤ 300 kB gz first load.
 - Contrast: all text ≥ 4.5:1 (values verified in §3.1/§3.2), large text and UI glyphs ≥ 3:1, focus ring 2 px primary
   with 2 px offset visible on every surface. `--fg-4` never carries information.
 - Keyboard: ⌘K reaches every page; one tab stop per card; roving focus in segmented controls and tabs; chart

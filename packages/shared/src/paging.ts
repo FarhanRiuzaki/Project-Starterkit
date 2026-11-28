@@ -16,5 +16,15 @@ export const ROLE_OPTION_SORTS = ["name"] as const;
 /** `module` = catalog order (module by module, as the matrix lists them). */
 export const PERMISSION_SORTS = ["module", "name", "action"] as const;
 export const SESSION_SORTS = ["lastSeenAt", "device"] as const;
+export const TRUSTED_DEVICE_SORTS = ["lastUsedAt", "label"] as const;
 export const PROJECT_SORTS = ["name", "createdAt"] as const;
+export const SPACE_SORTS = ["name", "createdAt"] as const;
+export const SPACE_MEMBER_SORTS = ["name"] as const;
+export const SPACE_CANDIDATE_SORTS = ["name"] as const;
+export const USER_SPACE_SORTS = ["name"] as const;
 export const SAVED_VIEW_SORTS = ["name", "createdAt"] as const;
+export const WORKFLOW_SORTS = ["name", "createdAt"] as const;
+export const APPROVAL_SORTS = ["requestedAt", "label"] as const;
+export const CONNECTOR_SORTS = ["name", "createdAt"] as const;
+/** The connector call log. */
+export const CALL_SORTS = ["startedAt", "durationMs"] as const;
