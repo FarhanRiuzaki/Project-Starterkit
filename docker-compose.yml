@@ -87,6 +87,8 @@ services:
       # true once the site is served over HTTPS (behind a proxy: TRUSTED_PROXY=true too).
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
       TRUSTED_PROXY: ${TRUSTED_PROXY:-}
+      # true shows the design-system catalog (/ds); unset, a production web answers 404 there.
+      DESIGN_SYSTEM_PAGES: ${DESIGN_SYSTEM_PAGES:-}
     ports:
       - "3001:3000"
     depends_on:
