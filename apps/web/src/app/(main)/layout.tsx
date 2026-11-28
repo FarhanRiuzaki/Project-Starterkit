@@ -6,13 +6,14 @@ import { AppShell } from "@/components/shell/app-shell";
 import { SpaceSwitcher } from "@/features/spaces/space-switcher";
 import { AuthProvider } from "@/lib/client/auth-context";
 import { PrefsProvider } from "@/lib/client/prefs-context";
-import { openSpace, requirePagePermission, spaceIdOf } from "@/lib/server/page-guard";
+import { config } from "@/lib/server/config";
+import { catalogHidden, openSpace, requirePagePermission, spaceIdOf } from "@/lib/server/page-guard";
 import { Prefetch, reads } from "@/lib/server/prefetch";
 import { pagePerm } from "@/lib/shared/nav";
 import { PREFS_COOKIE, parsePrefs } from "@/lib/shared/prefs";
 
 /**
- * Signed-in frame: no session → sign-in; a page the role can't open → a real 404 on a document load (pagePerm, and for
+ * Signed-in frame: the design-system catalog while the deployment hides it → a real 404 (catalogHidden); no session → sign-in; a page the role can't open → a real 404 on a document load (pagePerm, and for
  * `/spaces/<id>/…` the caller's access to that space, checked here before anything streams; the page's own guard
  * covers client navigations); then auth context (user, permissions, CSRF token), prefs, query client, the space
  * switcher's list (server-prefetched, so every page's shell renders it filled), shell.
@@ -20,11 +21,13 @@ import { PREFS_COOKIE, parsePrefs } from "@/lib/shared/prefs";
  * crossfade around the page slot once it is loaded (the CSS enter in template.tsx until then).
  */
 export default async function MainLayout({ children }: { children: React.ReactNode }) {
+  const h = await headers();
+  const path = h.get("x-pathname") ?? "/";
+  // The catalog while the deployment hides it: the unknown page's 404 for everyone, so before the sign-in redirect.
+  if (catalogHidden(path)) notFound();
   const { user, perms, csrf } = await requirePagePermission(null);
   // Document loads only: a client navigation or router.refresh (an RSC request) keeps the shell and lets the page's own
   // guard render "Page not found" inside it.
-  const h = await headers();
-  const path = h.get("x-pathname") ?? "/";
   const need = pagePerm(path);
   if (need && !perms.includes(need) && h.get("rsc") !== "1") notFound();
   // A space page: membership comes from the API (openSpace, cached for the page in the same request). Checked here, not
@@ -34,7 +37,7 @@ export default async function MainLayout({ children }: { children: React.ReactNo
   if (spaceId && h.get("rsc") !== "1" && !(await openSpace(spaceId))) notFound();
   const prefs = parsePrefs((await cookies()).get(PREFS_COOKIE)?.value);
   return (
-    <AuthProvider user={user} perms={perms} csrf={csrf}>
+    <AuthProvider user={user} perms={perms} csrf={csrf} showcase={config().DESIGN_SYSTEM_PAGES}>
       <PrefsProvider initial={prefs} secure={process.env.COOKIE_SECURE === "true"}>
         <QueryProvider>
           <Prefetch reads={[reads.spaceOptions()]}>
