@@ -355,7 +355,7 @@ or invalid value stops the process with an error that names the key, never the v
 | `TRUSTED_PROXY` | no | `false` | `true` only behind a proxy that appends `X-Forwarded-For` and sets `X-Forwarded-Host`/`-Proto`: the client IP is then the right-most `X-Forwarded-For` hop, and the forwarded origin counts as same-origin. Without it those headers are ignored and every client IP is "unknown", so the per-IP limits are off (the fleet-wide breakers and the per-account limits still apply). |
 | `LOG_LEVEL` | no | `info` | pino level. |
 | `OAUTH_MOCK` | must be `false` | `false` | Fake Google/Apple authorize page (the API needs it too); refused in production with `COOKIE_SECURE=true`. |
-| `DESIGN_SYSTEM_PAGES` | no | on outside production, off in production | The design-system catalog, one switch for all of it: off, `/ds` and every page under it answer the unknown page's 404 and the Design system entry leaves the sidebar, drawer, rail and page search for every role. `true` shows it in a production build (a demo); the E2E run sets it. Read at start, like the other keys. |
+| `DESIGN_SYSTEM_PAGES` | no | on outside production, off in production | The design-system catalog, one switch for all of it: off, `/ds` and every page under it answer the unknown page's 404 and the Design system entry leaves the sidebar, drawer, rail and page search for every role. `true` shows it in a production build (a demo); the E2E run sets it. Read at start, like the other keys. Upgrading: earlier versions showed the catalog in production too, so an existing demo or deployment that keeps it sets `DESIGN_SYSTEM_PAGES=true` before restarting; without it the entry disappears and saved `/ds` links answer "Page not found". |
 | `NEXT_DIST_DIR` | build time only | `.next` | Build output folder (`.next-e2e` for the E2E build). |
 
 ### Compose (`.env.compose`, read by `docker-compose.yml`)
@@ -374,7 +374,7 @@ or invalid value stops the process with an error that names the key, never the v
 | `SMTP_URL`, `MAIL_FROM` | yes | – | api | As in the API table. |
 | `COOKIE_SECURE` | no | `false` | web | `true` once served over HTTPS. |
 | `TRUSTED_PROXY` | no | – | web | `true` behind a proxy that sets `X-Forwarded-*`; without it the per-IP limits are off (see the web table). |
-| `DESIGN_SYSTEM_PAGES` | no | – (off) | web | `true` to show the design-system catalog (see the web table). |
+| `DESIGN_SYSTEM_PAGES` | no | – (off) | web | `true` to show the design-system catalog (see the web table); set it before upgrading a demo that should keep the catalog, else its `/ds` links answer "Page not found". |
 | `LDAP_*`, `GOOGLE_*`, `APPLE_*` | no | – | api | As in the API table; empty = off. |
 | `SEED_SUPERADMIN_*` | no | – | migrate | The first Superadmin, created once by the seed `migrate` runs after the migrations; later runs leave users alone. |
 
