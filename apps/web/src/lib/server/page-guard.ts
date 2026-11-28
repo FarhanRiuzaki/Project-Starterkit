@@ -51,9 +51,19 @@ export async function guardedTitle(title: string): Promise<Metadata> {
  * True on the design-system catalog (/ds and every page below it) while the deployment hides it (config
  * DESIGN_SYSTEM_PAGES): the page answers "Page not found" as a page that doesn't exist does, to anyone, signed in or not.
  * The (main) layout checks it first, before the sign-in redirect and before anything streams (a document load, a full
- * RSC request); `ds/layout.tsx` checks it on a client navigation, where the (main) layout doesn't run again.
+ * RSC request); each catalog page.tsx checks it through `requireCatalog`.
  */
 export const catalogHidden = (pathname: string): boolean => isShowcasePath(pathname) && !config().DESIGN_SYSTEM_PAGES;
+
+/**
+ * The page guard of every catalog page.tsx, called first like `requirePagePermission`: "Page not found" while the
+ * deployment hides the catalog, before the page returns its screen, so neither the document nor the RSC answer names it.
+ * It is the check on a client navigation (the (main) layout doesn't run again); on a document load the (main) layout has
+ * already answered the real 404 (this runs inside its loading boundary, after the response has started).
+ */
+export function requireCatalog(): void {
+  if (catalogHidden("/ds")) notFound();
+}
 
 /** The space id of a `/spaces/<id>/…` path (query and hash ignored), else null. */
 export const spaceIdOf = (pathname: string): string | null => /^\/spaces\/([^/?#]+)/.exec(pathname)?.[1] ?? null;
