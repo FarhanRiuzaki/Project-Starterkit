@@ -82,6 +82,8 @@ test("space labels follow client-side switching and retain the full long name", 
   await page.goto(`/spaces/${first.id}/members`);
   await expect(page.locator(scope)).toHaveText("Space: First space");
   const height = (await page.locator('[data-slot="page-header"]').boundingBox())!.height;
+  // An ordinary space name: the phone header of the integration branch before W2-1 (72 px); from 768 px one line at most.
+  expect(height).toBeLessThanOrEqual(isMobile ? 72 : 50 + 18);
   await page.evaluate(() => { document.documentElement.dataset.clientNavigation = "kept"; });
   if (isMobile) await page.getByRole("button", { name: "Open navigation" }).click();
   await page.getByRole("button", { name: "First space, switch space", exact: true }).click();
@@ -118,19 +120,21 @@ test("space labels follow client-side switching and retain the full long name", 
   await expect(page.locator("html")).toHaveAttribute("data-client-navigation", "kept");
 });
 
-test("header height stays within the base, plus at most one line on phone", async ({ page, isMobile }, info) => {
+test("header height stays at the base on phone and within one line of it from 768 px; nothing truncated", async ({ page, isMobile }, info) => {
   await page.goto("/projects");
   const project = (await (await page.request.get("/api/projects?q=Apollo")).json()).items.find((p: { name: string }) => p.name === "Apollo");
   expect(project).toBeTruthy();
   const projectPath = `/projects/${project.id}`;
-  const widths = isMobile ? [390] : info.project.name === "desktop" ? [1440, 1024] : [1024];
+  const widths = isMobile ? [390] : info.project.name === "desktop" ? [1440, 1024, 768] : [1024];
+  // Phone heights of the integration branch before W2-1 (ordinary names, demo data); W2-1 keeps them exactly.
+  const PHONE: Record<string, number> = { "/": 68, "/users": 72, "/roles": 54, "/permissions": 54, "/projects": 72, "/users/new": 68, "/projects/new": 50, [projectPath]: 96 };
   for (const width of widths) {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
     for (const path of ["/", "/users", "/roles", "/permissions", "/projects", "/users/new", "/projects/new", projectPath]) {
       await page.goto(path);
       await expect(page.locator(scope)).toHaveText("Organization-wide");
-      const baseHeight = width === 390 ? path === projectPath ? 104 : ["/users", "/permissions", "/projects"].includes(path) ? 94 : 50 : 50;
-      expect((await page.locator('[data-slot="page-header"]').boundingBox())!.height, `${path} at ${width}`).toBeLessThanOrEqual(baseHeight + (isMobile ? 18 : 0));
+      // From 768 px the paragraph wraps instead of being cut: at most one more line than the base's 50 px.
+      expect((await page.locator('[data-slot="page-header"]').boundingBox())!.height, `${path} at ${width}`).toBeLessThanOrEqual(width === 390 ? PHONE[path]! : 50 + 18);
       expect((await page.locator('[data-shell-header]').boundingBox())!.height).toBeLessThanOrEqual(width === 390 ? path === "/" ? 112 : 57 : 56);
       // Scope and description wrap at every width, never truncated (W2-1).
       const paragraph = page.locator('[data-slot="page-header"] p');
@@ -140,12 +144,12 @@ test("header height stays within the base, plus at most one line on phone", asyn
         await expect(text).toHaveCSS("text-overflow", "clip");
         await expect(text).toHaveCSS("overflow", "visible");
       }
-      // Phone: the description comes before the actions, in the DOM and on screen (beside its first line or below it).
+      // Phone: the actions share the title row (wave-1 order) and the paragraph is the full-width row under them.
       const actions = page.locator('[data-slot="page-header"] > div.ml-auto');
       if (isMobile && await actions.count()) {
-        expect(await paragraph.evaluate((p) => !!(p.compareDocumentPosition(document.querySelector('[data-slot="page-header"] > div.ml-auto')!) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
-        const p = (await paragraph.boundingBox())!, a = (await actions.boundingBox())!;
-        expect(a.y >= p.y + p.height - 1 || (a.y >= p.y - 1 && a.x >= p.x + p.width - 1), `${path}: actions after the description`).toBe(true);
+        const p = (await paragraph.boundingBox())!, a = (await actions.boundingBox())!, h1 = (await page.locator("h1").boundingBox())!;
+        expect(p.y, `${path}: paragraph under the actions`).toBeGreaterThanOrEqual(a.y + a.height - 1);
+        if (path !== projectPath) expect(a.y, `${path}: actions on the title row`).toBeLessThan(h1.y + h1.height);
       }
       await expectNoHorizontalScroll(page);
     }

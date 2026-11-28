@@ -54,11 +54,12 @@ through `next/font`.
    navigation destination; space destinations use "Space: <name>" from the space layout's existing guard and page
    query. New navigation entries and their subpages inherit this without per-page copy. Personal, mixed-scope
    (Approvals), unknown and no-space destinations show no scope label. Scope and description share the existing
-   subtitle: one paragraph, scope first, that wraps at every width and is never truncated. Below 768 px it comes before
-   the actions in reading and visual order: the title row takes the full width, the actions sit beside the
-   description's first line while they fit and on a row after it when they don't. For ordinary names the header may
-   grow by at most one line from its unlabeled height; legal long names may exceed that cap so their full text remains
-   visible. Descriptions do not repeat the space name. Without a description, scope sits alongside the title. Description = one sentence: scope + freshness. No status
+   subtitle: one paragraph, scope first, that wraps at every width and is never truncated. Below 768 px the actions
+   share the title row (under the title when a long title leaves them no room) and the paragraph is the full-width row
+   underneath; phone chrome stays as short as wave 1 shipped it (Users 72 px, Members 72, a project 96, Dashboard 68).
+   From 768 px the paragraph wraps beside the actions; for ordinary names it adds at most one line to the 50 px
+   header. Legal long names may exceed that cap so their full text remains visible. Descriptions do not repeat the
+   space name. Without a description, scope sits alongside the title. Description = one sentence: scope + freshness. No status
    legend here: legends belong to the card that shows the statuses (item 5). A list's panel names its view ("All users
    50"), not the page again. The top-bar palette trigger says "Go to a page or task" (⌘/Ctrl+K); on phone its full
    label and shortcut appear in the navigation drawer. Record search stays in each list's toolbar; the theme is in the account menu.
