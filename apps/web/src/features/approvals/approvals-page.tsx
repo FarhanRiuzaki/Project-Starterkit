@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import { ColumnsMenu, DataTable, FilterChecks, FilterLayout, FilterSearch, FilterSurface, Notice, Panel, Toolbar } from "@starterkit/ui/ds";
 import { SuccessIcon } from "@starterkit/ui/ui/icons";
 import type { ApprovalRowDto } from "@starterkit/shared/contracts/approvals";
@@ -44,9 +44,15 @@ export function ApprovalsPage() {
   const filtered = !!(f.q || f.status || f.trigger);
   const view = mine ? MINE_LABEL : "All requests";
   const d = t.query.data;
-  const incomplete = mine && !!d && !t.query.isPlaceholderData && waitingState(d) === "incomplete";
+  // rows kept from other criteria while these load: nothing about these criteria is known yet (no "Nothing waits")
+  const pending = t.query.isPlaceholderData;
+  const incomplete = mine && !!d && !pending && waitingState(d) === "incomplete";
   const root = useRef<HTMLDivElement>(null);
   useQueueReturn(!t.loading && !t.query.isFetching && !!d, t.rows, root);
+  // a page past the end with no rows at all (the last ones decided): page 1, the other filters kept
+  const noneLeft = !!d && !pending && !t.query.isFetching && d.total === 0 && f.page > 1;
+  const { set } = t;
+  useEffect(() => { if (noneLeft) set({ page: 1 }, { history: "replace" }); }, [noneLeft, set]);
   const fields = [
     { key: "q", label: "Search" }, { key: "mine", label: "Show", format: () => MINE_LABEL },
     { key: "status", label: "Status", multiple: true, format: statusLabel },
@@ -67,12 +73,14 @@ export function ApprovalsPage() {
           <FilterChecks label="Change" value={draft.trigger} options={withCounts(triggerOptions(t.rows, t.facets?.trigger), t.facets?.trigger)} onChange={(trigger) => patch({ trigger })} />
         </>}>
       {({ summary }) => <div className="contents" onClickCapture={(e) => rememberOpen(e, view)}><Panel toolbar={<Toolbar end={<><SavedViewsMenu /><ColumnsMenu columns={APPROVAL_COLUMNS} hidden={t.hidden} onChange={t.setHidden} /></>}>{null}</Toolbar>}
-        flush icon={SuccessIcon} title={view} count={mine && d ? waitingCount(d) : t.count} legend={REQUEST_LEGEND}>
+        flush icon={SuccessIcon} title={view} count={mine && d ? (pending ? undefined : waitingCount(d)) : t.count} legend={REQUEST_LEGEND}>
         {summary}
         <DataTable label="Approval requests" rowHeight="identity" columns={APPROVAL_COLUMNS} hidden={t.hidden} rows={t.rows} rowKey={(r) => r.id} loading={t.loading}
           sort={t.sort} onSortChange={t.onSortChange} paging={t.paging}
           error={t.loadError ? { title: "Couldn't load approvals", cause: errorText(t.loadError), onRetry: () => void t.query.refetch() } : null}
-          empty={incomplete
+          empty={pending
+            ? { icon: SuccessIcon, title: "Loading the requests that match…", description: "They are listed here once they have loaded." }
+            : incomplete
             ? { icon: SuccessIcon, title: WAITING_COPY.incomplete.none, description: "More may be waiting past the 500 checked. Narrow the results or open All requests." }
             : filtered
             ? { icon: SuccessIcon, title: "No requests match", description: noMatchText(mine) }
