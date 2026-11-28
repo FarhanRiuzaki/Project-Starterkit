@@ -20,11 +20,14 @@ test("bulk toolbar replaces normal controls without moving thead; both scopes ar
   await expect(admin).toBeVisible();
   const top = () => table.locator("thead").evaluate(e => e.getBoundingClientRect().top);
   const before = await top();
+  expect(before, "resting header must not be lower than the original list").toBeLessThanOrEqual(228);
   await capture(page, "after-normal-desktop-light");
   await admin.check();
   const selected = await top();
   expect(selected).toBe(before);
   await expect(bulkOf(page)).toContainText("1 selected · on this page");
+  await expect(bulkOf(page).getByRole("checkbox")).toHaveAccessibleName("1 selected · on this page");
+  await expect(page.getByRole("checkbox", { name: "Select all 15 on this page", exact: true })).toHaveCount(1);
   await capture(page, "after-selected-desktop-light");
   let writes = 0;
   page.on("request", request => { if (request.method() !== "GET" && request.url().includes("/api/users")) writes++; });
@@ -41,7 +44,33 @@ test("bulk toolbar replaces normal controls without moving thead; both scopes ar
   await expect(dialog).toContainText("Scope: all users matching the current filters.");
   await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
   expect(writes).toBe(0);
+  await bulkOf(page).getByRole("button", { name: "Clear selection", exact: true }).focus();
+  await page.keyboard.press("Enter");
+  await expect(table.getByRole("checkbox", { name: "Select all 15 on this page", exact: true })).toBeFocused();
   if (process.env.W1_EVIDENCE_DIR) writeFileSync(path.join(process.env.W1_EVIDENCE_DIR, "after-geometry.json"), JSON.stringify({ before, selected, all, shift: selected - before }, null, 2));
+});
+
+test("1024 px header stays within the baseline footprint through page and all-matches selection", async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 900 });
+  await page.goto("/users");
+  const table = tableOf(page);
+  const top = () => table.locator("thead").evaluate(e => e.getBoundingClientRect().top);
+  const before = await top();
+  expect(before).toBeLessThanOrEqual(228);
+  await capture(page, "after-normal-1024-light");
+  await table.getByRole("checkbox", { name: "Select all 15 on this page", exact: true }).check();
+  const selected = await top();
+  expect(selected).toBe(before);
+  await bulkOf(page).getByRole("button", { name: /^Select all \d+ users$/ }).click();
+  const all = await top();
+  expect(all).toBe(before);
+  await capture(page, "after-selected-1024-light");
+  const label = bulkOf(page).locator("label span");
+  await label.evaluate(el => { el.textContent = "All selected users matching the current filters, including a deliberately long scope description that must not move the table"; });
+  expect(await top()).toBe(before);
+  await expect(bulkOf(page).getByRole("checkbox")).toHaveAccessibleName(/including a deliberately long scope description/);
+  await expectNoHorizontalScroll(page);
+  if (process.env.W1_EVIDENCE_DIR) writeFileSync(path.join(process.env.W1_EVIDENCE_DIR, "geometry-1024.json"), JSON.stringify({ before, selected, all }, null, 2));
 });
 
 for (const kind of ["filter", "sort", "paging"] as const) {
@@ -163,8 +192,12 @@ test.describe("phone bulk mode", () => {
     const table = tableOf(page);
     const first = table.locator("tbody tr").first();
     const before = await first.evaluate(e => e.getBoundingClientRect().top);
+    expect(before, "resting phone list must not pay for hidden bulk controls").toBeLessThanOrEqual(501);
+    await expect(page.getByRole("checkbox", { name: "Select page", exact: true })).toHaveAccessibleName("Select page");
+    await capture(page, "after-normal-phone-light");
     await table.locator('[data-mobile="lead"] label').nth(1).tap();
     await expect(bulkOf(page)).toContainText("1 selected · on this page");
+    await expect(bulkOf(page).getByRole("checkbox")).toHaveAccessibleName("1 selected · on this page");
     const selected = await first.evaluate(e => e.getBoundingClientRect().top);
     expect(selected).toBe(before);
     if (process.env.W1_EVIDENCE_DIR) writeFileSync(path.join(process.env.W1_EVIDENCE_DIR, "phone-geometry.json"), JSON.stringify({ width: 390, before, selected, shift: selected - before }, null, 2));
@@ -175,5 +208,19 @@ test.describe("phone bulk mode", () => {
     await bulkOf(page).getByRole("button", { name: "Deactivate", exact: true }).tap();
     await expect(page.getByRole("dialog", { name: "Deactivate 1 user", exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Cancel", exact: true }).tap();
+    for (const [action, title] of [["Assign role", "Assign role to 1 user"], ["Delete", "Delete 1 user"]]) {
+      await bulkOf(page).getByRole("button", { name: "More bulk actions", exact: true }).tap();
+      await page.getByRole("menuitem", { name: action, exact: true }).tap();
+      await expect(page.getByRole("dialog", { name: title, exact: true })).toBeVisible();
+      await page.getByRole("button", { name: "Cancel", exact: true }).tap();
+    }
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await bulkOf(page).locator("label").tap();
+    await bulkOf(page).getByRole("button", { name: /^Select all \d+ users$/ }).tap();
+    expect(await first.evaluate(e => e.getBoundingClientRect().top)).toBe(before);
+    await expect(bulkOf(page).getByRole("checkbox")).toHaveAccessibleName(/^All \d+ selected · matching current filters$/);
+    await capture(page, "after-all-matches-phone-light");
+    await bulkOf(page).getByRole("button", { name: "Clear selection", exact: true }).tap();
+    await expect(table.locator('tbody input[type="checkbox"]').first()).toBeFocused();
   });
 });

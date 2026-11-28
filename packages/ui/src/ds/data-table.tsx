@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, type FocusEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type FocusEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { Icon, type IconData } from "../ui/icon";
 import { ArrowDownIcon, ArrowUpIcon, ChevronsUpDownIcon } from "../ui/icons";
 import { cn } from "../lib/cn";
@@ -14,8 +14,7 @@ import { Pagination } from "./pagination";
 import { EmptyState, ErrorState } from "./states";
 import type { TableSelection } from "./use-table-selection";
 
-/** Also reaches a row menu's portalled items if the results start changing while it is open. */
-export const TableActionsPending = createContext(false);
+import { TableActionsPending } from "./table-actions-pending";
 
 export type Column<T> = {
   key: string; header: string; cell: (r: T) => ReactNode;

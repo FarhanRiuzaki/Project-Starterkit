@@ -6,7 +6,7 @@ import { Icon } from "../ui/icon";
 import { MoreIcon } from "../ui/icons";
 import { Button } from "../ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "../ui/dropdown-menu";
-import { TableActionsPending } from "./data-table";
+import { TableActionsPending } from "./table-actions-pending";
 
 /** `className` on the item, e.g. an item shown only on a phone or a touch screen, where it stands in for a row button. */
 type Action = { id: string; label: string; destructive?: boolean; disabled?: boolean; hint?: string; onSelect?: () => void; className?: string };

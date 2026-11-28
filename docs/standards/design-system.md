@@ -675,8 +675,7 @@ Rail/panel start **at the first visible content surface after the nearest local 
 A preceding Notice/KPI counts; hidden siblings do not. Use the outer card/table region, not thead or global header.
 Nested design system demos without a local PageHeader (`/ds/data`) use their own results. Maintain constant64 px end clearance so rail
 cannot cover row actions. Expansion320 adds no further gutter/reflow; desktop is nonmodal without scrim/inert/trap.
-Expanded header stays fixed, body scrolls, bottom clearance16. Saved views, Columns and Export stay in the list toolbar:
-the Panel header normally, or inside the list card when `Toolbar bulk` reserves the replacement controls' footprint.
+Expanded header stays fixed, body scrolls, bottom clearance16. Saved views, Columns and Export stay in the Panel toolbar.
 
 Scroll bounds protect visible PageHeader: max(16, content.top, visiblePageHeader.bottom). Stable CSS inline sticky rail
 in its owning first-surface wrapper is accepted; naturally offscreen content is never hoisted over earlier sections.
@@ -749,8 +748,11 @@ disabled immediately, independently of the delayed busy dim. Identity links and 
 Scope changes clear selection; settled page selection is intersected with the returned ids. All-matches is an explicit
 scope with the settled filter key, never an implicit expansion of the page ids. Confirmations name the scope and
 validate the selection revision after deferred work, before submission; the API resolves filters and authorizes again.
-Use `Toolbar bulk` inside the list card: normal and bulk controls share one grid track, reserving the larger footprint
-at each width, with the inactive mode hidden and inert. The active filter summary stays outside that switch.
+Use `Panel bulk` to replace its normal header (or `Toolbar bulk` for a standalone toolbar): only the normal content
+sets the height. Bulk controls overlay that footprint; the inactive mode is hidden and inert, with no empty band
+reserved at rest. On narrow screens, secondary actions can use a menu; long scope labels truncate with their full
+accessible name. Clearing selection from the bulk controls focuses the first visible table checkbox. The active
+filter summary stays outside that switch.
 
 Any scroll, either axis: a list, panel body or table that scrolls shows the same fade on each side
 with content hidden past it. A table has it built in (`Table`, below); anything else scrolls inside `ScrollFade`
