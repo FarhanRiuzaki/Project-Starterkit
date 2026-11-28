@@ -1,6 +1,6 @@
 "use client";
 
-import { activeElement, focusBack, Kbd } from "@starterkit/ui/ds";
+import { activeElement, focusBack, Kbd, returnTarget } from "@starterkit/ui/ds";
 import { Command, CommandCount, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@starterkit/ui/ui/command";
 import { Icon } from "@starterkit/ui/ui/icon";
 import { AddIcon, ShortcutsIcon } from "@starterkit/ui/ui/icons";
@@ -25,7 +25,9 @@ const SEARCH_BUTTON = `[data-shell-header] button[aria-label="${PLACEHOLDER}"]`;
  * Focus: closed without going anywhere (Esc, ⌘K, a click outside), it returns to what had it when the palette opened
  * (Radix would look for a DialogTrigger, which the palette has none of, and leave it on the body), else, when that is
  * gone or hidden (a sidebar link after the window narrowed), to the top bar's search button or the page heading
- * (focusBack); after a page is chosen it is left to ArrivalFocus, which puts it on the new page's heading.
+ * (focusBack); after a page on another path is chosen it is left to ArrivalFocus, which puts it on the new page's
+ * heading. A choice on the current path (the page itself, another view of it) changes no route, so it returns focus
+ * like Esc; a choice a dirty form holds hands the opener to the Leave question, whose Stay returns there.
  * Actions (`actionsFor`, declared on their NAV item) only navigate: their page's own guard decides.
  */
 export function PaletteDialog({ open, onOpenChange, noSpace }: { open: boolean; onOpenChange: (o: boolean) => void; noSpace: boolean }) {
@@ -35,7 +37,12 @@ export function PaletteDialog({ open, onOpenChange, noSpace }: { open: boolean; 
   const actions = actionsFor(perms, noSpace);
   const opener = useRef<HTMLElement | null>(null);
   const leaving = useRef(false);
-  const go = (href: string) => { leaving.current = true; onOpenChange(false); const to = navHref(href); if (!leaveHeld(to)) { markNavigation(to); router.push(to); } };
+  const go = (href: string) => {
+    const to = navHref(href);
+    leaving.current = new URL(to, location.href).pathname !== location.pathname;
+    onOpenChange(false);
+    if (!leaveHeld(to, returnTarget(opener.current, document, { fallbacks: [SEARCH_BUTTON] }))) { markNavigation(to); router.push(to); }
+  };
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent phone="top" showCloseButton={false} className="top-24 translate-y-0 p-0 md:max-w-xl"

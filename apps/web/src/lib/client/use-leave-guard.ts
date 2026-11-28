@@ -4,19 +4,20 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
 /** The open guard's hold on a navigation made in code, or null (one guarded form on screen at a time). */
-let holder: ((href: string) => void) | null = null;
+let holder: ((href: string, from?: HTMLElement | null) => void) | null = null;
 /** Sets the hold on navigations made in code; the returned function releases it (if it is still this one). */
-export function holdLeaving(fn: (href: string) => void): () => void {
+export function holdLeaving(fn: (href: string, from?: HTMLElement | null) => void): () => void {
   holder = fn;
   return () => { if (holder === fn) holder = null; };
 }
 /**
  * A navigation made in code (the page search, the G shortcuts, the space switcher) asks here first: true when a form
- * with unsaved edits holds it (its Leave question opens), false to go ahead.
+ * with unsaved edits holds it (its Leave question opens), false to go ahead. `from`: where Stay returns focus, when
+ * that is not what has focus now (the page search passes its own return target: its input goes away with it).
  */
-export function leaveHeld(href: string): boolean {
+export function leaveHeld(href: string, from?: HTMLElement | null): boolean {
   if (!holder) return false;
-  holder(href);
+  holder(href, from);
   return true;
 }
 
@@ -46,8 +47,8 @@ export function useLeaveGuard(dirty: boolean): { leaving: string | null; stay: (
     };
     window.addEventListener("beforeunload", unload);
     document.addEventListener("click", click, true);
-    const release = holdLeaving((href) => {
-      opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const release = holdLeaving((href, from) => {
+      opener.current = from ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
       setLeaving(href);
     });
     return () => {
@@ -59,7 +60,8 @@ export function useLeaveGuard(dirty: boolean): { leaving: string | null; stay: (
   return {
     leaving,
     stay: () => setLeaving(null),
+    // After Stay: the opener. After Leave nothing (`leave` drops it): the route change puts focus on the new page (ArrivalFocus).
     restoreFocus: () => { if (opener.current?.isConnected) opener.current.focus({ preventScroll: true }); },
-    leave: () => { const to = leaving; setLeaving(null); if (to) router.push(to); },
+    leave: () => { const to = leaving; opener.current = null; setLeaving(null); if (to) router.push(to); },
   };
 }
