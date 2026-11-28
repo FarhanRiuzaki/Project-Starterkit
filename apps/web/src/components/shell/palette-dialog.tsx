@@ -1,14 +1,14 @@
 "use client";
 
 import { activeElement, focusBack, Kbd } from "@starterkit/ui/ds";
-import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@starterkit/ui/ui/command";
+import { Command, CommandCount, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@starterkit/ui/ui/command";
 import { Icon } from "@starterkit/ui/ui/icon";
-import { ShortcutsIcon } from "@starterkit/ui/ui/icons";
+import { AddIcon, ShortcutsIcon } from "@starterkit/ui/ui/icons";
 import { Dialog, DialogContent, DialogTitle } from "@starterkit/ui/ui/dialog";
 import { useRouter } from "next/navigation";
 import { useRef } from "react";
 import { useAuth } from "@/lib/client/auth-context";
-import { navFor } from "@/lib/shared/nav";
+import { actionsFor, navFor } from "@/lib/shared/nav";
 import { leaveHeld } from "@/lib/client/use-leave-guard";
 import { goKeys } from "@/lib/shared/shortcuts";
 import { markNavigation } from "./arrival-focus";
@@ -26,11 +26,13 @@ const SEARCH_BUTTON = `[data-shell-header] button[aria-label="${PLACEHOLDER}"]`;
  * (Radix would look for a DialogTrigger, which the palette has none of, and leave it on the body), else, when that is
  * gone or hidden (a sidebar link after the window narrowed), to the top bar's search button or the page heading
  * (focusBack); after a page is chosen it is left to ArrivalFocus, which puts it on the new page's heading.
+ * Actions (`actionsFor`, declared on their NAV item) only navigate: their page's own guard decides.
  */
 export function PaletteDialog({ open, onOpenChange, noSpace }: { open: boolean; onOpenChange: (o: boolean) => void; noSpace: boolean }) {
   const router = useRouter();
   const { perms } = useAuth();
   const navHref = useNavHref();
+  const actions = actionsFor(perms, noSpace);
   const opener = useRef<HTMLElement | null>(null);
   const leaving = useRef(false);
   const go = (href: string) => { leaving.current = true; onOpenChange(false); const to = navHref(href); if (!leaveHeld(to)) { markNavigation(to); router.push(to); } };
@@ -46,8 +48,9 @@ export function PaletteDialog({ open, onOpenChange, noSpace }: { open: boolean; 
         <DialogTitle className="sr-only">Search pages</DialogTitle>
         <Command label="Command palette">
           <CommandInput placeholder={PLACEHOLDER} aria-label={PLACEHOLDER} />
+          <CommandCount />
           <CommandList className="max-md:max-h-[50dvh]">
-            <CommandEmpty>No pages match.</CommandEmpty>
+            <CommandEmpty>No pages or actions match.</CommandEmpty>
             <CommandGroup heading="Pages">
               {/* A submenu's pages follow their item ("Design system / Forms"); a child on the item's own path is the item. */}
               {navFor(perms, noSpace).flatMap((s) => s.items).flatMap((n) => [n, ...(n.children ?? []).filter((c) => c.href !== n.href)
@@ -57,6 +60,15 @@ export function PaletteDialog({ open, onOpenChange, noSpace }: { open: boolean; 
                 </CommandItem>
               ))}
             </CommandGroup>
+            {actions.length > 0 && (
+              <CommandGroup heading="Actions">
+                {actions.map((a) => (
+                  <CommandItem key={a.href} value={`${a.label} ${a.href}`} onSelect={() => go(a.href)}>
+                    <Icon icon={AddIcon} />{a.label}
+                  </CommandItem>
+                ))}
+              </CommandGroup>
+            )}
             <CommandGroup heading="Help">
               <CommandItem value="Keyboard shortcuts" onSelect={() => { onOpenChange(false); openShortcuts(); }}>
                 <Icon icon={ShortcutsIcon} />Keyboard shortcuts<span className="ml-auto"><Kbd keys={["?"]} /></span>
