@@ -131,7 +131,8 @@ jobs:
       - run: bunx playwright test --shard=${{ matrix.shard }}/4
         working-directory: apps/web
 
-      - if: matrix.shard == 1
+      - name: Bundle budget (300 KiB gzipped first-load JS per reported route, excluding deferred chunks)
+        if: matrix.shard == 1
         run: bun run budget
         env:
           NEXT_DIST_DIR: .next-e2e
