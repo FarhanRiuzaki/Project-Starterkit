@@ -1,5 +1,6 @@
 import type { CategorySlot, StatusChipProps } from "@starterkit/ui/ds";
 import { type Health, type StatusTone, toStatusTone } from "@starterkit/ui/lib/status";
+import type { Environment } from "@starterkit/shared/integrations";
 import type { SpaceRole } from "@starterkit/shared/spaces";
 
 /**
@@ -11,7 +12,7 @@ import type { SpaceRole } from "@starterkit/shared/spaces";
  */
 const TONE_OF = {
   healthy: ["success", "healthy", "active", "live", "published", "done", "on", "set", "ready"],
-  down: ["error", "failed", "timeout", "refused", "down", "missing"],
+  down: ["error", "failed", "timeout", "refused", "not_sent", "down", "missing"],
   degraded: ["warning", "degraded", "stale", "late", "out_of_date", "check", "sent_back", "unanswered"],
   stopped: ["nothing", "idle", "skipped", "off", "paused", "draft", "retired", "superseded", "inactive", "archived", "not_live", "signed_out"],
   progress: ["in_progress", "queued", "sending", "open", "running", "loading", "in_review", "waiting"],
@@ -42,6 +43,7 @@ export function statusChips<K extends string>(table: Record<K, readonly [StatusM
 export const CATEGORIES = {
   role: { Superadmin: 4, Admin: 1, Viewer: "neutral" },
   spaceRole: { space_admin: "violet", maker: "teal", checker: "pink", viewer: "neutral" } satisfies Record<SpaceRole, CategorySlot>,
+  environment: { dev: "neutral", prod: "violet" } satisfies Record<Environment, CategorySlot>,
 } as const satisfies Record<string, Record<string, CategorySlot>>;
 
 export type CategoryDomain = keyof typeof CATEGORIES;

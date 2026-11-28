@@ -68,7 +68,9 @@ function ProjectForm({ project }: { project?: ProjectDto }) {
       const saved = project
         ? await api<ProjectDto>(projectUrl(project.id), { method: "PATCH", body })
         : await api<ProjectDto>("/api/projects", { method: "POST", body });
-      toast(project ? `Saved ${saved.name}.` : `Created ${saved.name}.`);
+      // archiving may wait for approval (DEC-052): the status stays and the request holds it
+      const held = !!project && v.status === "archived" && saved.status !== "archived" && !!saved.pendingApproval;
+      toast(held ? `Sent ${saved.name} for approval to archive.` : project ? `Saved ${saved.name}.` : `Created ${saved.name}.`);
       await qc.invalidateQueries({ queryKey: PROJECTS_KEY });
       router.push(projectPage(saved.id));
     } catch (err) {

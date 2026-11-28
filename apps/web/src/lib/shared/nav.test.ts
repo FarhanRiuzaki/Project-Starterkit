@@ -6,14 +6,14 @@ import { PERMISSIONS } from "@starterkit/shared/permissions";
 const labels = (perms: Parameters<typeof navFor>[0]) => navFor(perms).flatMap((s) => s.items.map((i) => i.label));
 
 describe("navFor", () => {
-  it("user.view sees Dashboard, Members, Users, Design system, Profile only", () => {
-    expect(labels(new Set(["user.view"]))).toEqual(["Dashboard", "Members", "Users", "Design system", "Profile"]);
+  it("user.view sees Dashboard, Approvals, Members, Users, Design system, Profile only", () => {
+    expect(labels(new Set(["user.view"]))).toEqual(["Dashboard", "Approvals", "Members", "Users", "Design system", "Profile"]);
   });
 
   it("no permissions: items without a permission only; empty groups disappear", () => {
     const sections = navFor(new Set());
     expect(sections.map((s) => s.id)).toEqual(["main", "space", "personal"]);
-    expect(labels(new Set())).toEqual(["Dashboard", "Members", "Design system", "Profile"]);
+    expect(labels(new Set())).toEqual(["Dashboard", "Approvals", "Members", "Design system", "Profile"]);
   });
 
   it("all permissions: every item, the brief's eight keeping their order (a new module's item goes anywhere between)", () => {
@@ -127,7 +127,7 @@ describe("nav children", () => {
       ["Feedback", "/ds/feedback"], ["Data display", "/ds/data"], ["Illustrations", "/ds/visuals"], ["Motion", "/ds/motion"],
     ]);
     expect(ds.children?.some((c) => c.icon)).toBe(false);
-    expect(NAV.filter((n) => n.children).map((n) => n.href)).toEqual(["/ds"]);
+    expect(NAV.filter((n) => n.children).map((n) => n.href)).toEqual(["/approvals", "/integrations", "/workflows", "/ds"]);
   });
   it("a sub-route child is active on its path and below it; the child on the parent's path only on that exact path", () => {
     expect(activeChild(ds, "/ds", none)?.label).toBe("Overview");
@@ -155,5 +155,29 @@ describe("nav children", () => {
     expect(crumbs("/ds/forms", new Set()).map((c) => [c.label, c.href])).toEqual([["Design system", "/ds"]]);
     expect([isSubPage("/ds"), isSubPage("/ds/forms")]).toEqual([false, true]);
     expect(pagePerm("/ds/motion")).toBeNull();
+  });
+});
+
+describe("Open API", () => {
+  it("one item under Access for integration.view, its connectors and call log as children; every page below needs integration.view", () => {
+    const o = NAV.find((n) => n.href === "/integrations")!;
+    expect([o.label, o.group, o.perm, o.children?.map((c) => c.href)]).toEqual(["Open API", "access", "integration.view", ["/integrations", "/integrations/calls"]]);
+    for (const p of ["/integrations", "/integrations/calls", "/integrations/0190f5a0-0000-7000-8000-000000000001"]) expect(pagePerm(p)).toBe("integration.view");
+    expect(labels(new Set(["user.view"]))).not.toContain("Open API");
+  });
+});
+
+describe("Approvals and Workflows", () => {
+  it("Approvals is for everyone, its views Waiting for me and All requests; Workflows needs workflow.view, its library and approval rules", () => {
+    const a = NAV.find((n) => n.href === "/approvals")!;
+    expect([a.group, a.perm, a.shortcut]).toEqual(["main", null, "G V"]);
+    expect(activeChild(a, "/approvals", new URLSearchParams("mine=1"))?.label).toBe("Waiting for me");
+    expect(activeChild(a, "/approvals", new URLSearchParams("status=pending"))?.label).toBe("All requests");
+    const w = NAV.find((n) => n.href === "/workflows")!;
+    expect([w.group, w.perm, w.shortcut]).toEqual(["access", "workflow.view", "G W"]);
+    expect(activeChild(w, "/workflows/rules", new URLSearchParams())?.label).toBe("Approval rules");
+    for (const p of ["/workflows", "/workflows/rules", "/workflows/0190f5a0-0000-7000-8000-000000000001"]) expect(pagePerm(p)).toBe("workflow.view");
+    expect(pagePerm("/approvals/0190f5a0-0000-7000-8000-000000000001")).toBeNull();
+    expect(labels(new Set(["user.view"]))).not.toContain("Workflows");
   });
 });

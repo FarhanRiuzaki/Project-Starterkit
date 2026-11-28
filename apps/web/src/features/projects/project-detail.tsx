@@ -74,6 +74,7 @@ export function ProjectDetail({ id }: { id: string }) {
           title: `Delete ${p.name}`, description: p.description ?? "This project has no description.", impact: ["The project is removed.", "This can't be undone."], onConfirm: () => remove(p.name),
         } }] : []} />
       {q.error && <Notice tone="warn" live>Couldn&apos;t refresh this project; showing the last loaded details.</Notice>}
+      {p.pendingApproval && <Notice>Archiving waits for approval. <Link href={`/approvals/${encodeURIComponent(p.pendingApproval)}`} className="font-medium text-fg underline underline-offset-4">View the request</Link></Notice>}
       <Panel icon={FolderIcon} title="Details" description="Project facts" legend={PROJECT_LEGEND}>
         <Rows items={[
           { label: "Status", value: <StatusChip health={s.health} label={s.label} /> },

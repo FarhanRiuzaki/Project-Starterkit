@@ -3,10 +3,11 @@
 // for and the browser never fetches it again. Pure (no React, no zod).
 // Key scheme: the first element is the module that owns the data (users, rbac, me, audit, dashboard, projects, spaces), then what
 // identifies the read (a table's URL, "detail" + id, …), so invalidating a module's key refreshes all of it.
+import { appDate } from "@starterkit/ui/lib/format";
 import { isTimeExpression, resolveTimeRange } from "@starterkit/ui/lib/time-range";
 import { ACTIVITY_ID_PATTERN } from "@starterkit/shared/audit-investigation";
 import { ACTION_OPTIONS, ACTIVITY_SORTS, AUDIT_RANGES, AUTH_LOG_SORTS, presetRange, rangeProblem } from "@starterkit/shared/audit";
-import { PERMISSION_SORTS, PROJECT_SORTS, ROLE_SORTS, SESSION_SORTS, SPACE_MEMBER_SORTS, USER_SORTS } from "@starterkit/shared/paging";
+import { APPROVAL_SORTS, CALL_SORTS, CONNECTOR_SORTS, PERMISSION_SORTS, WORKFLOW_SORTS, PROJECT_SORTS, ROLE_SORTS, SESSION_SORTS, SPACE_MEMBER_SORTS, USER_SORTS } from "@starterkit/shared/paging";
 import { MODULES } from "@starterkit/shared/permissions";
 import { timeRange } from "./time-controls";
 import { type FilterParser, isoDate, multiChoice, oneOf, type TableSpec, type TableState, text } from "./table-state";
@@ -82,6 +83,28 @@ export const PROJECTS: TableDef<ProjectFilters> = {
 };
 export const projectDetail = (id: string) => ({ key: [...PROJECTS_KEY, "detail", id] as const, url: `/api/projects/${encodeURIComponent(id)}` });
 
+// Approvals (DEC-052): the inbox, one request, the workflow library and the triggers' bindings, all the approvals module's.
+export const APPROVALS_KEY = ["approvals"] as const;
+export const REQUEST_STATUS_FILTERS = ["", "pending", "approved", "rejected", "cancelled"] as const;
+export type ApprovalFilters = { q: string; status: string; trigger: string; mine: string };
+/** The inbox: oldest first; `mine=1` = waiting for the caller's decision. */
+export const APPROVALS: TableDef<ApprovalFilters> = {
+  facets: true,
+  key: APPROVALS_KEY[0], path: "/api/approvals",
+  spec: { sorts: APPROVAL_SORTS, defaultSort: "requestedAt", search: ["q"], filters: { q: text(200), status: multiChoice(), trigger: multiChoice(), mine: oneOf(["", "1"], "") } },
+};
+export const approvalRequest = (id: string) => ({ key: [...APPROVALS_KEY, "request", id] as const, url: `/api/approval-requests/${encodeURIComponent(id)}` });
+export const WORKFLOWS: TableDef<{ q: string }> = {
+  key: APPROVALS_KEY[0], path: "/api/workflows", spec: { sorts: WORKFLOW_SORTS, defaultSort: "name", search: ["q"], filters: { q: text(200) } },
+};
+export const workflowDetail = (id: string) => ({ key: [...APPROVALS_KEY, "workflow", id] as const, url: `/api/workflows/${encodeURIComponent(id)}` });
+/** A binding's workflow picker: one page of 100 workflows, name A–Z. */
+export const WORKFLOW_OPTIONS = { key: [...APPROVALS_KEY, "workflow-options"] as const, url: "/api/workflows?pageSize=100" };
+/** Every registered trigger with its binding (a fixed list, not paged). */
+export const APPROVAL_TRIGGERS = { key: [...APPROVALS_KEY, "triggers"] as const, url: "/api/approval-triggers" };
+/** Who a workflow's group may name: the first 100 active users, name A–Z. */
+export const WORKFLOW_PEOPLE = { key: [...APPROVALS_KEY, "people"] as const, url: "/api/users?pageSize=100&status=active" };
+
 export const SPACES_KEY = ["spaces"] as const;
 /** The switcher's list: all the caller's spaces, not the URL state of any table. */
 export const spaceOptions = () => ({ key: [...SPACES_KEY, "options"] as const, url: "/api/spaces?pageSize=100" });
@@ -132,4 +155,27 @@ export const AUTH_LOG: TableDef<AuthLogFilters> = {
     sorts: AUTH_LOG_SORTS, defaultSort: "-at", search: ["user"],
     filters: { ...AUDIT_FILTERS, event: multiChoice(), method: multiChoice() },
   },
+};
+
+// Open API connectors (DEC-053): the integrations module.
+export const INTEGRATIONS_KEY = ["integrations"] as const;
+export const CONNECTORS: TableDef<{ q: string }> = {
+  key: INTEGRATIONS_KEY[0], path: "/api/integrations/connectors", spec: { sorts: CONNECTOR_SORTS, defaultSort: "name", search: ["q"], filters: { q: text(200) } },
+};
+/** The connectors as the call log's connector filter lists them: one page of 100, name A–Z. */
+export const CONNECTOR_OPTIONS = { key: [...INTEGRATIONS_KEY, "connector-options"] as const, url: "/api/integrations/connectors?pageSize=100" as const };
+/** One logged call, masked (the call log's dialog); its full call is a POST (reveal), never cached. */
+export const connectorCall = (id: string) => ({ key: [...INTEGRATIONS_KEY, "call", id] as const, url: `/api/integrations/calls/${encodeURIComponent(id)}` as const });
+export const connectorDetail = (id: string) => ({ key: [...INTEGRATIONS_KEY, "connector", id] as const, url: `/api/integrations/connectors/${encodeURIComponent(id)}` as const });
+/** The connector call log's filters: the header's range (start–end or from–to), one connector, checks, search. */
+export type CallFilters = { q: string; connector: string; environment: string; outcome: string; origin: string; start: string; end: string; from: string; to: string };
+const uuidOnly: FilterParser<string> = raw => raw && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(raw) ? raw.toLowerCase() : "";
+/**
+ * The connector call log (Open API), newest first; `call` (the one open in the dialog) stays while paging. Without a
+ * range in the URL it reads today (app time zone), as the header's date control says.
+ */
+export const CONNECTOR_CALLS: TableDef<CallFilters> = {
+  facets: true, key: INTEGRATIONS_KEY[0], path: "/api/integrations/calls", transient: ["call"],
+  spec: { sorts: CALL_SORTS, defaultSort: "-startedAt", search: ["q"], filters: { q: text(200), connector: uuidOnly, environment: multiChoice(), outcome: multiChoice(), origin: multiChoice(), start: timeExpression, end: timeExpression, from: isoDate, to: isoDate } },
+  params: ({ start, end, from, to, ...rest }) => ({ ...rest, ...(resolveTimeRange({ start, end }, Date.now()) ? { start, end } : customRange({ from, to }) ?? { from: appDate(Date.now()), to: appDate(Date.now()) }) }),
 };

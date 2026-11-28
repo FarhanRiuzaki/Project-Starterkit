@@ -5,14 +5,18 @@ import { headers } from "next/headers";
 import type { ReactNode } from "react";
 import type { z } from "zod";
 import { Hydrate } from "@/lib/client/hydrate";
+import { ApprovalListQuery } from "@starterkit/shared/contracts/approvals";
 import { ActivityQuery, AuthLogQuery } from "@starterkit/shared/contracts/audit";
+import { CallListQuery, ConnectorListQuery } from "@starterkit/shared/contracts/integrations";
 import { SessionListQuery } from "@starterkit/shared/contracts/me";
 import { ProjectListQuery } from "@starterkit/shared/contracts/projects";
 import { PermissionListQuery, RoleListQuery } from "@starterkit/shared/contracts/rbac";
 import { SpaceMemberListQuery } from "@starterkit/shared/contracts/spaces";
 import { UserListQuery } from "@starterkit/shared/contracts/users";
+import { WorkflowListQuery } from "@starterkit/shared/contracts/workflows";
 import {
-  ACTIVITY, AUTH_LOG, activityEntry, dashboardRead, ME_KEY, MY_DEVICES, MY_SESSIONS, PERMISSIONS_TABLE, projectDetail, PROJECTS, roleKey, roleOptions, roleUrl, ROLES,
+  APPROVAL_TRIGGERS, approvalRequest, APPROVALS, WORKFLOW_OPTIONS, WORKFLOWS, workflowDetail,
+  ACTIVITY, AUTH_LOG, activityEntry, CONNECTOR_CALLS, CONNECTOR_OPTIONS, connectorDetail, CONNECTORS, dashboardRead, ME_KEY, MY_DEVICES, MY_SESSIONS, PERMISSIONS_TABLE, projectDetail, PROJECTS, roleKey, roleOptions, roleUrl, ROLES,
   SPACE_MEMBERS, spaceDetail, spaceOptions, SUPERADMINS, type TableDef, userDetail as userDetailQuery, userDevices as userDevicesQuery, USERS,
   userSessions as userSessionsTable, userSpaces as userSpacesQuery,
 } from "@/lib/shared/queries";
@@ -68,6 +72,16 @@ export const reads = {
   authLog: (sp: URLSearchParams) => table(AUTH_LOG, sp, AuthLogQuery),
   projects: (sp: URLSearchParams) => table(PROJECTS, sp, ProjectListQuery),
   project: (id: string): Read => ({ key: projectDetail(id).key, path: projectDetail(id).url }),
+  approvals: (sp: URLSearchParams) => table(APPROVALS, sp, ApprovalListQuery),
+  approvalRequest: (id: string): Read => ({ key: approvalRequest(id).key, path: approvalRequest(id).url }),
+  workflows: (sp: URLSearchParams) => table(WORKFLOWS, sp, WorkflowListQuery),
+  workflow: (id: string): Read => ({ key: workflowDetail(id).key, path: workflowDetail(id).url }),
+  workflowOptions: (): Read => ({ key: WORKFLOW_OPTIONS.key, path: WORKFLOW_OPTIONS.url }),
+  approvalTriggers: (): Read => ({ key: APPROVAL_TRIGGERS.key, path: APPROVAL_TRIGGERS.url }),
+  connectors: (sp: URLSearchParams) => table(CONNECTORS, sp, ConnectorListQuery),
+  connectorCalls: (sp: URLSearchParams) => table(CONNECTOR_CALLS, sp, CallListQuery),
+  connectorOptions: (): Read => ({ key: CONNECTOR_OPTIONS.key, path: CONNECTOR_OPTIONS.url }),
+  connector: (id: string): Read => ({ key: connectorDetail(id).key, path: connectorDetail(id).url }),
   spaceOptions: (): Read => ({ key: spaceOptions().key, path: spaceOptions().url }),
   space: (id: string): Read => ({ key: spaceDetail(id).key, path: spaceDetail(id).url }),
   spaceMembers: (id: string, sp: URLSearchParams) => table(SPACE_MEMBERS(id), sp, SpaceMemberListQuery),

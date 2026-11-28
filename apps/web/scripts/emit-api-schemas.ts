@@ -12,15 +12,18 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { ACTION_LABEL } from "@starterkit/shared/audit";
+import * as approvals from "@starterkit/shared/contracts/approvals";
 import * as audit from "@starterkit/shared/contracts/audit";
 import * as auth from "@starterkit/shared/contracts/auth";
 import * as common from "@starterkit/shared/contracts/common";
 import * as dashboard from "@starterkit/shared/contracts/dashboard";
+import * as integrations from "@starterkit/shared/contracts/integrations";
 import * as me from "@starterkit/shared/contracts/me";
 import * as projects from "@starterkit/shared/contracts/projects";
 import * as rbac from "@starterkit/shared/contracts/rbac";
 import * as spaces from "@starterkit/shared/contracts/spaces";
 import * as users from "@starterkit/shared/contracts/users";
+import * as workflows from "@starterkit/shared/contracts/workflows";
 
 export const SCHEMA_DIR = path.resolve(import.meta.dirname, "../../../docs/api/schemas");
 
@@ -48,13 +51,17 @@ const COMPOSED = {
   ActivityPage: pageOf(audit.ActivityDto),
   AuthLogPage: pageOf(audit.AuthLogDto),
   ProjectPage: pageOf(projects.ProjectDto),
+  ApprovalPage: pageOf(approvals.ApprovalRowDto),
+  WorkflowPage: pageOf(workflows.WorkflowRowDto),
+  ConnectorPage: pageOf(integrations.ConnectorRowDto),
+  ConnectorCallPage: pageOf(integrations.ConnectorCallRowDto),
   OkDto: z.object({ ok: z.literal(true) }),
   TemporaryPasswordDto: z.object({ temporaryPassword: z.string() }),
 };
 
 /** File name → file text, for every zod schema the contract modules export plus the composed ones. */
 export function apiSchemas(): Record<string, string> {
-  const named = [audit, auth, common, dashboard, me, projects, rbac, spaces, users, COMPOSED].flatMap((m) => Object.entries(m));
+  const named = [approvals, audit, auth, common, dashboard, integrations, me, projects, rbac, spaces, users, workflows, COMPOSED].flatMap((m) => Object.entries(m));
   const out: Record<string, string> = {};
   for (const [name, schema] of named) {
     if (!(schema instanceof z.ZodType)) continue;
@@ -97,6 +104,32 @@ export const ACTION_SHAPES: Record<string, [target: string, before: string, afte
   "space.update": ["space", "changed fields only, of `name`, `status`", "the same fields, new values"],
   "space.member_set": ["space", "`{ user: { id, name }, roles }` (`[]` for a new member)", "`{ user: { id, name }, roles }`"],
   "space.member_remove": ["space", "`{ user: { id, name }, roles }`", "–"],
+  "workflow.create": ["workflow", "–", "`{ name, levels }` (levels: how many)"],
+  "workflow.save": ["workflow", "–", "`{ version, levels }`; a new draft: `{ version, from }` (the live version it copies)"],
+  "workflow.submit": ["workflow", "–", "`{ version }`"],
+  "workflow.publish": ["workflow", "–", "`{ version, comment? }`, or `{ version, override }` (a Superadmin's own, the reason)"],
+  "workflow.reject": ["workflow", "–", "`{ version, comment }`"],
+  "workflow.discard": ["workflow", "`{ version }`", "–"],
+  "workflow.archive": ["workflow", "`{ archived: false }`", "`{ archived: true }`"],
+  "binding.save": ["approval_binding (id: `module.kind`, label: the trigger)", "`{ spec }` ([BindingSpec](schemas/BindingSpec.json)); – for a new binding", "`{ spec }`"],
+  "binding.delete": ["approval_binding (id: `module.kind`, label: the trigger)", "`{ spec }`", "–"],
+  "approval.request": ["approval_request (label: the subject)", "–", "`{ trigger, workflow, rule }`"],
+  "approval.approve": ["approval_request (label: the subject)", "–", "`{ level, of, note? }`; the last level adds `final: true` and what the trigger answered"],
+  "approval.reject": ["approval_request (label: the subject)", "–", "`{ level, note }`"],
+  "approval.override": ["approval_request (label: the subject)", "–", "`{ level, reason }` and what the trigger answered"],
+  "approval.cancel": ["approval_request (label: the subject)", "–", "`{ level }`"],
+  "integration.create": ["connector", "–", "`{ name, operations }` (operations: how many)"],
+  "integration.save": ["connector", "–", "`{ version, operations }`; a new draft: `{ version, from }`"],
+  "integration.submit": ["connector", "–", "`{ version }`"],
+  "integration.publish": ["connector", "–", "`{ version, comment? }`, or `{ version, override }`"],
+  "integration.reject": ["connector", "–", "`{ version, comment }`"],
+  "integration.discard": ["connector", "`{ version }`", "–"],
+  "integration.secrets": ["connector", "–", "`{ environment, replaced }` (the names of the values replaced, never a value)"],
+  "integration.disable": ["connector", "`{ disabled: false }`", "`{ disabled: true, reason }`"],
+  "integration.enable": ["connector", "`{ disabled: true }`", "`{ disabled: false }`"],
+  "integration.token_check": ["connector", "–", "`{ environment, ok }`"],
+  "integration.try": ["connector", "–", "`{ operation, outcome, status, externalId }`"],
+  "integration.call_reveal": ["connector_call (label: connector · operation)", "–", "`{ connectorId, operation }` (never the call's content)"],
 };
 
 export const README = path.join(path.dirname(SCHEMA_DIR), "README.md");

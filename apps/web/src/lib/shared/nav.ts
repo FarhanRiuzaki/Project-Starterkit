@@ -1,7 +1,7 @@
 import type { PermissionName } from "@starterkit/shared/permissions";
 import { canonicalSelection } from "@starterkit/shared/filter-selection";
 
-export type NavIcon = "dashboard" | "users" | "roles" | "permissions" | "activity" | "signin" | "ds" | "profile" | "projects" | "members";
+export type NavIcon = "dashboard" | "users" | "roles" | "permissions" | "activity" | "signin" | "ds" | "profile" | "projects" | "members" | "integrations" | "approvals" | "workflows";
 export type NavGroup = "main" | "space" | "access" | "audit" | "personal";
 /**
  * `shortcut` is "" for an item without one; `perm` null = every signed-in user. `children`, listed under the item in
@@ -23,10 +23,19 @@ export type NavSection = { id: NavGroup; label: string; items: NavItem[] };
 export const NAV: readonly NavItem[] = [
   { href: "/", label: "Dashboard", icon: "dashboard", shortcut: "G D", group: "main", perm: null },
   { href: "/projects", label: "Projects", icon: "projects", shortcut: "", group: "main", perm: "project.view" },
+  { href: "/approvals", label: "Approvals", icon: "approvals", shortcut: "G V", group: "main", perm: null, children: [
+    { href: "/approvals?mine=1", label: "Waiting for me" }, { href: "/approvals", label: "All requests" },
+  ] },
   { href: "/spaces", label: "Members", icon: "members", shortcut: "G E", group: "space", perm: null, space: "members" },
   { href: "/users", label: "Users", icon: "users", shortcut: "G U", group: "access", perm: "user.view" },
   { href: "/roles", label: "Roles", icon: "roles", shortcut: "G R", group: "access", perm: "role.view" },
   { href: "/permissions", label: "Permissions", icon: "permissions", shortcut: "G P", group: "access", perm: "permission.view" },
+  { href: "/integrations", label: "Open API", icon: "integrations", shortcut: "G O", group: "access", perm: "integration.view", children: [
+    { href: "/integrations", label: "Connectors" }, { href: "/integrations/calls", label: "Call log" },
+  ] },
+  { href: "/workflows", label: "Workflows", icon: "workflows", shortcut: "G W", group: "access", perm: "workflow.view", children: [
+    { href: "/workflows", label: "Workflows" }, { href: "/workflows/rules", label: "Approval rules" },
+  ] },
   { href: "/audit/activity", label: "Activity log", icon: "activity", shortcut: "G A", group: "audit", perm: "audit.view" },
   { href: "/audit/auth", label: "Sign-in log", icon: "signin", shortcut: "G S", group: "audit", perm: "audit.view" },
   { href: "/ds", label: "Design system", icon: "ds", shortcut: "", group: "personal", perm: null, children: [
