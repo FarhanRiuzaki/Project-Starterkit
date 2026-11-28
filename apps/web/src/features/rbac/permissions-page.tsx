@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { useState } from "react";
-import { type Column, ColumnsMenu, DataTable, Field, FilterLayout, FilterSurface, FilterChecks, FilterSearch, Notice, Panel, Toolbar } from "@starterkit/ui/ds";
+import { type Column, ColumnsMenu, DataTable, Field, FilterLayout, FilterSurface, FilterChecks, Notice, Panel, Toolbar } from "@starterkit/ui/ds";
 import { plural } from "@starterkit/ui/lib/format";
 import { Button } from "@starterkit/ui/ui/button";
 import { Icon } from "@starterkit/ui/ui/icon";
@@ -76,9 +76,8 @@ export function PermissionsPage() {
       <FilterSurface>
       {t.staleError && <Notice tone="warn" live>Couldn&apos;t refresh the permissions; showing the ones loaded before. {errorText(t.staleError)}</Notice>}
       {t.viewNotRemembered && <Notice>This filter selection works at this URL, but is too long to remember in navigation. Save a named view to reopen it.</Notice>}
-      <FilterLayout busy={t.paging.busy} values={{ q: f.q, module: f.module }} defaults={FILTER_DEFAULTS} fields={FILTER_FIELDS}
+      <FilterLayout search={{ key: "q", label: "Search permissions", placeholder: "Permission name" }} busy={t.paging.busy} values={{ q: f.q, module: f.module }} defaults={FILTER_DEFAULTS} fields={FILTER_FIELDS}
         onApply={(values, options) => set(values, options)} filters={(draft, patch) => <>
-          <FilterSearch label="Search permissions" value={draft.q} onChange={q => patch({ q })} placeholder="Permission name" />
           <FilterChecks label="Module" value={draft.module} options={withCounts(MODULE_OPTIONS, t.facets?.module)} onChange={module => patch({ module })} />
         </>}>
       {({ summary }) => <Panel toolbar={<Toolbar end={<><SavedViewsMenu /><ColumnsMenu columns={COLUMNS} hidden={t.hidden} onChange={t.setHidden} /></>}>{null}</Toolbar>}

@@ -5,7 +5,7 @@ export { CategoryChip, categoryColor, CountBadge, FilterChip, type CategoryHue, 
 export { LiveCountBadge, type LiveCountTone } from "./live-count";
 export { Avatar, AvatarStack } from "./avatar";
 export { FilterMenu, Toolbar, ToolbarFilters } from "./toolbar";
-export { FilterLayout, FilterSearch, FilterSurface, type FilterField } from "./filter-layout";
+export { FilterLayout, FilterSurface, type FilterField } from "./filter-layout";
 export { FilterGroup, FilterChecks } from "./filter-group";
 export { type Delta, StatTile, StatTiles, StatTileSkeletons } from "./stat-tile";
 export { CardSurface } from "./card-surface";
@@ -76,6 +76,7 @@ export { ScrollFade } from "./scroll-fade";
 export { type SqlContext, SqlEditor, type SqlSuggest, type SqlSuggestion, sqlContext, sqlTokens } from "./sql-editor";
 
 export { ColumnsMenu } from "./toolbar";
+export { ToolbarProvider } from "./toolbar-context";
 export { PageZone } from "./page-zone";
 export { EditorRow, EditToggle } from "./editor-row";
 export { CompareCard, type CompareRow } from "./compare-card";

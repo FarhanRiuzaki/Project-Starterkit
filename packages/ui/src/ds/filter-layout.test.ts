@@ -1,10 +1,10 @@
 // @vitest-environment happy-dom
-import { act, createElement as h, Fragment, useState } from "react";
+import { act, createElement as h, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { FilterLayout, FILTER_EXTERNAL_CHANGE } from "./filter-layout";
+import { Toolbar } from "./toolbar";
 import { filterPanelLoader } from "./filter-panel";
-import { QueryInput } from "./query-input";
 import { selectionState } from "../lib/filter-selection";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -21,10 +21,9 @@ async function render(initial = defaults, deferred = false, exposeFlush = false)
     publish = setValues;
     return h(FilterLayout<typeof defaults>, {
       values, defaults, fields, onApply: (next, options) => { apply(next, options); if (!deferred) setValues(next); },
-      filters: (draft, patch) => h(Fragment, null,
-        h(QueryInput, { value: draft.q, immediate: true, onChange: q => patch({ q }), keys: [], label: "Search", placeholder: "Search" }),
-        h("button", { type: "button", onClick: () => patch({ status: selectionState(["active"]) }) }, "Select active")),
-      children: ({ summary, flush }) => h("div", null, summary, h("p", null, "Results"), exposeFlush && h("button", { type: "button", onClick: flush }, "Open entry")),
+      search: { key: "q", label: "Search", placeholder: "Search" },
+      filters: (_draft, patch) => h("button", { type: "button", onClick: () => patch({ status: selectionState(["active"]) }) }, "Select active"),
+      children: ({ summary, flush }) => h("div", null, h(Toolbar, { children: null }), summary, h("p", null, "Results"), exposeFlush && h("button", { type: "button", onClick: flush }, "Open entry")),
     });
   }
   const host = document.createElement("div"); document.body.append(host); root = createRoot(host);
@@ -35,18 +34,56 @@ async function openFilters() {
   await act(async () => { document.querySelector<HTMLButtonElement>('[data-slot="filter-panel-trigger"]')!.click(); await filterPanelLoader.load(); });
 }
 async function type(value: string) {
-  const input = document.querySelector<HTMLInputElement>('input[aria-label="Search"]')!;
+  const input = document.querySelector<HTMLInputElement>('[data-slot="record-search"] input')!;
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
     input.dispatchEvent(new Event("input", { bubbles: true }));
   });
 }
 describe("live FilterLayout", () => {
+  it("omits the zero badge and announces applied filters consistently through clearing", async () => {
+    const { publish } = await render();
+    const trigger = () => document.querySelector<HTMLButtonElement>('[data-slot="filter-panel-trigger"]')!;
+    const status = () => document.querySelector('[data-slot="filter-layout"] > [role="status"]')!.textContent;
+    expect(trigger().getAttribute("aria-label")).toBe("Filters");
+    expect(trigger().querySelector('[data-slot="count-badge"]')).toBeNull();
+    expect(status()).toBe("No filters applied.");
+    await publish({ q: "Alex", status: "" });
+    expect(trigger().getAttribute("aria-label")).toBe("Filters, 1 applied");
+    expect(trigger().querySelector('[data-slot="count-badge"]')?.textContent).toBe("1");
+    expect(status()).toBe("1 filter applied.");
+    await act(async () => button("Clear all").click());
+    expect(trigger().getAttribute("aria-label")).toBe("Filters");
+    expect(trigger().querySelector('[data-slot="count-badge"]')).toBeNull();
+    expect(status()).toBe("No filters applied.");
+  });
+  it("renders the named record search in the toolbar before filters open and commits the existing field", async () => {
+    const apply = vi.fn();
+    const host = document.createElement("div"); document.body.append(host); root = createRoot(host);
+    await act(async () => root!.render(h(FilterLayout, {
+      values: defaults, defaults, fields, onApply: apply,
+      search: { key: "q", label: "Search users", placeholder: "Name or email" },
+      filters: () => null, children: () => h(Toolbar, { children: null }),
+    })));
+    const input = document.querySelector<HTMLInputElement>('[data-slot="toolbar"] input')!;
+    expect(input).not.toBeNull();
+    expect(document.querySelector(`label[for="${input.id}"]`)?.textContent).toBe("Search users");
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    vi.useFakeTimers();
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "Alex");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => { vi.advanceTimersByTime(300); });
+    expect(apply).toHaveBeenCalledExactlyOnceWith({ q: "Alex", status: "" }, { history: "replace" });
+  });
   it("starts collapsed with an independent launcher and applied-option badges/chips", async () => {
     await render({ q: "Alex", status: selectionState(["active", "inactive"]) });
     const launcher = document.querySelector('[data-slot="filter-launcher"]')!;
     expect(launcher.querySelector("button")?.getAttribute("aria-expanded")).toBe("false");
-    expect(launcher.querySelector("button")?.getAttribute("aria-label")).toBe("Expand filters, 3 active selections");
+    expect(launcher.querySelector("button")?.getAttribute("aria-label")).toBe("Filters, 3 applied");
+    expect(launcher.querySelector('[data-slot="count-badge"]')?.textContent).toBe("3");
+    expect(document.querySelector('[data-slot="filter-layout"] > [role="status"]')?.textContent).toBe("3 filters applied.");
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(document.querySelector('[data-slot="filter-results"]')?.textContent).toContain("Results");
   });

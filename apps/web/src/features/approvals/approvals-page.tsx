@@ -1,6 +1,6 @@
 "use client";
 
-import { ColumnsMenu, DataTable, FilterChecks, FilterLayout, FilterSearch, FilterSurface, Notice, Panel, Toolbar } from "@starterkit/ui/ds";
+import { ColumnsMenu, DataTable, FilterChecks, FilterLayout, FilterSurface, Notice, Panel, Toolbar } from "@starterkit/ui/ds";
 import { SuccessIcon } from "@starterkit/ui/ui/icons";
 import type { ApprovalRowDto } from "@starterkit/shared/contracts/approvals";
 import { REQUEST_STATUS_LABEL, REQUEST_STATUSES } from "@starterkit/shared/workflows";
@@ -43,9 +43,8 @@ export function ApprovalsPage() {
       <FilterSurface>
       {t.staleError && <Notice tone="warn" live>Couldn&apos;t refresh the approvals; showing the ones loaded before. {errorText(t.staleError)}</Notice>}
       {t.viewNotRemembered && <Notice>This filter selection works at this URL, but is too long to remember in navigation. Save a named view to reopen it.</Notice>}
-      <FilterLayout<ApprovalFilters> busy={t.paging.busy} values={{ q: f.q, status: f.status, trigger: f.trigger, mine: f.mine }} defaults={FILTER_DEFAULTS} fields={fields}
+      <FilterLayout<ApprovalFilters> search={{ key: "q", label: "Search approvals", placeholder: "What it changes" }} busy={t.paging.busy} values={{ q: f.q, status: f.status, trigger: f.trigger, mine: f.mine }} defaults={FILTER_DEFAULTS} fields={fields}
         onApply={(values, options) => t.set(values, options)} filters={(draft, patch) => <>
-          <FilterSearch label="Search approvals" value={draft.q} onChange={(q) => patch({ q })} placeholder="What it changes" />
           <FilterChecks label="Show" value={draft.mine} options={[{ value: "1", label: MINE_LABEL }]} onChange={(m) => patch({ mine: m ? "1" : "" })} />
           <FilterChecks label="Status" value={draft.status} options={withCounts(STATUS_OPTIONS, t.facets?.status)} onChange={(status) => patch({ status })} />
           <FilterChecks label="Change" value={draft.trigger} options={withCounts(triggerOptions(t.rows, t.facets?.trigger), t.facets?.trigger)} onChange={(trigger) => patch({ trigger })} />

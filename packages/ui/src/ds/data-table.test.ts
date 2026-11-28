@@ -11,19 +11,19 @@ const table = (rows: Row[]) => renderToStaticMarkup(h(DataTable<Row>, {
   rowActions: (r) => h("button", { type: "button" }, `View commands ${r.id}`),
 }));
 
-/** Row actions (UI standard §4, spec §5.7): secondary actions revealed on row hover and on keyboard focus in the row. */
+/** Row actions (UI standard §4, spec §5.7): secondary actions visible at rest for every pointer. */
 describe("DataTable row actions", () => {
-  it("are in every row's DOM and tab order, hidden by opacity only (never display/visibility)", () => {
+  it("are in every row's DOM and tab order", () => {
     const out = table([{ id: "a" }, { id: "b" }]);
     expect(out.match(/<button type="button">View commands [ab]<\/button>/g)).toHaveLength(2);
     expect(out).not.toMatch(/<div class="[^"]*\b(hidden|invisible)\b[^"]*"><button/);
   });
 
-  it("reveal on row hover, whenever focus is inside the row (keyboard), while their menu is open, and always on touch", () => {
+  it("remain visible at rest without a hover, focus or pointer condition", () => {
     const out = table([{ id: "a" }]);
     expect(out).toMatch(/<tr data-slot="table-row" class="group\/row /);
     const wrap = /<div class="([^"]*)"><button type="button">View commands a/.exec(out)?.[1] ?? "";
-    expect(wrap.split(" ")).toEqual(expect.arrayContaining(["opacity-0", "group-hover/row:opacity-100", "group-focus-within/row:opacity-100", "has-data-[state=open]:opacity-100", "pointer-coarse:opacity-100"]));
+    expect(wrap).not.toMatch(/opacity-0|invisible|hidden/);
   });
 });
 
@@ -167,7 +167,7 @@ describe("DataTable stacked rows (phone)", () => {
 
   it("row actions are always visible on a phone card; the selected mark moves to the card", () => {
     const out = render(undefined, { isSelected: () => true });
-    expect(/<div class="([^"]*)"><button type="button">Actions for Alex/.exec(out)?.[1]?.split(" ")).toContain("max-md:opacity-100");
+    expect(/<div class="([^"]*)"><button type="button">Actions for Alex/.exec(out)?.[1]?.split(" ")).not.toContain("opacity-0");
     expect(out).toMatch(/<tr(?=[^>]*role="row")[^>]*class="[^"]*max-md:data-\[state=selected\]:row-mark/);
   });
 

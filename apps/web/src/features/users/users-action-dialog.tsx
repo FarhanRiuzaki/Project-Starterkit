@@ -56,6 +56,15 @@ export function UsersActionDialog({ pending, role, onRole, roles, onClose, onCon
   return (
     <ConfirmActionDialog open onOpenChange={(o) => { if (!o) onClose(); }} auditFields={false} reasons={[]} destructive={pending.action === "delete" || pending.action === "deactivate"}
       title={dialog.title} description={dialog.description} impact={impact} actionLabel={dialog.label} onConfirm={onConfirm}
+      onCloseAutoFocus={pending.kind === "bulk" ? event => {
+        const bulk = document.querySelector('[data-slot="bulk-toolbar"] [aria-label="Bulk actions"]');
+        const menu = bulk?.querySelector<HTMLButtonElement>('[aria-label="More bulk actions"]');
+        if (menu?.checkVisibility({ visibilityProperty: true })) { event.preventDefault(); menu.focus(); }
+        else if (bulk && !bulk.checkVisibility({ visibilityProperty: true })) {
+          const checkbox = [...document.querySelectorAll<HTMLInputElement>('table input[type="checkbox"]:not(:disabled)')].find(element => element.checkVisibility({ visibilityProperty: true }));
+          if (checkbox) { event.preventDefault(); checkbox.focus(); }
+        }
+      } : undefined}
       extra={pending.action === "assignRole" && (
         <Field id="bulk-role" label="Role">
           {roles.more

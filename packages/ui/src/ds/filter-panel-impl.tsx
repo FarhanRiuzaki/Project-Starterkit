@@ -10,8 +10,8 @@ import { CountBadge } from "./badges";
 import { InFilterSheet } from "./filter-sheet";
 import { ChunkBoundary } from "./chunk-boundary";
 import { FilterGroupRenderer } from "./filter-group";
-import { FilterChecksContent, FilterGroupContent, FilterSearchContent } from "./filter-group-content";
-const GROUP_RENDERER = { Group: FilterGroupContent, Checks: FilterChecksContent, Search: FilterSearchContent };
+import { FilterChecksContent, FilterGroupContent } from "./filter-group-content";
+const GROUP_RENDERER = { Group: FilterGroupContent, Checks: FilterChecksContent };
 export function Root(props: ComponentProps<typeof DialogPrimitive.Root>) { return <DialogPrimitive.Root {...props} />; }
 export function Trigger(props: ComponentProps<typeof DialogPrimitive.Trigger>) { return <DialogPrimitive.Trigger data-slot="filter-panel-trigger" {...props} />; }
 
