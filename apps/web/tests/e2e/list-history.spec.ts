@@ -52,7 +52,10 @@ for (const [route, label, term, record] of [
     const link = table.getByRole("link", { name: new RegExp(record) }).first();
     await expect(link).toBeVisible();
     await page.waitForTimeout(1000);
-    const rows = await table.locator("tbody tr").allTextContents();
+    // Compare record identity and order, not relative timestamps that can change while away.
+    const rowKeys = () => table.locator("tbody tr").evaluateAll(rows => rows.map(row => row.getAttribute("data-key")));
+    const rows = await rowKeys();
+    expect(rows).not.toContain(null);
     const listUrl = page.url();
     const detail = await link.getAttribute("href");
     await link.scrollIntoViewIfNeeded();
@@ -66,7 +69,7 @@ for (const [route, label, term, record] of [
     await expect(input).toHaveValue(term);
     await page.waitForTimeout(1000);
     await expect(page.locator("[data-shell-header]")).toBeVisible();
-    await expect(table.locator("tbody tr")).toHaveText(rows);
+    await expect.poll(rowKeys).toEqual(rows);
     await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(scroll);
     await page.goForward();
     await expect(page).toHaveURL(new RegExp(`${detail}$`));
@@ -86,7 +89,9 @@ test("a searched second page restores its rows and nonzero scroll position", asy
   const link = table.getByRole("link").last();
   await expect(link).toBeVisible();
   await page.waitForTimeout(1000);
-  const rows = await table.locator("tbody tr").allTextContents();
+  const rowKeys = () => table.locator("tbody tr").evaluateAll(rows => rows.map(row => row.getAttribute("data-key")));
+  const rows = await rowKeys();
+  expect(rows).not.toContain(null);
   const listUrl = page.url();
   const detail = await link.getAttribute("href");
   await link.scrollIntoViewIfNeeded();
@@ -100,7 +105,7 @@ test("a searched second page restores its rows and nonzero scroll position", asy
   await expect(input).toHaveValue("a");
   await page.waitForTimeout(1000);
   await expect(page.locator("[data-shell-header]")).toBeVisible();
-  await expect(table.locator("tbody tr")).toHaveText(rows);
+  await expect.poll(rowKeys).toEqual(rows);
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(scroll);
   await page.goForward();
   await expect(page).toHaveURL(new RegExp(`${detail}$`));
