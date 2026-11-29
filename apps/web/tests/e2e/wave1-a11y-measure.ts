@@ -92,6 +92,7 @@ export async function keyboardSweep(page: Page, state: string, footer = false) {
   }
   const dialog = page.getByRole("dialog").filter({ visible: true });
   const root = await dialog.count() ? dialog.last() : footer ? page.locator("#content") : page.locator("body");
+  const coarse = await page.evaluate(() => matchMedia("(pointer: coarse)").matches);
   const expected = await root.locator('a[href],button,input,select,textarea,summary,[tabindex="0"]').evaluateAll(nodes => nodes.filter(e => {
     const el = e as HTMLElement;
     return el.tabIndex >= 0 && !el.matches(':disabled,input[type="hidden"],[data-radix-focus-guard]') && !el.closest('[inert],[aria-hidden="true"]') && el.checkVisibility({ visibilityProperty: true }) &&
@@ -100,7 +101,7 @@ export async function keyboardSweep(page: Page, state: string, footer = false) {
   const start = footer ? page.locator("h1") : root;
   if (footer) await page.evaluate(() => scrollTo(0, 0));
   await start.evaluate(el => { const old = el.getAttribute("tabindex"); (el as HTMLElement).tabIndex = -1; (el as HTMLElement).focus(); if (old === null) el.removeAttribute("tabindex"); else el.setAttribute("tabindex", old); });
-  const visited: string[] = [], entirely: string[] = [], partially: unknown[] = [], stops: unknown[] = [];
+  const visited: string[] = [], entirely: string[] = [], partially: unknown[] = [], stops: unknown[] = [], pointerChanges: string[] = [];
   for (let i = 0; i < expected.length + 5; i++) {
     await tab(page); await settleFocus(page);
     const stop = await page.evaluate(() => {
@@ -123,16 +124,19 @@ export async function keyboardSweep(page: Page, state: string, footer = false) {
           hit = hit.parentElement;
         }
       }
-      return { id: el.getAttribute("data-w27-tab"), label: label.replace(/\s+/g, " ").trim(), visible, covers, footer, rect: { x: r.x, y: r.y, w: r.width, h: r.height } };
+      return { id: el.getAttribute("data-w27-tab"), label: label.replace(/\s+/g, " ").trim(), visible, covers, footer, coarse: matchMedia("(pointer: coarse)").matches, rect: { x: r.x, y: r.y, w: r.width, h: r.height } };
     });
     if (stop.id === null) continue;
     if (visited.includes(stop.id)) break;
     visited.push(stop.id); stops.push(stop);
+    if (stop.coarse !== coarse) pointerChanges.push(stop.label);
     if (stop.visible === 0) entirely.push(stop.label + (stop.footer ? " (FormFooter)" : " (other obstruction/offscreen)"));
     else if (stop.covers.length) partially.push(stop);
     if (visited.length === expected.length) break;
   }
-  await test.info().attach(`${state}-keyboard`, { body: JSON.stringify({ expected, visited, stops, entirely, partially }), contentType: "application/json" });
+  await test.info().attach(`${state}-keyboard`, { body: JSON.stringify({ expected, visited, stops, entirely, partially, coarse, pointerChanges }), contentType: "application/json" });
+  // S1: a pointer-mode change alters touch geometry; report the invalid emulation before comparing the ledger.
+  expect(pointerChanges, `${state}: pointer emulation preserved through keyboard sweep`).toEqual([]);
   await evidence(page, state, "2.4.11", entirely, footer ? "P6" : undefined);
   expect(visited.length, `${state}: every native stop reached`).toBe(expected.length);
   const first = expected.indexOf(visited[0] ?? "");

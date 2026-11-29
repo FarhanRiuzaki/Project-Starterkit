@@ -336,6 +336,7 @@ test("P6: settled keyboard focus under FormFooter at all triaged sizes", async (
         }
         await page.goto(route); await page.waitForLoadState("networkidle");
         await expect(page.getByRole("heading", { level: 1, name: mode === "new" ? "New user" : "Edit user", exact: true })).toBeVisible();
+        expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches), `${mode}: footer context preserves its pointer emulation`).toBe(info.project.use.hasTouch ?? false);
         await keyboardSweep(page, `${mode}-${width}x${height}`, true);
       }
     } finally { await context.close(); }
