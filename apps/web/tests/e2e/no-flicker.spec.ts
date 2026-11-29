@@ -17,6 +17,12 @@ import { demoIds, withIds } from "./helpers";
  * leaving, else the template's enter wrapper) runs its page-level opacity fade for the whole gap and stays below 0.9
  * opacity throughout, i.e. the region is still coming in from nothing. A gap while that container is at 0.9 or more
  * (or with no page-level fade) is a blink: something on screen went away and fails.
+ * Gaps count from the first frame the browser paints, never before: while a document is still being parsed,
+ * app/layout.tsx's render-blocking link keeps every frame unpainted, and the DOM built so far (the shell with the page's
+ * hidden loading shape) is not on screen; React then reveals the streamed page in an animation-frame callback of that
+ * first frame. So the probe starts in a ResizeObserver callback set up by the first animation frame: it runs in that
+ * same frame after every animation-frame callback and layout, just before paint, and checks the region as painted. A
+ * region blank on the first painted frame or later still counts, from that frame.
  */
 const FLASH_MIN = 300;
 const FRAME = 20;
@@ -49,6 +55,8 @@ declare global { interface Window { __flicker: Probe } }
 function installProbe() {
   const st: Probe = { intervals: [], open: null, shifts: [], gaps: [], gap: null, doubled: 0 };
   window.__flicker = st;
+  /** Set as the first frame is painted (see the comment above): nothing in the page region was on screen before. */
+  let rendered = false;
   const shown = (el: Element) => {
     const r = el.getBoundingClientRect();
     return r.width > 0 && r.height > 0 && el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
@@ -83,7 +91,7 @@ function installProbe() {
     const main = document.querySelector("#content");
     if (document.querySelector("[data-frozen-holder]") && [...document.querySelectorAll<HTMLElement>("[data-page-swap]")]
       .some((el) => !!el.querySelector(":scope > [inert]") && el.checkVisibility({ opacityProperty: true, visibilityProperty: true }))) st.doubled++;
-    const blank = !!main && !filled(main) && !frozen();
+    const blank = rendered && !!main && !filled(main) && !frozen();
     const box = main && container(main);
     const op = box ? Number(getComputedStyle(box).opacity) : 1;
     /** What was on screen as the gap began (for the report): page swaps, frozen copies, loading shapes. */
@@ -112,6 +120,12 @@ function installProbe() {
     }
   };
   new MutationObserver(tick).observe(document, { subtree: true, childList: true, attributes: true });
+  const start = () => { if (!rendered) { rendered = true; tick(); } };
+  requestAnimationFrame(() => {
+    const ro = new ResizeObserver(() => { ro.disconnect(); start(); });
+    ro.observe(document.documentElement);
+    setTimeout(start); // never left blind if the observer has nothing to report
+  });
   const frame = () => { tick(); requestAnimationFrame(frame); };
   requestAnimationFrame(frame);
   new PerformanceObserver((list) => {
@@ -185,6 +199,28 @@ for (const mode of [{ name: "light", colorScheme: "light", reducedMotion: "no-pr
     }
   });
 }
+
+test.describe("document load: the probe itself", () => {
+  test.use({ storageState: STATE });
+
+  test("a page region blank on its first painted frames is reported as a blank gap", async ({ page }) => {
+    await (await page.context().newCDPSession(page)).send("Emulation.setCPUThrottlingRate", { rate: 4 });
+    await page.addInitScript(installProbe);
+    // A real blank a person would see: the page region hidden from the first painted frame for 500 ms (a constructed
+    // sheet, which CSP's style-src does not govern), well past the page's own 0.26 s enter fade.
+    await page.addInitScript(() => {
+      const sheet = new CSSStyleSheet();
+      sheet.replaceSync("#content { visibility: hidden !important; }");
+      document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+      requestAnimationFrame(() => setTimeout(() => { document.adoptedStyleSheets = document.adoptedStyleSheets.filter((x) => x !== sheet); }, 500));
+    });
+    await page.goto("/users");
+    const m = await settle(page);
+    const gaps = blank(m.gaps);
+    expect(gaps, "the hidden page region, reported once").toHaveLength(1);
+    expect(gaps[0]!.ms).toBeGreaterThanOrEqual(450);
+  });
+});
 
 test.describe("client navigation and table changes", () => {
   test.use({ storageState: STATE });
