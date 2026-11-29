@@ -763,7 +763,7 @@ copy-guide §4 "Help text" says. (`data-table.test.ts` "header help")
 Selection: `useTableSelection` receives the current row keys and `useTableQuery.selectionContext` (account,
 permissions, API path including workspace, filters, page and pending state). Pass it to `DataTable selection` with
 `rowLabel`; the table owns the checkbox column. Retained rows remain readable, but selection and row actions are
-disabled immediately, independently of the delayed busy dim. Identity links and unrelated reads remain available.
+disabled immediately, independently of the delayed busy line (rows keep full contrast, WCAG 1.4.3). Identity links and unrelated reads remain available.
 Scope changes clear selection; settled page selection is intersected with the returned ids. All-matches is an explicit
 scope with the settled filter key, never an implicit expansion of the page ids. Confirmations name the scope and
 validate the selection revision after deferred work, before submission; the API resolves filters and authorizes again.

@@ -204,7 +204,8 @@ function BindingEditor({ trigger: t, onClose }: { trigger: TriggerDto; onClose: 
             // one primary: Save draft while something is unsaved, then Send for approval
             const saving = dirty || !open;
             return (
-              <BlockedButton type="button" reason={saving ? why : null} disabled={!!busy || (saving && !dirty)} aria-busy={(busy === "save" || busy === "submit") || undefined}
+              <BlockedButton type="button" reason={saving ? why : null} pending={busy === "save" || busy === "submit"}
+                disabled={(!!busy && busy !== "save" && busy !== "submit") || (saving && !dirty)}
                 onClick={() => void (saving ? save() : submit())}>
                 {(busy === "save" || busy === "submit") && <Icon icon={SpinnerIcon} className="motion-safe:animate-spin" />}{saving ? "Save draft" : "Send for approval"}
               </BlockedButton>

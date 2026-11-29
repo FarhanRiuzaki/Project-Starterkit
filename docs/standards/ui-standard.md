@@ -201,7 +201,7 @@ facts keep each label beside its value on a phone so the decision is reached soo
     `aria-sort`); footer "Showing 1–15 of 312" + rows-per-page select + first / previous / numbers / next / last.
   - URL state: `page`, `pageSize`, `sort`, `q` and filters live in the query string (defaults omitted). Any change
     but the page goes back to page 1; committed changes push a history entry (Back undoes them), search keystrokes
-    (debounced) replace it. While the next page or sort loads, the previous rows stay with a busy dim, never a
+    (debounced) replace it. While the next page or sort loads, the previous rows stay at full contrast under a busy line, the search row says "Updating results…", never a
     skeleton. A page past the end moves to the last page.
   - Short fixed lists inside a record (a user's last 20 actions, the dashboard's 5 newest) stay plain `DataTable`
     rows from the record's own endpoint. Numeric columns right-aligned,

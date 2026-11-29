@@ -3,7 +3,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { type FormEvent, useRef, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { ErrorSummary, Failure, Field, FormFooter, Notice, Panel, RadioGroup, RequiredNote, useForm } from "@starterkit/ui/ds";
 import { rules, type Rule, type Schema } from "@starterkit/ui/lib/validate";
 import { useDelayedFlag } from "@starterkit/ui/motion";
@@ -51,6 +51,10 @@ function ProjectForm({ project }: { project?: ProjectDto }) {
   const saving = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [duplicate, setDuplicate] = useState<{ name: string; message: string } | null>(null);
+  // A taken name: focus Name once React has committed the save's end. Name sits in the fieldset that is disabled while
+  // saving, and a disabled field takes no focus: a requestAnimationFrame could run before that commit and miss it.
+  const nameId = f.id("name");
+  useEffect(() => { if (duplicate) document.getElementById(nameId)?.focus(); }, [duplicate, nameId]);
   const nameError = duplicate?.name === f.values.name.trim() ? duplicate.message : undefined;
   const shown = { ...f.shown, ...(nameError ? { name: nameError } : {}) };
   // Typed but not saved: a link click asks first (while saving, the form navigates away itself).
@@ -77,7 +81,6 @@ function ProjectForm({ project }: { project?: ProjectDto }) {
     } catch (err) {
       if (err instanceof ApiError && err.code === "duplicate") {
         setDuplicate({ name: v.name.trim(), message: errorText(err) });
-        requestAnimationFrame(() => document.getElementById(f.id("name"))?.focus());
       } else setError(errorText(err));
       saving.current = false;
       setBusy(false);
@@ -100,12 +103,13 @@ function ProjectForm({ project }: { project?: ProjectDto }) {
           { value: "active", label: "Active", description: "In use." },
           { value: "archived", label: "Archived", description: "Put away. It can be made active again later." },
         ]} />}
+        </fieldset>
         {error && <p role="alert" className="text-body-sm text-down-ink">{error}</p>}
+        {/* Outside the busy fieldset: a disabled fieldset disables its buttons natively, which drops their focus. */}
         <FormFooter className="md:-mx-6 md:-mb-6 md:px-6"
-          primary={<Button type="submit" disabled={busy} aria-busy={busy || undefined}>{busy && <Icon icon={SpinnerIcon} className="motion-safe:animate-spin" />}{project ? "Save project" : "Create project"}</Button>}
+          primary={<Button type="submit" pending={busy}>{busy && <Icon icon={SpinnerIcon} className="motion-safe:animate-spin" />}{project ? "Save project" : "Create project"}</Button>}
           cancel={busy ? <Button type="button" variant="ghost" disabled>Cancel</Button>
             : <Button asChild variant="ghost"><Link href={project ? projectPage(project.id) : "/projects"}>Cancel</Link></Button>} />
-        </fieldset>
       </form>
       {guard.leaving && (
         <LazyConfirmActionDialog open onOpenChange={(o) => { if (!o) guard.stay(); }} auditFields={false} reasons={[]} destructive title="Leave without saving"

@@ -56,11 +56,24 @@ const buttonVariants = cva(
   },
 );
 
+/**
+ * `pending` (a dialog's submit while its request runs): the button keeps focus instead of taking the native disabled,
+ * which would drop focus to the body (WCAG 2.4.3). It is aria-disabled and aria-busy, drawn as disabled (0.4), and a
+ * press is ignored (a submit's too: preventDefault on its click, which Enter in a field also fires). Given at all
+ * (`pending={false}`), a press also focuses the button, so Enter in a field that a busy fieldset disables leaves focus
+ * here rather than on the body.
+ */
 function Button({
-  className, variant = "default", size = "default", asChild = false, ...props
-}: React.ComponentProps<"button"> & VariantProps<typeof buttonVariants> & { asChild?: boolean }) {
+  className, variant = "default", size = "default", asChild = false, pending, onClick, ...props
+}: React.ComponentProps<"button"> & VariantProps<typeof buttonVariants> & { asChild?: boolean; pending?: boolean }) {
   const Comp = asChild ? Slot.Root : "button";
-  return <Comp data-slot="button" data-variant={variant} data-size={size} className={cn(buttonVariants({ variant, size, className }))} {...props} />;
+  const press = pending === undefined ? onClick : (e: React.MouseEvent<HTMLButtonElement>) => {
+    if (pending) { e.preventDefault(); return; }
+    e.currentTarget.focus();
+    onClick?.(e);
+  };
+  return <Comp data-slot="button" data-variant={variant} data-size={size} className={cn(buttonVariants({ variant, size, className }), pending && "opacity-40")} {...props}
+    {...(pending ? { "aria-disabled": true, "aria-busy": true } : {})} onClick={press} />;
 }
 
 export { Button, buttonVariants };

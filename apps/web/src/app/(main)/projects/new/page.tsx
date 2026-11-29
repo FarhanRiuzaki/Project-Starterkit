@@ -3,7 +3,7 @@ import { CreateProject } from "@/features/projects/project-form";
 import { guardedTitle, requirePagePermission } from "@/lib/server/page-guard";
 import { Prefetch } from "@/lib/server/prefetch";
 
-export const generateMetadata = (): Promise<Metadata> => guardedTitle("Create project");
+export const generateMetadata = (): Promise<Metadata> => guardedTitle("New project");
 
 export default async function Page() {
   await requirePagePermission("project.create");

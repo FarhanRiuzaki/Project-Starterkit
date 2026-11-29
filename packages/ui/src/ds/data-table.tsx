@@ -11,6 +11,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from ".
 import { pageCount } from "../lib/paging";
 import { InfoTip } from "./info-tip";
 import { Pagination } from "./pagination";
+import { Progress } from "./progress";
 import { EmptyState, ErrorState } from "./states";
 import type { TableSelection } from "./use-table-selection";
 
@@ -220,7 +221,7 @@ export function DataTable<T>({ columns: supplied, rows, rowKey, label, loading, 
   // Fokus ke atas tabel hanya bila halaman benar-benar berganti ke target (kedaluwarsa 3 dtk bila diabaikan).
   const focusTarget = useRef<{ page: number; at: number } | null>(null);
 
-  // No flash (LOADING tokens): the skeleton rows and the busy dim show only after 150 ms of loading, then stay at
+  // No flash (LOADING tokens): the skeleton rows and the busy line show only after 150 ms of loading, then stay at
   // least 300 ms. Until then the skeleton rows hold the table's height, hidden.
   const showSkeleton = useDelayedFlag(!!loading);
   const showBusy = useDelayedFlag(!!paging?.busy);
@@ -322,7 +323,7 @@ export function DataTable<T>({ columns: supplied, rows, rowKey, label, loading, 
             {rowActions && <TableHead ref={endRef} role="columnheader" className={cn("bg-tray md:sticky md:top-0 md:z-10", STICK.end, STICK_HEAD)}><span className="sr-only">Actions</span></TableHead>}
           </TableRow>
         </TableHeader>
-        <TableBody ref={bodyRef} role="rowgroup" onFocus={onRowFocus} className={cn("max-md:block", loadedLate && "animate-reveal-in", server && "transition-opacity duration-(--dur-fast)", showBusy && "opacity-60")}>
+        <TableBody ref={bodyRef} role="rowgroup" onFocus={onRowFocus} className={cn("max-md:block", loadedLate && "animate-reveal-in")}>
           {skeleton
             ? <SkeletonRows count={skeletonRows ?? server?.pageSize ?? 8} columns={columns} roles={roles} actions={!!rowActions} identity={rowHeight === "identity"} hidden={!showSkeleton} />
             : data.map((r) => {
@@ -361,6 +362,10 @@ export function DataTable<T>({ columns: supplied, rows, rowKey, label, loading, 
   );
   return (
     <div ref={topRef} tabIndex={-1} role="region" aria-label={`${label}, page ${page} of ${last}`} className="scroll-mt-16 outline-none">
+      {/* Busy: the kept rows stay at full contrast (WCAG 1.4.3; a dim took captions to 2.4:1) and a progress line runs
+          along the top of the table, stuck under the window's top edge (the phone's top bar) while the rows scroll; it
+          takes no height, so nothing moves. The table says aria-busy; the selection and row actions are frozen. */}
+      {showBusy && <div className="sticky top-0 z-20 h-0 max-md:top-(--topbar-h)"><Progress label={`Loading ${label}`} hideLabel size="sm" className="absolute inset-x-0 top-0" /></div>}
       {table}
       {footer}
     </div>

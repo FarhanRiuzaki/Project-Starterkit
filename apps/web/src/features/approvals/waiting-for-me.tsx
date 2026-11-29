@@ -20,13 +20,19 @@ const HOME_ROWS = 5;
 const HOME_COLUMNS = APPROVAL_COLUMNS.filter((c) => ["label", "requester", "requestedAt", "decision"].includes(c.key));
 const OPEN = `Open ${WAITING_LABEL}`;
 
+/**
+ * A link in the incomplete notice: under a coarse pointer a 44 px tall touch area (the project's touch rule, base.css)
+ * centred on its line, the link's own width (wider than 44 px), drawn by nothing; the notice's text keeps its flow.
+ */
+const NOTICE_LINK = "relative font-medium text-fg underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary pointer-coarse:before:absolute pointer-coarse:before:inset-x-0 pointer-coarse:before:top-1/2 pointer-coarse:before:h-(--touch-min) pointer-coarse:before:-translate-y-1/2";
+
 /** The incomplete answer in words, with its two next steps (`narrow`: the queue's Filters, or on Home a link to it). */
 export function IncompleteNotice({ narrow }: { narrow: ReactNode }) {
   const c = WAITING_COPY.incomplete;
   return (
     <Notice>
       <span className="font-medium text-fg">{c.title}.</span> {c.description}{" "}
-      <span className="inline-flex flex-wrap gap-x-3">{narrow}<Link href={ALL_REQUESTS_HREF} className="font-medium text-fg underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">All requests</Link></span>
+      <span className="inline-flex flex-wrap gap-x-3">{narrow}<Link href={ALL_REQUESTS_HREF} className={NOTICE_LINK}>All requests</Link></span>
     </Notice>
   );
 }
@@ -61,7 +67,7 @@ export function WaitingForMe() {
   return (
     <Panel flush icon={SuccessIcon} title={WAITING_LABEL} count={waitingCount(d)} description={d.total > HOME_ROWS ? `The ${HOME_ROWS} oldest` : undefined} actions={open}>
       {state === "incomplete" && (
-        <div className="p-3"><IncompleteNotice narrow={<Link href={WAITING_HREF} className="font-medium text-fg underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">Narrow in {WAITING_LABEL}</Link>} /></div>
+        <div className="p-3"><IncompleteNotice narrow={<Link href={WAITING_HREF} className={NOTICE_LINK}>Narrow in {WAITING_LABEL}</Link>} /></div>
       )}
       {rows.length > 0 && (
         <DataTable label={WAITING_LABEL} rowHeight="identity" columns={HOME_COLUMNS} rows={rows} rowKey={(r) => r.id} loading={false}

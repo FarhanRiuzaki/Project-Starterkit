@@ -179,6 +179,14 @@
 /* Touch: input text at 16 px or more, so iOS Safari doesn't zoom the page on focus. Unlayered, so it wins over the
    type-scale utilities (text-body) the inputs carry; fine pointers keep the 14 px desktop size. */
 @media (pointer: coarse) { :is(input, select, textarea) { font-size: max(var(--text-input-touch), 1em); } }
+/* WCAG 2.4.11: the sticky form footer (FormActions, `data-sticky-actions`) never covers the control that has focus.
+   Every control beside it (the footer sticks inside its parent) scrolls at least the footer's one-row height clear of
+   the bottom edge when focus moves to it: 16 px padding, a 44 px touch row, the bottom padding or safe area, and 16 px
+   room. scroll-margin applies in whatever box scrolls (the window, a dialog). The footer's own buttons keep none, or
+   a stuck footer would pull the page down. Checked by tests/e2e/form-footer-focus.spec.ts. */
+:where(:has(> [data-sticky-actions])) :where(a[href], button, input, select, textarea, [tabindex]):not([data-sticky-actions] *) {
+  scroll-margin-bottom: calc(var(--spacing) * 8 + var(--touch-min) + max(var(--spacing) * 4, env(safe-area-inset-bottom)));
+}
 
 /* Safe-area insets (notch, home indicator; app/layout.tsx sets viewport-fit=cover): 0 where there is none. */
 @utility pt-safe { padding-top: env(safe-area-inset-top); }
@@ -469,6 +477,8 @@ details[open]::details-content { block-size: auto; opacity: 1; }
   /* Danger button, disabled: the soft fill at 0.4 is 1.05:1 on the card and the variant has no border, so the box
      would be lost; it keeps a Down edge while disabled (about 1.8:1 at that opacity, the weight of its label). */
   .bg-down-soft[data-variant="destructive"]:disabled { border-color: var(--down-mark); }
+  /* the same while busy (Button `pending`: aria-disabled keeps it focused) */
+  .bg-down-soft[data-variant="destructive"][aria-busy="true"][aria-disabled="true"] { border-color: var(--down-mark); }
   /* the soft-filled intents (create, edit, remove), disabled, keep their edge the same way */
   [data-variant="create"]:disabled { border-color: var(--healthy-mark); }
   [data-variant="edit"]:disabled { border-color: var(--edit-ink); }
