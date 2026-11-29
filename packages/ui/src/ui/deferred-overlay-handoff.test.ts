@@ -92,3 +92,25 @@ for (const kind of ["menu", "dialog"] as const) it(`transfers a queued ${kind ==
   expect(document.querySelector(`[role="${kind}"]`)?.textContent).toContain("Recorded content");
   expect(onOpenChange.mock.calls).toEqual([[true]]);
 });
+
+// The chunk can resolve a few ms before React commits the switch (e2e account-menu-loading.spec.ts lost focus there):
+// whether the new trigger takes focus is decided by where focus is when the stand-in goes, not when the chunk arrived.
+for (const focusedAtSwitch of [true, false]) it(`the Radix trigger ${focusedAtSwitch ? "takes" : "leaves"} focus when the stand-in ${focusedAtSwitch ? "got" : "lost"} it after the chunk resolved`, async () => {
+  let resolve!: (module: typeof Impl) => void;
+  const menu = deferredOverlay("menu", "test-menu-trigger", () => new Promise<typeof Impl>(done => { resolve = done; }));
+  root = createRoot(document.body.appendChild(document.createElement("div")));
+  await act(async () => root!.render(h("div", null, h(menu.Root, null, h(menu.Trigger, { "aria-label": "Account" }, "Account")), h("button", { "aria-label": "Elsewhere" }))));
+  const standIn = document.querySelector<HTMLButtonElement>('[aria-label="Account"]')!;
+  const elsewhere = document.querySelector<HTMLButtonElement>('[aria-label="Elsewhere"]')!;
+  if (!focusedAtSwitch) await act(async () => standIn.focus());
+  await act(async () => {
+    standIn.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
+    resolve(Impl); await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
+    // The switch is queued, not committed: the stand-in is still the node on the page.
+    expect(document.querySelector('[aria-label="Account"]')).toBe(standIn);
+    if (focusedAtSwitch) standIn.focus(); else elsewhere.focus();
+  });
+  const trigger = document.querySelector<HTMLButtonElement>('[aria-label="Account"]')!;
+  expect(trigger).not.toBe(standIn);
+  expect(document.activeElement).toBe(focusedAtSwitch ? trigger : elsewhere);
+});
