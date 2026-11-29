@@ -25,7 +25,7 @@ import { publicKeyPem } from "./profile";
 import { connectorCircuits, connectors, connectorSecretChanges, connectorSecrets, connectorTokens, connectorVersions, secretChangeAad, secretsAad } from "./schema";
 import { accessToken, NotSent, type SendResult, sendOperation } from "./transport";
 
-const EDITORS = "an Open API manager";
+const EDITORS = "an integration manager"; // a holder of integration.manage (Permissions: module Integration, action Manage), as approvals says "a workflow manager"
 const canEdit = (ctx: Ctx) => ctx.perms.has("integration.manage");
 const target = (id: string, name: string) => ({ type: "connector", id, label: name });
 const DUPLICATE = "A connector with this name exists. Pick another name.";

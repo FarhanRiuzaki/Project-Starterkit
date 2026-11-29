@@ -96,6 +96,24 @@ test("palette: open, type, arrows, Enter lands on the page heading; the next Tab
   await nextTabInPage(page);
 });
 
+test("palette: Integrations is found by its name and by its former name Open API, and lands on its heading, title and breadcrumb", async ({ page }) => {
+  await load(page, "/", "Dashboard");
+  await page.keyboard.press("ControlOrMeta+k");
+  const input = palette(page).getByRole("combobox");
+  await expect(input).toBeFocused();
+  for (const q of ["integrations", "open api"]) {
+    await input.fill(q);
+    await expect(palette(page).getByRole("option").first()).toHaveText(/^Integrations\s*G\s*O$/);
+    await expect(palette(page).getByRole("option", { name: /Open API/ })).toHaveCount(0);
+  }
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/integrations$/);
+  await arrivedAt(page, h1(page, "Integrations"));
+  await expect(page).toHaveTitle(/^Integrations · /);
+  await expect(page.getByRole("navigation", { name: "Breadcrumb" })).toHaveText("Integrations");
+  await expect(page.getByRole("navigation", { name: "Integrations", exact: true })).toBeVisible(); // the Connectors / Call log tabs
+});
+
 test("palette: Esc returns focus to the top bar button that opened it", async ({ page }) => {
   await load(page, "/users", "Users");
   await searchButton(page).focus();
@@ -365,10 +383,13 @@ test.describe("desktop: persistent sidebar", () => {
 
   test("a new-tab click on another link while the next page loads does not steal focus", async ({ page }) => {
     const { users, roles } = await usersPendingOnRoles(page);
-    const tab = page.context().waitForEvent("page");
-    await roles.click({ modifiers: ["ControlOrMeta"] }); // opens Roles in a new tab; this tab stays on its way to Users
-    await (await tab).close();
-    await expect(page).toHaveURL(/\/$/);
+    // A real ⌘/Ctrl-click, which Next's Link leaves to the browser (a new tab). The tab itself is incidental and, under
+    // load, slow to appear, so a window listener (bubbling, after React's handlers) cancels only that default action.
+    await page.evaluate(() => window.addEventListener("click", (e) => e.preventDefault(), { once: true }));
+    await roles.click({ modifiers: ["ControlOrMeta"] });
+    expect(page.context().pages()).toHaveLength(1);
+    await expect(roles).toBeFocused();
+    await expect(page).toHaveURL(/\/$/); // this tab is still on its way to Users
     await users.arrive();
     await expect(roles).toBeFocused();
   });

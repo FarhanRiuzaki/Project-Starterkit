@@ -27,14 +27,16 @@ export function SessionsTable({ table, title, description, current, emptyHint, a
     { key: "ip", header: "IP address", cell: (s) => <span className="font-mono text-mono">{s.ip}</span> },
     { key: "lastSeenAt", header: "Last active", sortable: true, cell: (s) => <RelativeTime at={Date.parse(s.lastSeenAt)} /> },
   ];
+  /** None at all: the section is its one header line saying so (ui-standard §1b); the first session brings the table back. */
+  const empty = t.total === 0 && !t.query.error;
   return (
     <>
       {t.staleError && <Notice tone="warn" live>Couldn&apos;t refresh the sessions; showing the ones loaded before. {errorText(t.staleError)}</Notice>}
-      <Panel flush icon={SessionsIcon} title={title} description={description} count={t.count}>
-        <DataTable label={title} columns={columns} rows={t.rows} rowKey={(s) => s.id} loading={t.loading}
+      <Panel flush={!empty} icon={SessionsIcon} title={title} description={empty ? `No active sessions. ${emptyHint}` : description} count={empty ? undefined : t.count}>
+        {empty ? undefined : <DataTable label={title} columns={columns} rows={t.rows} rowKey={(s) => s.id} loading={t.loading}
           sort={t.sort} onSortChange={t.onSortChange} paging={t.paging} rowActions={action}
           error={t.loadError ? { title: "Couldn't load sessions", cause: errorText(t.loadError), onRetry: () => void t.query.refetch() } : null}
-          empty={{ icon: SessionsIcon, title: "No active sessions", description: emptyHint }} />
+          empty={{ icon: SessionsIcon, title: "No active sessions", description: emptyHint }} />}
       </Panel>
     </>
   );

@@ -649,6 +649,9 @@ tests: §3.7.
 - Every standalone content card, including login, forms and Home summaries, uses the outer tray. `flat` is reserved for content already enclosed by a floating dialog.
 - `tone="quiet"`: a history region (run history, activity, past decisions), last on the page (Summary → Act →
   History): no tray fill (the 1 px line stays), the title in fg-2; the card inside is unchanged.
+- No `children`: the tray holds its header line alone, no card. Only for a detail section with nothing to show
+  (ui-standard §1b): the description says what is empty, the actions keep the section's action.
+  (`packages/ui/src/ds/markup.test.ts` "without children the tray is its header line alone")
 
 ### 5.5 KPI tile (`StatTile`)
 Lives in a KPI tray (4 tiles, 4 px gap). Tile = card, padding 16, min-height 104.

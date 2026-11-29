@@ -87,7 +87,7 @@ test.describe("shell from 768 px", () => {
 test.describe("design system submenu", () => {
   test.use({ storageState: AUTH_STATE });
   const LABELS = ["Overview", "Foundations", "Components", "Forms", "Feedback", "Data display", "Illustrations", "Motion"];
-  /** Design system's submenu tree (Approvals' views are listed at all times too, nav.ts listsViews). */
+  /** Design system's submenu tree (Approvals' Waiting for me is listed at all times, nav.ts listedChildren). */
   const dsTree = (scope: Locator) => scope.locator(".nav-tree").filter({ has: scope.page().getByRole("link", { name: "Overview", exact: true }) });
 
   test("the eight pages are listed under Design system in order, the open one is current, and Forms opens /ds/forms", async ({ page, isMobile }, info) => {

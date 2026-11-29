@@ -26,6 +26,8 @@ import { BulkToolbar, type BulkToolbarState } from "./bulk-toolbar";
  *   (the only place a status legend is rendered).
  * - `toolbar`: a list's search and filters (`Toolbar`) on the title row, right of "Users 51" (ui-standard §1 item 4);
  *   it wraps under the title when the row is narrow, and the description moves to its own line under them.
+ * - No `children`: the header alone, no card: a detail section with nothing to show says so in `description` on its
+ *   one line, with its action (ui-standard §1b).
  * - `collapsible`: below desktop (xl) a "Show <what>" / "Hide <what>" button folds the card away, so a side pane
  *   stacks above or below the main one without pushing it down; from xl the card always shows (CSS, one DOM).
  */
@@ -33,7 +35,7 @@ import { BulkToolbar, type BulkToolbarState } from "./bulk-toolbar";
 export const PanelHeading = createContext<"h2" | "h3">("h2");
 
 export function Panel({ title, description, actions, children, flush, className, icon, count, footnote, variant = "tray", tone, cards, bodyClassName, legend, toolbar, bulk, collapsible }: {
-  title?: ReactNode; description?: ReactNode; actions?: ReactNode; children: ReactNode; flush?: boolean; className?: string;
+  title?: ReactNode; description?: ReactNode; actions?: ReactNode; children?: ReactNode; flush?: boolean; className?: string;
   icon?: IconData; count?: number | string; footnote?: ReactNode; variant?: "tray" | "flat"; cards?: boolean; bodyClassName?: string;
   legend?: readonly LegendItem[]; toolbar?: ReactNode; tone?: "quiet";
   /** Replace the header controls in its existing footprint; the normal header alone determines its height. */

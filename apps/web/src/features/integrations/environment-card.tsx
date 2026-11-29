@@ -20,7 +20,7 @@ import { CHANGED, callsGoTo } from "./connector-model";
 
 // One environment of a connector (DEC-053): its address and ids (in the version), its credentials (apart, encrypted:
 // Set / Not set, Replace) and Get token, which asks the provider for a token with them. Production's credentials
-// change through review: Replace sends a change, another Open API manager approves it.
+// change through review: Replace sends a change, another integration manager approves it.
 
 type SecretKey = "clientId" | "clientSecret" | "publicKey" | "caBundle";
 const SECRET_LABEL: Record<SecretKey, string> = { clientId: "Client ID", clientSecret: "Client secret", publicKey: "Provider public key", caBundle: "CA bundle (optional)" };
@@ -43,7 +43,7 @@ function ReplaceDialog({ id, env, what, onDone, onClose }: { id: string; env: En
         <DialogHeader>
           <DialogTitle>Replace {SECRET_LABEL[what].toLowerCase()} · {ENVIRONMENT_LABEL[env]}</DialogTitle>
           <DialogDescription>{env === "prod"
-            ? "It is stored encrypted and never shown again. Calls use it once another Open API manager approves the change; until then they keep the current one."
+            ? "It is stored encrypted and never shown again. Calls use it once another integration manager approves the change; until then they keep the current one."
             : "It is stored encrypted and never shown again. Calls use it from now on."}</DialogDescription>
         </DialogHeader>
         <DialogBody>

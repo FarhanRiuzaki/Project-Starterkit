@@ -9,6 +9,7 @@ import type { Page } from "@starterkit/shared/contracts/common";
 import type { TrustedDeviceDto } from "@starterkit/shared/contracts/me";
 import { LazyConfirmActionDialog } from "@/components/lazy-confirm";
 import { api, errorText } from "@/lib/client/api";
+import { focusHeadingIfLost } from "@/lib/client/focus-fallback";
 
 const COLUMNS: Column<TrustedDeviceDto>[] = [
   { key: "label", header: "Device", mobile: "title", cell: (d) => <span className="font-medium text-fg">{d.label}</span> },
@@ -33,24 +34,30 @@ export function TrustedDevicesPanel({ read, revoke, blocked, description, emptyH
   const qc = useQueryClient();
   const q = useQuery({ queryKey: read.key, queryFn: () => api<Page<TrustedDeviceDto>>(read.url), enabled });
   const [removing, setRemoving] = useState<TrustedDeviceDto | null>(null);
+  /** None: the section is its one header line saying so (ui-standard §1b); the first device brings the table back. */
+  const empty = q.data?.total === 0 && !q.error;
   return (
-    <Panel flush icon={SecureIcon} title="Trusted devices" description={description} count={q.data?.total}>
-      {q.error && q.data && <Notice tone="warn" live>Couldn&apos;t refresh the trusted devices; showing the last loaded list.</Notice>}
-      <DataTable label="Trusted devices" columns={COLUMNS} rows={q.data?.items ?? []} rowKey={(d) => d.id} loading={q.isPending && enabled} skeletonRows={2}
-        rowActions={revoke ? (d) => <ActionMenu label={`Actions for the trusted device ${d.label}`}
-          actions={[{ id: "remove", label: "Remove trust", destructive: true, disabled: !!blocked, hint: blocked ?? undefined, onSelect: () => setRemoving(d) }]} /> : undefined}
-        error={q.error && !q.data ? { title: "Couldn't load the trusted devices", cause: errorText(q.error), onRetry: () => void q.refetch() } : null}
-        empty={{ icon: SecureIcon, title: "No trusted devices", description: emptyHint }} />
+    <>
+      <Panel flush={!empty} icon={SecureIcon} title="Trusted devices" description={empty ? `No trusted devices. ${emptyHint}` : description} count={empty ? undefined : q.data?.total}>
+        {empty ? undefined : <>
+          {q.error && q.data && <Notice tone="warn" live>Couldn&apos;t refresh the trusted devices; showing the last loaded list.</Notice>}
+          <DataTable label="Trusted devices" columns={COLUMNS} rows={q.data?.items ?? []} rowKey={(d) => d.id} loading={q.isPending && enabled} skeletonRows={2}
+            rowActions={revoke ? (d) => <ActionMenu label={`Actions for the trusted device ${d.label}`}
+              actions={[{ id: "remove", label: "Remove trust", destructive: true, disabled: !!blocked, hint: blocked ?? undefined, onSelect: () => setRemoving(d) }]} /> : undefined}
+            error={q.error && !q.data ? { title: "Couldn't load the trusted devices", cause: errorText(q.error), onRetry: () => void q.refetch() } : null}
+            empty={{ icon: SecureIcon, title: "No trusted devices", description: emptyHint }} />
+        </>}
+      </Panel>
       {/* Loaded on the first Remove trust: the dialog stays out of the page's first load (AGENTS.md §9). */}
       {removing && revoke && <LazyConfirmActionDialog open onOpenChange={(o) => { if (!o) setRemoving(null); }} auditFields={false} reasons={[]}
         title="Remove this trusted device" description={`${removing.label} · ${removing.ip}`}
         impact={["The next sign-in on that browser asks for the password again.", "Sessions already signed in there stay signed in."]}
-        actionLabel="Remove trust" destructive
+        actionLabel="Remove trust" destructive onCloseAutoFocus={focusHeadingIfLost("Trusted devices")}
         onConfirm={async () => {
           await api(revoke(removing!.id), { method: "DELETE" });
           toast(`Removed the trust of ${removing!.label}.`);
           await qc.invalidateQueries({ queryKey: read.key });
         }} />}
-    </Panel>
+    </>
   );
 }

@@ -47,6 +47,14 @@ describe("Panel (tray + card)", () => {
     expect(open).toMatch(/aria-expanded="true".*Hide fields/);
     expect(open).not.toContain("max-xl:hidden");
   });
+  it("without children the tray is its header line alone (an empty detail section, ui-standard §1b): no card", () => {
+    const out = html(h(Panel, { title: "Trusted devices", description: "No trusted devices. A browser appears here when …", actions: h("button", null, "Add") }));
+    expect(out).toContain('<h2 class="text-title-3 text-fg">Trusted devices</h2>');
+    expect(out).toContain("No trusted devices.");
+    expect(out).not.toContain("bg-card");
+    expect(out).toContain("<button>Add</button>");
+    expect(html(h(Panel, { title: "Sessions", children: null }))).toContain("bg-card");
+  });
   it("tone quiet (history): no tray fill, the title in fg-2, the card unchanged", () => {
     const out = html(h(Panel, { title: "Run history", tone: "quiet", children: "x" }));
     const tray = /^<section class="([^"]*)"/.exec(out)![1]!.split(" ");
