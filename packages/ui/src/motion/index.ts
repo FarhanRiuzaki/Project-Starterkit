@@ -4,7 +4,7 @@
 // exit, `layoutId` indicators with the spec spring, spring number tweens and card reorder. Only this folder may
 // import `motion` / `motion/react` (architecture test), and only framer.tsx does so (layer.test.ts).
 export { SharedIndicator } from "./indicator";
-export { MotionLayer, type MotionKit, useMotionLayer } from "./layer";
+export { MotionLayer, type MotionKit, PagePresence, useMotionLayer } from "./layer";
 export { NumberTween } from "./number-tween";
 export { PageTransition, PageTransitionRoot, useHoldShape } from "./page-transition";
 export { Reveal } from "./reveal";
