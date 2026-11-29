@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useIsFetching, useQueryClient } from "@tanstack/react-query";
 import { DateRangeControl, RefreshControl } from "@starterkit/ui/ds";
@@ -18,6 +18,9 @@ export function TimeControls({ placement = "header" }: { placement?: "header" | 
   const interval = refreshInterval(sp.get("refresh"));
   // a page reads one module or several: every query whose key starts with one of them
   const ofScope = (q: { queryKey: readonly unknown[] }) => !!scope?.includes(q.queryKey[0] as string);
+  // The shell can hydrate before the page's queries subscribe. An early refresh must not silently do nothing.
+  const active = useSyncExternalStore(useCallback(notify => client.getQueryCache().subscribe(notify), [client]),
+    () => client.getQueryCache().findAll({ predicate: ofScope, type: "active" }).length > 0, () => false);
   const fetching = useIsFetching({ predicate: ofScope }) > 0;
   const [hidden, setHidden] = useState(false), [offline, setOffline] = useState(false);
   useEffect(() => {
@@ -25,7 +28,7 @@ export function TimeControls({ placement = "header" }: { placement?: "header" | 
     sync(); document.addEventListener("visibilitychange", sync); window.addEventListener("online", sync); window.addEventListener("offline", sync);
     return () => { document.removeEventListener("visibilitychange", sync); window.removeEventListener("online", sync); window.removeEventListener("offline", sync); };
   }, []);
-  const paused = !scope ? "Refresh is paused on forms and pages without live data." : offline ? "Refresh is paused while offline." : hidden ? "Refresh is paused while this tab is hidden." : undefined;
+  const paused = !scope ? "Refresh is paused on forms and pages without live data." : !active ? "Refresh is available once the page data is ready." : offline ? "Refresh is paused while offline." : hidden ? "Refresh is paused while this tab is hidden." : undefined;
   useEffect(() => {
     if (placement === "list" || !scope || !interval || paused) return;
     const timer = window.setInterval(() => {
