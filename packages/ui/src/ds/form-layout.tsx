@@ -50,11 +50,12 @@ export function SectionHeading({ n, title, description, actions, level = 2, clas
 /**
  * The form's buttons, last in the card: the primary action first, then Cancel (ui-standard §5). Sticky to the bottom of
  * the window while the form is taller than it, so Save stays in reach on a long form; it takes the card's padding back
- * (`-mx-4 -mb-4`) so its hairline runs edge to edge. Pass `sticky={false}` in a dialog or a short form.
+ * (`-mx-4 -mb-4`) so its hairline runs edge to edge. Pass `sticky={false}` in a dialog or a short form. A control
+ * focused beside it scrolls clear of it (`data-sticky-actions`, base.css; WCAG 2.4.11).
  */
 export function FormActions({ children, sticky = true, className }: { children: ReactNode; sticky?: boolean; className?: string }) {
   return (
-    <div className={cn("flex flex-wrap items-center gap-3",
+    <div data-sticky-actions={sticky || undefined} className={cn("flex flex-wrap items-center gap-3",
       sticky && "sticky bottom-0 z-10 -mx-4 -mb-4 rounded-b-lg border-t border-line bg-card px-4 py-4 pb-[max(--spacing(4),env(safe-area-inset-bottom))]", className)}>
       {children}
     </div>

@@ -54,11 +54,12 @@ through `next/font`.
    navigation destination; space destinations use "Space: <name>" from the space layout's existing guard and page
    query. New navigation entries and their subpages inherit this without per-page copy. Personal, mixed-scope
    (Approvals), unknown and no-space destinations show no scope label. Scope and description share the existing
-   subtitle. Below 768 px the scope and description wrap as one paragraph, scope first, and are never truncated.
-   For ordinary names the header may grow by at most one body-sm line from its unlabeled height; legal long names
-   may exceed that cap so their full text remains visible. Descriptions do not repeat the space name. From 768 px the
-   existing single row retains its full text in the DOM and title without increasing header height; without a description,
-   scope sits alongside the title. Description = one sentence: scope + freshness. No status
+   subtitle: one paragraph, scope first, that wraps at every width and is never truncated. Below 768 px the actions
+   share the title row (under the title when a long title leaves them no room) and the paragraph is the full-width row
+   underneath; phone chrome stays as short as wave 1 shipped it (Users 72 px, Members 72, a project 96, Dashboard 68).
+   From 768 px the paragraph wraps beside the actions; for ordinary names it adds at most one line to the 50 px
+   header. Legal long names may exceed that cap so their full text remains visible. Descriptions do not repeat the
+   space name. Without a description, scope sits alongside the title. Description = one sentence: scope + freshness. No status
    legend here: legends belong to the card that shows the statuses (item 5). A list's panel names its view ("All users
    50"), not the page again. The top-bar palette trigger says "Go to a page or task" (⌘/Ctrl+K); on phone its full
    label and shortcut appear in the navigation drawer. Record search stays in each list's toolbar; the theme is in the account menu.
@@ -130,6 +131,30 @@ all (Jakob's law applied inside the app).
 A new module picks one of these types per screen in its first Figma frame and names the type in its spec; a screen
 that needs something else is decided before it is drawn.
 
+## 1b. Detail composition (D9; reference screens: User detail, approval request)
+
+A detail screen reads in one order, built from the existing components:
+
+1. **What this is and its scope**: `PageHeader` title, scope label and description of facts.
+2. **Its state or next step in plain words**: the header's `StatusChip` (a word with its mark, never colour alone).
+3. **Facts and the action, by the task**: the facts someone needs before acting, then the sections an admin acts on
+   (User detail: Spaces, Active sessions, Trusted devices), then reference material (Effective permissions). At most
+   one branded primary action on the screen (§1a); the rest are intent buttons or ⋯ items.
+4. **History last**: Recent activity, the approval chain.
+
+**Empty sections collapse.** A section with nothing to show is its `Panel` header alone (no `children`, no card):
+the heading, one sentence saying what is empty and when it fills ("No active sessions. Sessions appear here when
+this user signs in."), and the section's action if it has one ("Add to space"). It keeps its h2, so it is still
+announced with its heading and its emptiness, and its action stays in the tab order. The first row brings the full
+table back in place; when an action empties it (the last session ended), focus goes to the section's heading, never
+the page body. A section that is loading or failed keeps its table states (§3); a section with content is never
+collapsed.
+
+**The D6 exception.** On an approval request below 1280 px, the request's facts come before the note and the
+decision controls, and the chain after them (W1-9). Within that order: the asker's note and what the level before
+decided and said sit at the top of the decision panel, before its controls (the chain keeps the full record), and
+facts keep each label beside its value on a phone so the decision is reached sooner without hiding a fact.
+
 ## 2. Grid, spacing, sizing
 
 - Content fills the sheet's width, no max (padding 32 px horizontal, 24 top, 40 bottom): a collapsed sidebar or a wide
@@ -176,7 +201,7 @@ that needs something else is decided before it is drawn.
     `aria-sort`); footer "Showing 1–15 of 312" + rows-per-page select + first / previous / numbers / next / last.
   - URL state: `page`, `pageSize`, `sort`, `q` and filters live in the query string (defaults omitted). Any change
     but the page goes back to page 1; committed changes push a history entry (Back undoes them), search keystrokes
-    (debounced) replace it. While the next page or sort loads, the previous rows stay with a busy dim, never a
+    (debounced) replace it. While the next page or sort loads, the previous rows stay at full contrast under a busy line, the search row says "Updating results…", never a
     skeleton. A page past the end moves to the last page.
   - Short fixed lists inside a record (a user's last 20 actions, the dashboard's 5 newest) stay plain `DataTable`
     rows from the record's own endpoint. Numeric columns right-aligned,

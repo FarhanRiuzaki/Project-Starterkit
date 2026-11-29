@@ -8,6 +8,7 @@ import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, Dia
 import { Input } from "../ui/input";
 import { Select } from "../ui/select";
 import { type ActionInput, validateActionInput, validateConfirmText } from "../lib/action-input";
+import { activeElement, focusBack, returnTarget } from "./focus-return";
 
 type Props = {
   open: boolean; onOpenChange: (v: boolean) => void;
@@ -34,13 +35,26 @@ type Props = {
    */
   pendingNote?: string;
   onConfirm?: (v: ActionInput, o: { detached: () => boolean }) => Promise<void>;
-  /** Where focus goes after closing (opened from a menu item that no longer exists, Radix can't return focus itself). */
+  /**
+   * Where focus goes after closing (opened from a menu item that no longer exists, Radix can't return focus itself).
+   * Without one, or when it doesn't `preventDefault()`, focus returns to the control that had it when the dialog opened,
+   * else the page's h1 (focusBack): the dialog has no Radix trigger, so Radix alone would leave it on the body. When the
+   * opener is gone and this handler didn't prevent the default, the handler decides on its next frame (the row's
+   * section heading, `focusHeadingIfLost`) and the page's h1 is used only if focus is still on the body then.
+   */
   onCloseAutoFocus?: (e: Event) => void;
 };
 
 const FIELD = "grid gap-1.5";
 const LABEL = "text-label text-fg";
 const ERR = "text-body-sm text-down-ink";
+
+/** The element that has focus now; for an item of a (closing) menu, the button that opened the menu. */
+function openerNow(): HTMLElement | null {
+  const e = activeElement();
+  const trigger = e?.closest('[role="menu"]')?.getAttribute("aria-labelledby");
+  return (trigger ? document.getElementById(trigger) : null) ?? e;
+}
 
 /** Risky-action confirmation (spec §7): impact, required reason, audit note, optional ticket, optional typed name. */
 export function ConfirmActionDialog(p: Props) {
@@ -51,6 +65,12 @@ export function ConfirmActionDialog(p: Props) {
   const [failure, setFailure] = useState<string | null>(null);
   const [scrolled, setScrolled] = useState(false); // the body is scrolled down: the header shows its hairline
   const detached = useRef(false);
+  // The control that opened it, read in the render that opens it: a field with autoFocus inside takes focus before
+  // Radix's onOpenAutoFocus runs. An item of a menu that is closing stands for the menu's trigger.
+  const [opened, setOpened] = useState(p.open);
+  const [opener, setOpener] = useState(() => (p.open ? openerNow() : null));
+  if (p.open !== opened) { setOpened(p.open); if (p.open) setOpener(openerNow()); }
+  const running = useRef(false); // a second press while the action runs is ignored (the button stays focusable, below)
   const set = (k: keyof ActionInput) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setV({ ...v, [k]: e.target.value });
 
   function close() {
@@ -60,14 +80,14 @@ export function ConfirmActionDialog(p: Props) {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (p.unavailableReason || !p.onConfirm) return;
+    if (p.unavailableReason || !p.onConfirm || running.current) return;
     const errs = p.auditFields === false ? validateConfirmText(v, p.confirmText) : validateActionInput(v, { reasons: p.reasons, confirmText: p.confirmText });
     setErrors(errs);
     if (Object.keys(errs).length) return;
-    setBusy(true); setFailure(null); detached.current = false;
+    running.current = true; setBusy(true); setFailure(null); detached.current = false;
     try { await p.onConfirm(v, { detached: () => detached.current }); if (!detached.current) close(); }
     catch (err) { if (!detached.current) setFailure(err instanceof Error ? err.message : "The action didn't complete. Try again."); }
-    finally { setBusy(false); }
+    finally { running.current = false; setBusy(false); }
   }
 
   /** Close while a long action runs: the form stays as it is (the component unmounts); the outcome arrives as a toast. */
@@ -83,7 +103,17 @@ export function ConfirmActionDialog(p: Props) {
       if (o) p.onOpenChange(true); else close();
     }}>
       {/* Capped at the viewport: header and footer stay put, the fields scroll (the T4c Open dialog is ~950 px tall). */}
-      <DialogContent className="max-h-[calc(100dvh-2rem)] grid-rows-[minmax(0,1fr)]" onCloseAutoFocus={p.onCloseAutoFocus} {...(p.alert ? { role: "alertdialog" } : {})}>
+      <DialogContent className="max-h-[calc(100dvh-2rem)] grid-rows-[minmax(0,1fr)]" {...(p.alert ? { role: "alertdialog" } : {})}
+        onCloseAutoFocus={(e) => {
+          p.onCloseAutoFocus?.(e);
+          if (e.defaultPrevented) return;
+          e.preventDefault();
+          // The opener is gone (its row went with the action) and the screen has its own handler (focusHeadingIfLost):
+          // that handler picks the place on its next frame; the page heading only if focus is still on the body then.
+          if (p.onCloseAutoFocus && returnTarget(opener) !== opener) {
+            requestAnimationFrame(() => { if (!document.activeElement || document.activeElement === document.body) focusBack(null); });
+          } else focusBack(opener);
+        }}>
         <form onSubmit={submit} noValidate className="flex min-h-0 flex-col">
           {/* 16 + 1 + 3 px keeps the 20 px gap of a dialog that fits; the rule shows only while the body is scrolled. */}
           <DialogHeader className="shrink-0 border-b border-transparent transition-colors duration-(--dur-fast) data-scrolled:border-line" data-scrolled={scrolled || undefined}>
@@ -135,7 +165,8 @@ export function ConfirmActionDialog(p: Props) {
             {canDetach
               ? <Button type="button" variant="ghost" onClick={detach}>Close</Button>
               : <Button type="button" variant="ghost" onClick={close} disabled={busy}>{p.cancelLabel ?? "Cancel"}</Button>}
-            <Button type="submit" variant={p.destructive ? "destructive" : "default"} aria-busy={busy || undefined} disabled={busy || !!p.unavailableReason || !p.onConfirm}>
+            {/* pending, not disabled, while the action runs: the button keeps focus (WCAG 2.4.3); submit ignores a second press */}
+            <Button type="submit" variant={p.destructive ? "destructive" : "default"} pending={busy} disabled={!!p.unavailableReason || !p.onConfirm}>
               {busy && <Icon icon={SpinnerIcon} className="motion-safe:animate-spin" />}{p.actionLabel}
             </Button>
           </DialogFooter>

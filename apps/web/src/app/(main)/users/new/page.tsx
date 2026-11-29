@@ -3,7 +3,7 @@ import { CreateUser } from "@/features/users/user-form";
 import { guardedTitle, requirePagePermission } from "@/lib/server/page-guard";
 import { Prefetch, reads } from "@/lib/server/prefetch";
 
-export const generateMetadata = (): Promise<Metadata> => guardedTitle("Create user");
+export const generateMetadata = (): Promise<Metadata> => guardedTitle("New user");
 
 export default async function Page() {
   await requirePagePermission("user.create");

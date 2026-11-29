@@ -13,8 +13,9 @@ async function capture(page: Page, name: string) {
   await page.screenshot({ path: path.join(process.env.W1_EVIDENCE_DIR, `${name}.png`) });
 }
 
-test("bulk toolbar replaces normal controls without moving thead; both scopes are explicit and cancel writes nothing", async ({ page }) => {
+for (const density of ["comfortable", "compact"]) test(`bulk toolbar replaces normal controls without moving thead; both scopes are explicit and cancel writes nothing (${density})`, async ({ page }) => {
   await page.goto("/users");
+  await page.locator("html").evaluate((e, value) => { e.dataset.density = value; }, density);
   const table = tableOf(page);
   const admin = table.getByRole("checkbox", { name: "Select Admin User", exact: true });
   await expect(admin).toBeVisible();

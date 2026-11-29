@@ -18,6 +18,7 @@ import { TrustedDevicesPanel } from "@/components/trusted-devices-panel";
 import { PageHeader } from "@/components/shell/page-header";
 import { api, errorText, isNotFound } from "@/lib/client/api";
 import { useAuth } from "@/lib/client/auth-context";
+import { focusHeadingIfLost } from "@/lib/client/focus-fallback";
 import type { SessionDto } from "@starterkit/shared/contracts/me";
 import { actionLabel } from "@starterkit/shared/audit";
 import type { ActivityBrief } from "@starterkit/shared/contracts/users";
@@ -149,15 +150,6 @@ export function UserDetail({ id }: { id: string }) {
             <p className="text-body-sm text-fg-2">Connected accounts: {u.connected.length ? u.connected.map((c) => PROVIDER[c]).join(", ") : "none"}</p>
           </div>
         </Panel></StaggerItem>
-        <StaggerItem index={2} className="grid md:col-span-2"><Panel icon={KeyIcon} title="Effective permissions" description="Combined from all roles, by module">
-          <Rows items={MODULES.map((m) => {
-            // The app's actions in order, then any added to the catalog that this user holds (user.export).
-            const added = u.permissions.filter((p) => p.startsWith(`${m.key}.`)).map((p) => p.slice(m.key.length + 1)).filter((a) => !(m.actions as string[]).includes(a));
-            const have = [...m.actions.filter((a) => granted.has(`${m.key}.${a}`)), ...added];
-            return { label: m.key === "space" ? "Space (app-wide)" : permissionLabel(m.key), value: have.length ? have.map(permissionLabel).join(", ") : "No access" };
-          })} />
-          <p className="mt-3 text-caption text-fg-3">Roles inside a space are under Spaces below.</p>
-        </Panel></StaggerItem>
       </Stagger>
       {can("space.view") && <UserSpaces user={u} canManage={can("space.manage")} />}
       {/* End session revokes: an item of the row's ⋯ menu (ui-standard §5b), with the `rank` reason when blocked. */}
@@ -169,18 +161,31 @@ export function UserDetail({ id }: { id: string }) {
         revoke={can("user.edit") ? (did) => `/api/users/${encodeURIComponent(id)}/devices/${encodeURIComponent(did)}` : null}
         description="Browsers that sign in as this user with the one-time code only"
         emptyHint="A browser appears here when this user ticks Trust this device at sign-in." />
+      {/* Reference: what the roles above add up to, after the sections an admin acts on. */}
+      <Panel icon={KeyIcon} title="Effective permissions" description="Combined from all roles, by module">
+        <Rows items={MODULES.map((m) => {
+          // The app's actions in order, then any added to the catalog that this user holds (user.export).
+          const added = u.permissions.filter((p) => p.startsWith(`${m.key}.`)).map((p) => p.slice(m.key.length + 1)).filter((a) => !(m.actions as string[]).includes(a));
+          const have = [...m.actions.filter((a) => granted.has(`${m.key}.${a}`)), ...added];
+          return { label: m.key === "space" ? "Space (app-wide)" : permissionLabel(m.key), value: have.length ? have.map(permissionLabel).join(", ") : "No access" };
+        })} />
+        {/* Only when the Spaces section above is there for this viewer (space.view). */}
+        {can("space.view") && <p className="mt-3 text-caption text-fg-3">Roles inside a space are under Spaces above.</p>}
+      </Panel>
+      {/* History last; with no entries it is its one header line (ui-standard §1b), View history still there. */}
       {can("audit.view") && u.recentActivity && (
-      <Panel flush icon={LogIcon} title="Recent activity" description="The last 20 actions on this user" count={u.recentActivity.length}
+      <Panel flush={u.recentActivity.length > 0} icon={LogIcon} title="Recent activity" count={u.recentActivity.length || undefined}
+        description={u.recentActivity.length ? "The last 20 actions on this user" : "No activity yet. Changes to this user appear here."}
         actions={<div className="flex flex-wrap items-center gap-2"><span className="text-caption text-fg-3">Activity · Last 90 days</span><Button asChild variant="link" size="sm"><Link href={activityHistoryHref("user", u.id)}>View history<Icon icon={ArrowRightIcon} /></Link></Button></div>}>
-        <DataTable label="Recent activity" columns={ACTIVITY_COLUMNS} rows={u.recentActivity} rowKey={(a) => a.id}
+        {u.recentActivity.length ? <DataTable label="Recent activity" columns={ACTIVITY_COLUMNS} rows={u.recentActivity} rowKey={(a) => a.id}
           rowActions={entry => <Button asChild variant="link" size="sm"><Link href={activityHistoryHref("user", u.id, entry.id)}>View entry<Icon icon={ArrowRightIcon} /></Link></Button>}
-          empty={{ icon: ActivityIcon, title: "No activity yet", description: "Changes to this user appear here." }} />
+          empty={{ icon: ActivityIcon, title: "No activity yet", description: "Changes to this user appear here." }} /> : undefined}
       </Panel>
       )}
 
       {typeof dialog === "object" && dialog && (
         <ConfirmActionDialog open onOpenChange={(o) => { if (!o) setDialog(null); }} auditFields={false} reasons={[]} destructive title="End this session" description={`${dialog.end.device} · ${dialog.end.ip}`}
-          impact={["That device is signed out and must sign in again."]} actionLabel="End session"
+          impact={["That device is signed out and must sign in again."]} actionLabel="End session" onCloseAutoFocus={focusHeadingIfLost("Active sessions")}
           onConfirm={async () => { await api(`/api/users/${id}/sessions/${encodeURIComponent(dialog.end.id)}`, { method: "DELETE" }); toast(`Ended the session on ${dialog.end.device}.`); await refresh(); }} />
       )}
       {temp && (

@@ -120,6 +120,7 @@ deleted."
 | user | member, account holder, person | A person with an account. "Account" only for the signed-in user's own ("Your account") |
 | role | group, profile, level | A named set of permissions |
 | permission | right, privilege, access | One capability, named `<resource>.<action>` (`user.view`, `role.edit`) |
+| workflow manager, integration manager | Open API manager, admin (for this) | Someone who holds `workflow.manage` or `integration.manage` (the Permissions page: module Workflow or Integration, action Manage); a description, not a role name |
 | session | connection, login | One signed-in browser or device |
 | activity log | history, audit trail | Who changed what: every create, edit and delete |
 | sign-in log | login history, access log | Every sign-in attempt and its result |
@@ -129,7 +130,7 @@ deleted."
 | recovery code | backup code | Shown once; never display it again |
 | active / inactive | enabled / disabled, on / off | A user's state; an inactive user can't sign in |
 | Healthy / Degraded / Down / Stopped / Unknown / In progress | OK, Warning, Error, Offline, N/A, Pending | The six status tones (`packages/ui/src/lib/status.ts`); a chip picks its tone by meaning (design-system §5.8) |
-| Dashboard, Projects, Approvals (Waiting for me, All requests), Members, Users, Roles, Permissions, Open API (Connectors, Call log), Workflows (Workflows, Approval rules), Activity log, Sign-in log, Design system, Profile | Home, Admin, History, Account | The navigation labels: a new module adds its own (a plural noun, sentence case) to this row. Sessions live at /me/sessions and on a user's detail page, not in the nav |
+| Dashboard, Projects, Approvals (Waiting for me, All requests), Members, Users, Roles, Permissions, Workflows (Workflows, Approval rules), Integrations (Connectors, Call log), Activity log, Sign-in log, Design system, Profile | Home, Admin, History, Account, Open API (as the menu name) | The navigation labels, under the group headings Main, Space, Access, Configuration, Audit and Personal: a new module adds its own (a plural noun, sentence case) to this row. Page copy may still say what an Open API connector is. Sessions live at /me/sessions and on a user's detail page, not in the nav |
 | Overview, Foundations, Components, Forms, Feedback, Data display, Illustrations, Motion | | The submenu labels under Design system, one per page; each is also its page's title, except Overview, whose page title is "Design system" |
 
 ## 6. Words to avoid

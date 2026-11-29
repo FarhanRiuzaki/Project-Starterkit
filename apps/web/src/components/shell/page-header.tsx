@@ -85,7 +85,8 @@ function MoreMenu({ actions, onConfirm }: { actions: HeaderAction[]; onConfirm: 
  * Page header (ui-standard §1): `title-1` title, optional status next to it, actions right (one primary action),
  * one sentence of scope under the title. On a sub-page the title is also the top bar breadcrumb's last crumb, after the
  * nav page and any parents in `trail` ("Users / Rina Wulandari / Edit user"). The title wraps. Known scope shares the
- * subtitle with the description (one wrapping paragraph on phone), or the title row when there is no description.
+ * subtitle with the description (one paragraph that wraps at every width, never truncated), or the title row when there
+ * is no description. On phone the actions share the title row and the subtitle follows underneath (ui-standard §1).
  * `actions` stay visible at every width; `more`
  * (secondary actions) follow them as buttons from 768 px and fold into a "More actions" menu below, both in the server
  * HTML and switched by CSS. A destructive `more` action is in that menu at every width and opens its confirmation.
@@ -98,20 +99,21 @@ export function PageHeader({ title, crumb, status, actions, more, description, t
   const path = usePathname();
   usePublishTrail(path, [...trail, { label: crumb ?? title }]);
   const scope = destinationScope(path, useSpaceScope());
-  const scopeLabel = scope && <span data-slot="page-scope" title={scope} className="min-w-0 wrap-anywhere md:truncate text-body-sm text-fg-3">{scope}</span>;
+  const scopeLabel = scope && <span data-slot="page-scope" className="min-w-0 wrap-anywhere text-body-sm text-fg-3">{scope}</span>;
   const extra = more?.length ? more : null;
   const [asking, setAsking] = useState<Confirmed | null>(null);
   return (
     <header data-slot="page-header" className={scope && description ? "flex flex-wrap items-start gap-x-3 gap-y-3 max-md:gap-y-1" : "flex flex-wrap items-start gap-x-3 gap-y-3"}>
+      {/* Phone, with scope and description: the actions share the title row (under the title when it is too long to
+          share it) and the scope paragraph takes the full row underneath. From 768 px it wraps beside the actions. */}
       <div className={scope ? "grid min-w-0 max-w-full flex-1 gap-1" + (description ? " max-md:contents" : "") : "grid min-w-0 gap-1"}>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <h1 tabIndex={-1} className="min-w-0 text-title-1 wrap-anywhere text-fg">{title}</h1>
           {status}
           {!description && scopeLabel}
         </div>
-        {description && (scope ? <p className="min-w-0 max-w-[72ch] text-body-sm wrap-anywhere text-fg-3 max-md:order-last max-md:basis-full md:flex md:items-baseline md:gap-2">
-          <span className="min-w-0 max-w-full shrink-0 md:truncate" title={scope} data-slot="page-scope">{scope}</span>{" "}
-          <span className="min-w-0 md:truncate" title={typeof description === "string" ? description : undefined}>· {description}</span>
+        {description && (scope ? <p className="min-w-0 max-w-[72ch] text-body-sm wrap-anywhere text-fg-3 max-md:order-last max-md:basis-full">
+          <span data-slot="page-scope">{scope}</span> <span>· {description}</span>
         </p> : <div className="max-w-[72ch] text-body-sm wrap-anywhere text-fg-3">{description}</div>)}
       </div>
       {(actions || extra) && (

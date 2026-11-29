@@ -7,6 +7,7 @@ import { FilterChip } from "./badges";
 import { FilterPanel } from "./filter-panel";
 import { FilterFocusId, FilterGroups } from "./filter-group";
 import { Input } from "../ui/input";
+import { useDelayedFlag } from "../motion";
 
 export const FilterToolbarContext = createContext<ReactNode>(null);
 export const FILTER_EXTERNAL_CHANGE = "filters:external-change";
@@ -118,6 +119,10 @@ export function FilterLayout<F extends Record<string, string>>({ values, default
     clear={clear} canClear={canClear} onSubmit={e => { e.preventDefault(); flush(); }}>
     <FilterFields render={filters} values={current} onPatch={patch} />
   </FilterPanel>;
+  // Pending in words as well as the table's busy line (a still frame of the line says little under reduced motion): the
+  // status below announces it; this shows it on the search row, one line beside the field, so nothing moves. Delayed
+  // like every busy cue (LOADING), so a fast answer shows nothing.
+  const updating = useDelayedFlag(busy);
   const recordSearch = (phone: boolean) => search ? <div data-slot="record-search" className={phone ? "flex min-w-0 flex-1 items-center gap-2 md:hidden" : "flex min-w-0 flex-1 basis-52 items-center gap-2 max-md:hidden"}>
       <label htmlFor={`${prefix}-search${phone ? "-phone" : ""}`} className="shrink-0 text-body-sm text-fg-2">{search.label}</label>
       <Input ref={phone ? phoneSearchInput : searchInput} id={`${prefix}-search${phone ? "-phone" : ""}`} value={current[search.key]} placeholder={search.placeholder} maxLength={search.maxLength ?? 200}
@@ -127,6 +132,7 @@ export function FilterLayout<F extends Record<string, string>>({ values, default
           else searchFocused.current = false;
         }} onChange={e => patch({ [search.key]: e.target.value } as Partial<F>)}
         onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); flush(); } }} />
+      {updating && <span aria-hidden="true" data-slot="results-updating" className="shrink-0 whitespace-nowrap text-caption text-fg-3">Updating results…</span>}
     </div> : null;
   return <FilterFocusId.Provider value={prefix}><FilterGroups.Provider value={{ collapsed, toggle: label => setCollapsed(cur => ({ ...cur, [label]: !cur[label] })) }}>
     <div data-slot="filter-layout" className={search ? "relative grid min-w-0 gap-1 md:gap-4 md:pr-16" : "relative grid min-w-0 gap-4 md:pr-16"}>

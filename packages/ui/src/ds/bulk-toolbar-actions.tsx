@@ -51,7 +51,9 @@ export default function BulkActions({ actions, onClear, pending }: { actions: Bu
           action.onSelect();
         } }))} />
     </div>
-    {onClear && <Button size="icon-sm" variant="ghost" aria-label="Clear selection" title="Clear selection" onClick={onClear}><Icon icon={CloseIcon} /></Button>}
+    {/* Under a coarse pointer, 12 px more before it: its 44 px touch area and the one of the 28 px button beside it (More
+        bulk actions, or the last action) meet instead of overlapping, so a near miss never clears the selection. */}
+    {onClear && <Button size="icon-sm" variant="ghost" aria-label="Clear selection" title="Clear selection" onClick={onClear} className="pointer-coarse:ml-3"><Icon icon={CloseIcon} /></Button>}
   </div>;
 }
 

@@ -61,10 +61,10 @@ export function PaletteDialog({ open, onOpenChange, noSpace }: { open: boolean; 
           <CommandList className="max-md:max-h-[50dvh]">
             <CommandEmpty>No pages or actions match.</CommandEmpty>
             <CommandGroup heading="Pages">
-              {/* A submenu's pages follow their item ("Design system / Forms"); a child on the item's own path is the item. */}
+              {/* A submenu's pages follow their item ("Design system / Forms"); a child on the item's own path is the item. Both match the item's `keywords`. */}
               {navFor(perms, noSpace, showcase).flatMap((s) => s.items).flatMap((n) => [n, ...(n.children ?? []).filter((c) => c.href !== n.href)
-                .map((c) => ({ href: c.href, label: `${n.label} / ${c.label}`, icon: n.icon, shortcut: "" }))]).map((n) => (
-                <CommandItem key={n.href} value={`${n.label} ${n.href}`} onSelect={() => go(n.href)}>
+                .map((c) => ({ href: c.href, label: `${n.label} / ${c.label}`, keywords: n.keywords, icon: n.icon, shortcut: "" }))]).map((n) => (
+                <CommandItem key={n.href} value={`${n.label} ${n.href}`} keywords={n.keywords && [...n.keywords]} onSelect={() => go(n.href)}>
                   <NavGlyph icon={n.icon} />{n.label}{n.shortcut && <span className="ml-auto"><Kbd keys={goKeys(n.shortcut)} /></span>}
                 </CommandItem>
               ))}

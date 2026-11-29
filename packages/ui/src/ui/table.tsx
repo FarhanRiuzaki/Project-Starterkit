@@ -95,7 +95,7 @@ export const CELL_WRAP = `whitespace-normal break-words [&_.truncate]:overflow-v
 /** A column whose `truncate` text stays one line, cut with its `Truncate` tooltip (a machine id that would wrap a row taller). */
 export const CELL_TRUNCATE = "[&_.truncate]:overflow-hidden [&_.truncate]:whitespace-nowrap [&_.truncate]:break-normal";
 function TableCell({ className, ...props }: React.ComponentProps<"td">) {
-  return <td data-slot="table-cell" className={cn("h-(--row-h) border-b border-line px-3 py-1.5 align-middle", CELL_WRAP, className)} {...props} />;
+  return <td data-slot="table-cell" className={cn("h-(--row-h) border-b border-line px-3 py-(--table-cell-py) align-middle", CELL_WRAP, className)} {...props} />;
 }
 /**
  * The panel a row opens in place under it (an editor, the row's details), one cell across every column (audit 2 A4):

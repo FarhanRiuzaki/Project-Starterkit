@@ -1,7 +1,7 @@
 "use client";
 
 import { type FormEvent, useRef, useState } from "react";
-import { Field } from "@starterkit/ui/ds";
+import { activeElement, Field, focusBack } from "@starterkit/ui/ds";
 import { Button } from "@starterkit/ui/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@starterkit/ui/ui/dialog";
 import { Icon } from "@starterkit/ui/ui/icon";
@@ -20,6 +20,8 @@ export function ReauthDialog({ user, provider, label, onCancel }: {
   user: MeDto; provider: string; label: string; onCancel: () => void;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
+  // The Connect button that opened it, read before the field's autoFocus: Cancel and Escape return there (no Radix trigger).
+  const [opener] = useState(activeElement);
   const [proof, setProof] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -43,7 +45,7 @@ export function ReauthDialog({ user, provider, label, onCancel }: {
 
   return (
     <Dialog open onOpenChange={(o) => { if (!o && !busy) onCancel(); }}>
-      <DialogContent>
+      <DialogContent onCloseAutoFocus={(e) => { e.preventDefault(); focusBack(opener); }}>
         <form onSubmit={confirm} noValidate>
           <DialogHeader>
             <DialogTitle>Connect {label}</DialogTitle>
@@ -65,7 +67,7 @@ export function ReauthDialog({ user, provider, label, onCancel }: {
           </DialogBody>
           <DialogFooter>
             <Button type="button" variant="ghost" onClick={onCancel} disabled={busy}>Cancel</Button>
-            <Button type="submit" disabled={busy || !proof} aria-busy={busy || undefined}>
+            <Button type="submit" disabled={!proof} pending={busy}>
               {busy && <Icon icon={SpinnerIcon} className="motion-safe:animate-spin" />}Connect {label}</Button>
           </DialogFooter>
         </form>

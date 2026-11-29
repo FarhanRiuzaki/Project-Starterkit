@@ -9,11 +9,30 @@ import { cn } from "../lib/cn";
 function Command({ className, ...props }: React.ComponentProps<typeof CommandPrimitive>) {
   return <CommandPrimitive data-slot="command" className={cn("flex h-full w-full flex-col overflow-hidden bg-raised text-fg", className)} {...props} />;
 }
-function CommandInput({ className, ...props }: React.ComponentProps<typeof CommandPrimitive.Input>) {
+/**
+ * The search field (a combobox). Its aria-activedescendant always names the option drawn as selected (WCAG 4.1.2):
+ * cmdk 1.1.1 sets it only after an arrow key (on open and after each query it reads the selection before the options
+ * re-render) and writes its own value over a prop, so the attribute is set here once the options have rendered, after
+ * every change of the selection, the query or cmdk's own value. Which option is selected, and what Enter does, stay cmdk's.
+ */
+function CommandInput({ className, ref, ...props }: React.ComponentProps<typeof CommandPrimitive.Input>) {
+  const input = React.useRef<HTMLInputElement | null>(null);
+  const value = useCommandState((s) => s.value);
+  const search = useCommandState((s) => s.search);
+  const ownId = useCommandState((s) => s.selectedItemId);
+  React.useLayoutEffect(() => {
+    const el = input.current;
+    const id = el?.closest("[cmdk-root]")?.querySelector('[cmdk-item][aria-selected="true"]')?.id;
+    if (id) el?.setAttribute("aria-activedescendant", id); else el?.removeAttribute("aria-activedescendant");
+  }, [value, search, ownId]);
+  const setRef = (el: HTMLInputElement | null) => {
+    input.current = el;
+    if (typeof ref === "function") ref(el); else if (ref) ref.current = el;
+  };
   return (
     <div data-slot="command-search" className="flex h-12 items-center gap-2 border-b border-line px-4">
       <Icon icon={SearchIcon} className="size-4 shrink-0 text-fg-3" />
-      <CommandPrimitive.Input data-slot="command-input" className={cn("h-full w-full bg-transparent text-body text-fg outline-none placeholder:text-fg-3", className)} {...props} />
+      <CommandPrimitive.Input ref={setRef} data-slot="command-input" className={cn("h-full w-full bg-transparent text-body text-fg outline-none placeholder:text-fg-3", className)} {...props} />
     </div>
   );
 }
