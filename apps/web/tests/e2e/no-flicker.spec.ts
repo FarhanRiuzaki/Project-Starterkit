@@ -203,23 +203,32 @@ for (const mode of [{ name: "light", colorScheme: "light", reducedMotion: "no-pr
 test.describe("document load: the probe itself", () => {
   test.use({ storageState: STATE });
 
-  test("a page region blank on its first painted frames is reported as a blank gap", async ({ page }) => {
-    await (await page.context().newCDPSession(page)).send("Emulation.setCPUThrottlingRate", { rate: 4 });
-    await page.addInitScript(installProbe);
-    // A real blank a person would see: the page region hidden from the first painted frame for 500 ms (a constructed
-    // sheet, which CSP's style-src does not govern), well past the page's own 0.26 s enter fade.
-    await page.addInitScript(() => {
-      const sheet = new CSSStyleSheet();
-      sheet.replaceSync("#content { visibility: hidden !important; }");
-      document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
-      requestAnimationFrame(() => setTimeout(() => { document.adoptedStyleSheets = document.adoptedStyleSheets.filter((x) => x !== sheet); }, 500));
+  // `busy`: the first frame's animation-frame callbacks also run this long (a slow first frame delays its paint, and
+  // with it the probe's start, after the reveal below was already asked for).
+  for (const busy of [0, 150]) {
+    test(`a page region blank on its first painted frames is reported as a blank gap (first frame +${busy} ms)`, async ({ page }) => {
+      await (await page.context().newCDPSession(page)).send("Emulation.setCPUThrottlingRate", { rate: 4 });
+      await page.addInitScript(installProbe);
+      // A real blank a person would see: the page region hidden from the start (a constructed sheet, which CSP's
+      // style-src does not govern) until 500 ms after the second frame, well past the page's own 0.26 s enter fade.
+      // The second frame comes after the first one's paint, where the probe starts measuring, so all 500 ms are seen.
+      await page.addInitScript((busyMs) => {
+        const sheet = new CSSStyleSheet();
+        sheet.replaceSync("#content { visibility: hidden !important; }");
+        document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => setTimeout(() => { document.adoptedStyleSheets = document.adoptedStyleSheets.filter((x) => x !== sheet); }, 500));
+          const end = performance.now() + busyMs;
+          while (performance.now() < end) { /* the slow first frame */ }
+        });
+      }, busy);
+      await page.goto("/users");
+      const m = await settle(page);
+      const gaps = blank(m.gaps);
+      expect(gaps, "the hidden page region, reported once").toHaveLength(1);
+      expect(gaps[0]!.ms).toBeGreaterThanOrEqual(450);
     });
-    await page.goto("/users");
-    const m = await settle(page);
-    const gaps = blank(m.gaps);
-    expect(gaps, "the hidden page region, reported once").toHaveLength(1);
-    expect(gaps[0]!.ms).toBeGreaterThanOrEqual(450);
-  });
+  }
 });
 
 test.describe("client navigation and table changes", () => {
