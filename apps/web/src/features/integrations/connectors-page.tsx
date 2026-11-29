@@ -69,7 +69,7 @@ export function ConnectorsPage({ canManage }: { canManage: boolean }) {
   }
   return (
     <div className="grid gap-section">
-      <PageHeader title="Open API" description="The provider APIs this app calls: their environments, credentials and operations."
+      <PageHeader title="Integrations" description="The provider APIs this app calls: their environments, credentials and operations."
         actions={canManage ? <Button type="button" variant="create-solid" onClick={() => void create()} disabled={busy} aria-busy={busy || undefined}><Icon icon={busy ? SpinnerIcon : AddIcon} className={busy ? "motion-safe:animate-spin" : undefined} />New connector</Button> : undefined} />
       <OpenApiTabs current="/integrations" />
       <FilterSurface>
@@ -85,7 +85,7 @@ export function ConnectorsPage({ canManage }: { canManage: boolean }) {
                 error={t.loadError ? { title: "Couldn't load connectors", cause: errorText(t.loadError), onRetry: () => void t.query.refetch() } : null}
                 empty={t.state.q
                   ? { icon: ExternalLinkIcon, title: "No connectors match", description: "Change the search, or clear it to see every connector." }
-                  : { icon: ExternalLinkIcon, title: "No connectors yet", description: "A connector appears here once an Open API manager adds one." }} />
+                  : { icon: ExternalLinkIcon, title: "No connectors yet", description: "A connector appears here once an integration manager adds one." }} />
             </Panel>
           )}
         </FilterLayout>

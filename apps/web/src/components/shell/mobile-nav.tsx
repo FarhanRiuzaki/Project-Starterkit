@@ -10,7 +10,7 @@ import { markNavigation } from "./arrival-focus";
 import { usePathname, useSearchParams } from "next/navigation";
 import { type ReactNode, useRef } from "react";
 import { useAuth } from "@/lib/client/auth-context";
-import { activeChild, listsViews, navFor, onItem } from "@/lib/shared/nav";
+import { activeChild, listedChildren, navFor, onItem } from "@/lib/shared/nav";
 import { NavGlyph } from "./nav-icon";
 import { AccountMenu } from "./account-menu";
 import { useNavHref, useNoSpace } from "./sidebar";
@@ -75,9 +75,9 @@ export function MobileNav({ wordmark, space }: { wordmark: ReactNode; space?: Re
                       <span className="min-w-0 flex-1 truncate">{n.label}</span>
                     </Link>
                   </DrawerClose>
-                  {(active || listsViews(n)) && n.children && (
+                  {listedChildren(n, active).length > 0 && (
                     <div className="nav-tree ml-4.5 grid gap-0.5 pl-3">
-                      {n.children!.map((c) => (
+                      {listedChildren(n, active).map((c) => (
                         <DrawerClose key={c.href} asChild>
                           <Link href={c.href} onNavigate={() => markNavigation(c.href)} aria-current={c === child ? "page" : undefined}
                             className={cn("relative flex h-11 items-center gap-3 rounded-md border px-2.5 text-body text-fg-2",
