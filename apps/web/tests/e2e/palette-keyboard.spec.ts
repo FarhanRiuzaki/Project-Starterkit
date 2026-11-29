@@ -346,10 +346,13 @@ test.describe("desktop: persistent sidebar", () => {
 
   test("a new-tab click on another link while the next page loads does not steal focus", async ({ page }) => {
     const { users, roles } = await usersPendingOnRoles(page);
-    const tab = page.context().waitForEvent("page");
-    await roles.click({ modifiers: ["ControlOrMeta"] }); // opens Roles in a new tab; this tab stays on its way to Users
-    await (await tab).close();
-    await expect(page).toHaveURL(/\/$/);
+    // A real ⌘/Ctrl-click, which Next's Link leaves to the browser (a new tab). The tab itself is incidental and, under
+    // load, slow to appear, so a window listener (bubbling, after React's handlers) cancels only that default action.
+    await page.evaluate(() => window.addEventListener("click", (e) => e.preventDefault(), { once: true }));
+    await roles.click({ modifiers: ["ControlOrMeta"] });
+    expect(page.context().pages()).toHaveLength(1);
+    await expect(roles).toBeFocused();
+    await expect(page).toHaveURL(/\/$/); // this tab is still on its way to Users
     await users.arrive();
     await expect(roles).toBeFocused();
   });
