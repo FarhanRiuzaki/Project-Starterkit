@@ -1,7 +1,6 @@
 /** Gate 6 confirmed defects, removed by W2-9 when fixed. No whole-test expected failures.
  * P3b: palette/menu rows are 36px on the baseline; low-priority project touch rule only, not a failure here.
- * Triage note: document title "Create user" differs from h1 "New user"; not a failure here.
- * P5b's independent held-request probe also observed BODY at 600/1200ms in 33 confirmation variants:
+ * Before W2-9, P5b's independent held-request probe also observed BODY at 600/1200ms in 33 confirmation variants:
  * all four bulk actions; list/detail user, role and project deletion; role creation/rename/permissions;
  * permission creation; member/session/trusted-device removal; rules/workflow/connector/credentials draft
  * discard; rules removal; workflow/space archive; saved view; password reset; user deactivation;
@@ -13,15 +12,8 @@
 // Keep measurement IDs stable after a fix: deleting its entry below changes the expectation to zero.
 // Historical signatures can then be removed separately; call sites continue measuring the same criterion.
 export type DefectId = "P1" | "P3a" | "P3c" | "P4" | "P5a" | "P5b" | "P6";
-export const defects: Partial<Record<DefectId, { page: string; state: string; criterion: string; element: string }>> = {
-  P1: { page: "/users", state: "users-pending", criterion: "1.4.3", element: "Users tbody text under data-table.tsx opacity-60" },
-  P3a: { page: "/users", state: "users-bulk", criterion: "44px-hit", element: "More bulk actions: right edge hits Clear selection" },
-  P3c: { page: "/|/approvals", state: "waiting-incomplete", criterion: "44px-touch", element: "Narrow in Waiting for me and All requests links" },
-  P4: { page: "/users", state: "palette-open/query", criterion: "4.1.2", element: "combobox aria-activedescendant is null while an option is selected" },
-  P5a: { page: "/users", state: "bulk-cancel/escape", criterion: "2.4.3", element: "body, after closing desktop Deactivate confirmation" },
-  P5b: { page: "/users", state: "bulk-submit-pending", criterion: "2.4.3", element: "body while POST /api/users/bulk is held (shared ConfirmActionDialog disables its focused submit)" },
-  P6: { page: "/users/new|/users/:id/edit", state: "footer", criterion: "2.4.11", element: "focused form controls entirely covered by sticky FormFooter" },
-};
+// W2-9 fixed P1, P3a, P3c, P4, P5a, P5b and P6 (evidence/impl/W2-9): no open entry, so every measured state expects none.
+export const defects: Partial<Record<DefectId, { page: string; state: string; criterion: string; element: string }>> = {};
 
 export function expectedDefect(id: DefectId, state: string, project: string, theme: string): readonly string[] {
   if (!defects[id]) return [];
