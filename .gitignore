@@ -16,3 +16,6 @@ next-env.d.ts
 .claude/
 __pycache__/
 *.pyc
+
+# Review evidence (screenshots, logs, probe scripts): local only, about 276 MB.
+docs/product-review/evidence/
