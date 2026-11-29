@@ -8,7 +8,7 @@ import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, Dia
 import { Input } from "../ui/input";
 import { Select } from "../ui/select";
 import { type ActionInput, validateActionInput, validateConfirmText } from "../lib/action-input";
-import { activeElement, focusBack } from "./focus-return";
+import { activeElement, focusBack, returnTarget } from "./focus-return";
 
 type Props = {
   open: boolean; onOpenChange: (v: boolean) => void;
@@ -38,7 +38,9 @@ type Props = {
   /**
    * Where focus goes after closing (opened from a menu item that no longer exists, Radix can't return focus itself).
    * Without one, or when it doesn't `preventDefault()`, focus returns to the control that had it when the dialog opened,
-   * else the page's h1 (focusBack): the dialog has no Radix trigger, so Radix alone would leave it on the body.
+   * else the page's h1 (focusBack): the dialog has no Radix trigger, so Radix alone would leave it on the body. When the
+   * opener is gone and this handler didn't prevent the default, the handler decides on its next frame (the row's
+   * section heading, `focusHeadingIfLost`) and the page's h1 is used only if focus is still on the body then.
    */
   onCloseAutoFocus?: (e: Event) => void;
 };
@@ -102,7 +104,16 @@ export function ConfirmActionDialog(p: Props) {
     }}>
       {/* Capped at the viewport: header and footer stay put, the fields scroll (the T4c Open dialog is ~950 px tall). */}
       <DialogContent className="max-h-[calc(100dvh-2rem)] grid-rows-[minmax(0,1fr)]" {...(p.alert ? { role: "alertdialog" } : {})}
-        onCloseAutoFocus={(e) => { p.onCloseAutoFocus?.(e); if (!e.defaultPrevented) { e.preventDefault(); focusBack(opener); } }}>
+        onCloseAutoFocus={(e) => {
+          p.onCloseAutoFocus?.(e);
+          if (e.defaultPrevented) return;
+          e.preventDefault();
+          // The opener is gone (its row went with the action) and the screen has its own handler (focusHeadingIfLost):
+          // that handler picks the place on its next frame; the page heading only if focus is still on the body then.
+          if (p.onCloseAutoFocus && returnTarget(opener) !== opener) {
+            requestAnimationFrame(() => { if (!document.activeElement || document.activeElement === document.body) focusBack(null); });
+          } else focusBack(opener);
+        }}>
         <form onSubmit={submit} noValidate className="flex min-h-0 flex-col">
           {/* 16 + 1 + 3 px keeps the 20 px gap of a dialog that fits; the rule shows only while the body is scrolled. */}
           <DialogHeader className="shrink-0 border-b border-transparent transition-colors duration-(--dur-fast) data-scrolled:border-line" data-scrolled={scrolled || undefined}>
