@@ -149,3 +149,25 @@ test("Approval rules editor: a held Save draft keeps focus on it, one request; a
   await expect(save).not.toHaveAttribute("aria-busy", "true");
   expect(await active(page), "after the failure").toBe("Save draft");
 });
+
+/**
+ * New project with a taken name ("Apollo", the demo seed's): Name gets focus after the failed save, every time. Name sits
+ * in the fieldset that is disabled while saving; the focus used to come from a requestAnimationFrame that could run
+ * before React re-enabled the field (an intermittent miss in projects.spec.ts "duplicate identifies Name"). The answer
+ * is delayed and the CPU slowed 4× to widen that window; the evidence ran this 30 times.
+ */
+test("New project: a taken name focuses Name after the failed save, with a slow answer and a slow CPU", async ({ page }) => {
+  await page.goto("/projects/new");
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
+  await page.route((u) => u.pathname === "/api/projects", async (route) => {
+    if (route.request().method() === "POST") await new Promise((r) => setTimeout(r, 400));
+    await route.continue();
+  });
+  const name = page.getByRole("textbox", { name: "Name", exact: true });
+  await name.fill("Apollo");
+  await page.getByRole("button", { name: "Create project", exact: true }).click();
+  await expect(name).toHaveAttribute("aria-invalid", "true");
+  await expect(name).toBeFocused();
+  await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+});
