@@ -101,11 +101,15 @@ function usePreviousPage(): Previous | null {
       .find((p) => !p.closest("[inert]")); // not a page the Framer layer is fading out (motion/framer.tsx Frozen)
     const root = page?.parentElement;
     if (!page || !root) return null;
-    if (page.querySelector("[data-route-skeleton]")) {
+    const shape = page.querySelector("[data-route-skeleton]");
+    if (shape) {
       // The page region is another loading shape: a navigation started while the previous one was still in its
       // first 150 ms. Its copy of the page before it stays up; this shape claims it as it mounts (showCopy), in the
       // same commit that unmounts the old shape, so the screen never goes blank in between.
-      return up?.holder.isConnected ? { adopt: up.holder } : null;
+      if (up?.holder.isConnected) return { adopt: up.holder };
+      if (shape.classList.contains("invisible")) return null;
+      // The first delay already elapsed: copy the visible loading shape just like a loaded page. Dropping it
+      // while the next shape waits would flash that first shape and expose an empty page region.
     }
     const copy = root.cloneNode(true) as HTMLElement;
     // Same order in both trees: the copy's twin of each scrolled box, to restore its position once the copy is shown.
@@ -144,7 +148,8 @@ function showCopy(previous: Previous): () => void {
     document.body.append(holder);
     for (const [el, top, left] of scrolled) { el.scrollTop = top; el.scrollLeft = left; }
   }
-  if (up && up.holder !== holder) takeDown(up.holder);
+  // A previous copy may already be fading (and no longer owned by `up`). The new copy replaces it atomically.
+  for (const other of document.querySelectorAll("[data-frozen-holder]")) if (other !== holder) other.remove();
   const claim = {};
   up = { holder, claim };
   const release = () => {
@@ -152,9 +157,9 @@ function showCopy(previous: Previous): () => void {
     if (up?.holder === holder) up = null;
     takeDown(holder);
   };
-  // Never longer than the shape's own 150 ms, even if this shape's effects never clean up.
-  const cap = setTimeout(release, (LOADING.delay + LOADING.margin) * 1000);
-  return () => { clearTimeout(cap); queueMicrotask(release); };
+  // Release only when the replacement commits (shown shape or loaded page). A timer can run before React commits
+  // the delayed shape on a busy main thread, fading this copy over an empty page region.
+  return () => { queueMicrotask(release); };
 }
 
 /** What a boundary shows for a page below its own folder: a title and one block, not the shape of a page it isn't. */

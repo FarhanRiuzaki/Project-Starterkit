@@ -154,6 +154,8 @@ test.describe("console", () => {
   test.use({ storageState: AUTH_STATE });
 
   test("no console error or page error on any screen, loaded or navigated to", async ({ page, baseURL }) => {
+    // 21 document loads (each waits for network idle) and eight client navigations: CI has taken 31.4 s.
+    test.setTimeout(60_000);
     const errors = collectErrors(page);
     for (const p of ["/", "/users", "/users/{admin}", "/users/{admin}/edit", "/users/new", "/roles", "/roles/{adminRole}", "/permissions",
       "/audit/activity", "/audit/auth", "/me", "/me/security", "/me/sessions", "/ds", "/ds/foundations", "/ds/components", "/ds/forms", "/ds/feedback", "/ds/data", "/ds/visuals", "/ds/motion"]) {
