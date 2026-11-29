@@ -18,6 +18,8 @@ export type MotionKit = {
 
 const loader = createLoader<MotionKit>(() => import("./framer").then((m) => m.kit));
 const Ctx = createContext<MotionKit | null>(null);
+/** True for the active page, including CSS-only navigation; false while a retained page exits. */
+export const PagePresence = createContext(true);
 
 /**
  * Deferred Framer Motion layer. Renders its children unchanged (same tree before and after load, so nothing

@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useSyncExternalStore } from "react";
+import { useContext, useEffect, useSyncExternalStore } from "react";
+import { PagePresence } from "@starterkit/ui/motion";
 
 /** A breadcrumb after the nav page: a link (`href`) to a parent, or the page itself (last, no href). */
 export type TrailCrumb = { label: string; href?: string };
@@ -16,12 +17,15 @@ const subscribe = (f: () => void) => { subs.add(f); return () => { subs.delete(f
  * top bar reads "Users / Rina Wulandari" on a record. Published after hydration (the top bar renders before the page).
  */
 export function usePublishTrail(path: string, items: TrailCrumb[]) {
+  const present = useContext(PagePresence);
   const key = JSON.stringify(items);
   useEffect(() => {
+    // A retained page can re-enter with the same frozen path and title after another page published its trail.
+    if (!present) return;
     const t: Trail = { path, items: JSON.parse(key) as TrailCrumb[] };
     publish(t);
     return () => { if (trail === t) publish(null); };
-  }, [path, key]);
+  }, [path, key, present]);
 }
 
 /** The crumbs published for `path` (none for another page, on the server and while hydrating). */

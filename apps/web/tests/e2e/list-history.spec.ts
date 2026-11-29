@@ -4,6 +4,36 @@ import { collectErrors } from "./helpers";
 
 test.use({ storageState: AUTH_STATE });
 
+test("rapid Back then Forward republishes the retained detail breadcrumb", async ({ page, isMobile }, info) => {
+  const errors = collectErrors(page);
+  await page.goto("/users?q=citra");
+  const link = page.getByRole("table", { name: "Users", exact: true }).getByRole("link", { name: "Citra Lestari", exact: true });
+  await expect(link).toBeVisible();
+  await page.waitForTimeout(1000);
+  await link.click();
+  const heading = page.getByRole("heading", { name: "Citra Lestari", exact: true });
+  await expect(heading).toBeVisible();
+  const current = page.getByRole("navigation", { name: "Breadcrumb" }).locator('[aria-current="page"]');
+  await expect(current).toHaveText("Citra Lestari");
+  await page.waitForTimeout(1000);
+  const elapsed: number[] = [];
+  for (let i = 0; i < 3; i++) {
+    const start = Date.now();
+    await page.goBack({ waitUntil: "commit" });
+    await page.goForward({ waitUntil: "commit" });
+    elapsed.push(Date.now() - start);
+    await expect(heading).toBeVisible();
+    // Let the exiting list finish: its cleanup must not erase the re-entered detail's publication.
+    await page.waitForTimeout(1000);
+    await expect(current).toHaveText("Citra Lestari");
+    if (!isMobile) await expect(current).toBeVisible(); // phone intentionally shows only the parent crumb
+    await expect(page.locator("[data-shell-header]")).toBeVisible();
+  }
+  await info.attach("round-trip-ms", { body: JSON.stringify(elapsed), contentType: "application/json" });
+  expect(Math.max(...elapsed)).toBeLessThan(100);
+  expect(errors).toEqual([]);
+});
+
 // Dwell on both routes: the deferred crossfade keeps the departing detail alive on Back.
 // Without this pause the CSS-only route change can conceal errors in the retained tree.
 for (const [route, label, term, record] of [

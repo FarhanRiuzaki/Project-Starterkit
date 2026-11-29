@@ -11,7 +11,7 @@ import { animate, AnimatePresence, domMax, LazyMotion, m, MotionConfig, useIsPre
 import { LayoutRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { PathnameContext, SearchParamsContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import { type ReactNode, useContext, useState } from "react";
-import type { MotionKit } from "./layer";
+import { type MotionKit, PagePresence } from "./layer";
 import { DUR, EASE, SHIFT_ENTER, SPRING_FLIP, SPRING_INDICATOR, SPRING_TWEEN } from "./tokens";
 
 function Scope({ children }: { children: ReactNode }) {
@@ -41,11 +41,13 @@ function Frozen({ children }: { children: ReactNode }) {
   // new one may be read, focused or matched (one h1 per page).
   return (
     <div className="grid min-w-0" inert={!present} aria-hidden={present ? undefined : true}>
-      <LayoutRouterContext.Provider value={present ? live : kept.layout}>
-        <PathnameContext.Provider value={present ? pathname : kept.pathname}>
-          <SearchParamsContext.Provider value={present ? search : kept.search}>{children}</SearchParamsContext.Provider>
-        </PathnameContext.Provider>
-      </LayoutRouterContext.Provider>
+      <PagePresence.Provider value={present}>
+        <LayoutRouterContext.Provider value={present ? live : kept.layout}>
+          <PathnameContext.Provider value={present ? pathname : kept.pathname}>
+            <SearchParamsContext.Provider value={present ? search : kept.search}>{children}</SearchParamsContext.Provider>
+          </PathnameContext.Provider>
+        </LayoutRouterContext.Provider>
+      </PagePresence.Provider>
     </div>
   );
 }
