@@ -7,8 +7,9 @@
  * under prefers-reduced-motion, opacity kept), so the app tree never gains or loses a provider.
  */
 import { animate, AnimatePresence, domMax, LazyMotion, m, MotionConfig, useIsPresent } from "motion/react";
-// Internal Next API, pinned to Next 16.3.8: recheck (rename or split context instance) on every Next upgrade.
+// Internal Next APIs, pinned to Next 16.4.5: recheck (rename or split context instance) on every Next upgrade.
 import { LayoutRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import { PathnameContext, SearchParamsContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import { type ReactNode, useContext, useState } from "react";
 import type { MotionKit } from "./layer";
 import { DUR, EASE, SHIFT_ENTER, SPRING_FLIP, SPRING_INDICATOR, SPRING_TWEEN } from "./tokens";
@@ -25,19 +26,26 @@ function Indicator({ layoutId, className, radius }: { layoutId: string; classNam
 
 /**
  * Keeps an exiting page on the route it was rendered for: the App Router swaps the context under `children` on
- * navigation, so without this the old page would re-render as the new one during its exit. The present page
- * always follows the live context (search-param changes, refreshes).
+ * navigation, so without this the old page would re-render as the new one during its exit. Keep the URL contexts
+ * with that tree too: otherwise its table effects can write the arriving page's remembered view using the departing
+ * table's search keys. The present page always follows the live contexts (search-param changes, refreshes).
  */
 function Frozen({ children }: { children: ReactNode }) {
   const live = useContext(LayoutRouterContext);
+  const pathname = useContext(PathnameContext);
+  const search = useContext(SearchParamsContext);
   const present = useIsPresent();
-  const [kept, setKept] = useState(live);
-  if (present && kept !== live) setKept(live);
+  const [kept, setKept] = useState({ layout: live, pathname, search });
+  if (present && (kept.layout !== live || kept.pathname !== pathname || kept.search !== search)) setKept({ layout: live, pathname, search });
   // The exiting copy is inert and hidden from assistive tech: for --dur-exit both pages are in the DOM, and only the
   // new one may be read, focused or matched (one h1 per page).
   return (
     <div className="grid min-w-0" inert={!present} aria-hidden={present ? undefined : true}>
-      <LayoutRouterContext.Provider value={present ? live : kept}>{children}</LayoutRouterContext.Provider>
+      <LayoutRouterContext.Provider value={present ? live : kept.layout}>
+        <PathnameContext.Provider value={present ? pathname : kept.pathname}>
+          <SearchParamsContext.Provider value={present ? search : kept.search}>{children}</SearchParamsContext.Provider>
+        </PathnameContext.Provider>
+      </LayoutRouterContext.Provider>
     </div>
   );
 }
