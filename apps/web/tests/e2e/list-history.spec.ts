@@ -4,7 +4,30 @@ import { collectErrors } from "./helpers";
 
 test.use({ storageState: AUTH_STATE });
 
-test("rapid Back then Forward republishes the retained detail breadcrumb", async ({ page, isMobile }, info) => {
+test("refresh keeps the rows matched to the visible Users search", async ({ page }) => {
+  const errors = collectErrors(page);
+  await page.goto("/users?q=citra");
+  const search = page.getByRole("textbox", { name: "Search users", exact: true });
+  await expect(search).toHaveValue("citra");
+  const rows = page.getByRole("table", { name: "Users", exact: true }).locator("tbody tr");
+  await expect(rows).toHaveCount(5);
+  for (const row of await rows.all()) await expect(row).toContainText(/citra/i);
+  const keys = await rows.evaluateAll(items => items.map(row => row.getAttribute("data-key")));
+  const response = page.waitForResponse(r => {
+    const url = new URL(r.url());
+    return url.pathname === "/api/users" && url.searchParams.get("q") === "citra" && r.ok();
+  });
+  await page.getByRole("button", { name: "Refresh now", exact: true }).filter({ visible: true }).click();
+  await response;
+  await expect(search).toHaveValue("citra");
+  await expect(page).toHaveURL(/\/users\?q=citra$/);
+  await expect(rows).toHaveCount(5);
+  await expect.poll(() => rows.evaluateAll(items => items.map(row => row.getAttribute("data-key")))).toEqual(keys);
+  for (const row of await rows.all()) await expect(row).toContainText(/citra/i);
+  expect(errors).toEqual([]);
+});
+
+test("rapid Back then Forward republishes the retained detail breadcrumb", async ({ page, isMobile }) => {
   const errors = collectErrors(page);
   await page.goto("/users?q=citra");
   const link = page.getByRole("table", { name: "Users", exact: true }).getByRole("link", { name: "Citra Lestari", exact: true });
@@ -16,12 +39,21 @@ test("rapid Back then Forward republishes the retained detail breadcrumb", async
   const current = page.getByRole("navigation", { name: "Breadcrumb" }).locator('[aria-current="page"]');
   await expect(current).toHaveText("Citra Lestari");
   await page.waitForTimeout(1000);
-  const elapsed: number[] = [];
   for (let i = 0; i < 3; i++) {
-    const start = Date.now();
-    await page.goBack({ waitUntil: "commit" });
-    await page.goForward({ waitUntil: "commit" });
-    elapsed.push(Date.now() - start);
+    // Issue Forward in the mutation that marks the retained detail inert, before its exit can finish.
+    // A runner's wall-clock speed must not decide whether this exercises re-entry.
+    await heading.evaluate(element => new Promise<void>((resolve, reject) => {
+      const retained = element.closest("[data-page-swap]")?.firstElementChild;
+      if (!(retained instanceof HTMLElement)) { reject(new Error("The detail must use the deferred page transition")); return; }
+      const observer = new MutationObserver(() => {
+        if (!retained.inert) return;
+        observer.disconnect();
+        history.forward();
+        resolve();
+      });
+      observer.observe(retained, { attributes: true, attributeFilter: ["inert"] });
+      history.back();
+    }));
     await expect(heading).toBeVisible();
     // Let the exiting list finish: its cleanup must not erase the re-entered detail's publication.
     await page.waitForTimeout(1000);
@@ -29,8 +61,6 @@ test("rapid Back then Forward republishes the retained detail breadcrumb", async
     if (!isMobile) await expect(current).toBeVisible(); // phone intentionally shows only the parent crumb
     await expect(page.locator("[data-shell-header]")).toBeVisible();
   }
-  await info.attach("round-trip-ms", { body: JSON.stringify(elapsed), contentType: "application/json" });
-  expect(Math.max(...elapsed)).toBeLessThan(100);
   expect(errors).toEqual([]);
 });
 

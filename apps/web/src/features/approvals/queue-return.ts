@@ -8,7 +8,8 @@
 // request page is left for that queue (a link to it, Back to it, the return after a decision), used up on the next
 // arrival there however long that takes, and dropped when the request page is left for anywhere else.
 import { usePathname } from "next/navigation";
-import { type MouseEvent, type RefObject, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { type MouseEvent, type RefObject, useContext, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { PagePresence } from "@starterkit/ui/motion";
 
 const KEY = "approvals:return";
 
@@ -86,12 +87,12 @@ function leaveFor(requestId: string, to: string, back = false) {
 
 /**
  * On the request page: arms or drops the way back as the navigation starts (a link, Back), not when the page
- * unmounts: the page transition keeps it on screen while the queue already mounts. A navigation without a link (the
- * page search, a shortcut) is seen when the page unmounts: unless it was armed and the address is that queue, the way
- * back goes.
+ * unmounts: the page transition keeps it on screen while the queue already mounts. Cleanup also checks the actual
+ * destination: Next's earlier popstate listener can unmount this page before our listener gets the same event.
  */
 export function useLeaveMark(requestId: string) {
-  useEffect(() => {
+  // Back is valid as soon as the request commits; a passive effect can subscribe after that first interaction.
+  useLayoutEffect(() => {
     // popstate comes after the address changed: it is where Back went
     const onPop = () => leaveFor(requestId, location.pathname + location.search, true);
     const onClick = (e: globalThis.MouseEvent) => {
@@ -105,9 +106,11 @@ export function useLeaveMark(requestId: string) {
     return () => {
       window.removeEventListener("popstate", onPop);
       document.removeEventListener("click", onClick, true);
-      // gone (this page is no longer the address) anywhere but the queue it was armed for: the way back goes
+      // Next can commit Back (and run this cleanup) before onPop. Preserve and arm that return rather than drop it.
       const r = queueReturnFor(requestId), here = location.pathname + location.search;
-      if (r && location.pathname !== `/approvals/${requestId}` && !(r.leaving && sameQueue(r.url, here))) write(null);
+      if (!r || location.pathname === `/approvals/${requestId}`) return;
+      if (sameQueue(r.url, here)) { if (!r.leaving) leave(requestId, true); }
+      else write(null);
     };
   }, [requestId]);
 }
@@ -119,34 +122,35 @@ export function useLeaveMark(requestId: string) {
 export function useQueueReturn(settled: boolean, rows: readonly { id: string }[], root: RefObject<HTMLElement | null>) {
   const done = useRef(false);
   // the queue can stay mounted behind the request page (the page transition), so "once" is once per visit
-  const onQueue = usePathname() === "/approvals";
-  useEffect(() => {
+  const present = useContext(PagePresence);
+  const onQueue = usePathname() === "/approvals" && present;
+  useLayoutEffect(() => {
     if (!onQueue) { done.current = false; return; }
     if (done.current || !settled || !root.current) return;
-    done.current = true;
     // next task: React renders a Back navigation inside Next's popstate listener, before the request page's listener
     // has marked it left
-    let fired = false;
+    let frame: number | undefined;
     const timer = setTimeout(() => {
-      fired = true;
       const r = read(), here = location.pathname + location.search;
-      if (!r?.leaving || !sameQueue(r.url, here) || !root.current) return;
-      write(null);
-      if (!r.back) window.scrollTo({ top: r.scrollY, behavior: "instant" });
+      if (!r?.leaving || !sameQueue(r.url, here) || !root.current) { done.current = true; return; }
       const page = (u: string) => new URL(u, "http://q").searchParams.get("page") ?? "1";
       const id = focusTarget(r, rows.map((x) => x.id), page(r.url) === page(here));
       // within the queue: the request page may still be on screen during the transition
-      const row = id ? root.current.querySelector<HTMLElement>(`tr[data-key="${CSS.escape(id)}"] a[href]`) : null;
-      const target = row ?? root.current.querySelector<HTMLElement>("[data-slot=page-header] h1");
       // the transition keeps the queue invisible (not focusable) until the old page lets go: try each frame, 2 s at most
       let frames = 120;
       const tryFocus = () => {
+        // The data can settle before DataTable's minimum skeleton duration ends. Wait for the expected row's DOM;
+        // the heading is a fallback only when the settled data says no row remains.
+        const row = id ? root.current?.querySelector<HTMLElement>(`tr[data-key="${CSS.escape(id)}"] a[href]`) : null;
+        const target = id ? row : root.current?.querySelector<HTMLElement>("[data-slot=page-header] h1");
+        if (target && !r.back) window.scrollTo({ top: r.scrollY, behavior: "instant" });
         target?.focus({ preventScroll: r.back || !row });
-        if (target && document.activeElement !== target && --frames > 0) requestAnimationFrame(tryFocus);
+        if (target && document.activeElement === target) { write(null); done.current = true; }
+        else if (--frames > 0) frame = requestAnimationFrame(tryFocus);
       };
       tryFocus();
     });
-    // rows that change before it ran: run again with them
-    return () => { clearTimeout(timer); if (!fired) done.current = false; };
+    // A new visit or result cancels the old attempt; do not consume its return before focus has actually landed.
+    return () => { clearTimeout(timer); if (frame !== undefined) cancelAnimationFrame(frame); };
   }, [onQueue, settled, rows, root]);
 }
