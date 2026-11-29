@@ -100,6 +100,7 @@ From the assessments and reviews, all low severity:
 - Bulk deactivate toast says "2 updated, 0 skipped".
 - The Users search hint is clipped at 390 px.
 - A capped Home offers two links to the same queue.
+- Back from a request opened from Home's "Waiting for me" panel leaves focus on the body; the return to the same row works only from the approval queue (`queue-return.ts`). Observed on the demo build of `5faf6f6`, not classified.
 - Palette and menu rows are 36 px against the kit's 44 px touch rule (O15).
 - The sidebar overflows by 30 px with a space and the catalog on (20 px on the baseline).
 - Denied and unknown pages are distinguishable (O12; a property of the baseline).
