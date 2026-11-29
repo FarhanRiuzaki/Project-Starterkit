@@ -120,6 +120,8 @@ From the assessments and reviews, all low severity:
 
 Nothing was merged into `main`. No pull request was opened. Nothing was deployed or published. The integration branch `FarhanRiuzaki/major` was pushed and CI was run on it manually, both by the sponsor's authorization of 2026-11-29. Whether and how this branch reaches `main` is the sponsor's decision.
 
+After this assessment, on 2026-11-29, the sponsor instructed the merge into `main`; see O20 in `06-gate-decisions.md`. The paragraph above describes the state at the gate.
+
 ## 9. If the initiative continues
 
 Both agents named the same first step, and I agree: one real validation session (a screen-reader pass with the W2-7 script, and two operators on the E1 to E3 protocol). It is the only way any criterion earns an 8, and it unblocks wave 3. After it: records and recent items in the palette; approver attention beyond Home (a sidebar count, optional mail).
