@@ -57,7 +57,6 @@ export function deferredOverlay<M extends OverlayImpl>(kind: OverlayKind, slot: 
         intent.current = null;
         if (!m) return;
         switched.current = true;
-        refocus.current = twinEl.current != null && twinEl.current === document.activeElement;
         keyOpen.current = how === "key";
         setState(previous => ({ impl: m, openWith: previous.openWith ?? how }));
       });
@@ -70,7 +69,9 @@ export function deferredOverlay<M extends OverlayImpl>(kind: OverlayKind, slot: 
     useEffect(() => { if (openWith != null) ask?.(true); }, [openWith]); // eslint-disable-line react-hooks/exhaustive-deps -- once per honoured press
     const value = useMemo<Ctx<M>>(() => ({
       impl,
-      twin: (el: HTMLElement | null) => { twinEl.current = el; },
+      // Decided when React detaches the stand-in (before it leaves the page), not when the chunk resolved: React commits
+      // the switch a few ms later, and focus may arrive on or leave the stand-in in between.
+      twin: (el: HTMLElement | null) => { if (el) twinEl.current = el; else refocus.current = twinEl.current === document.activeElement; },
       real: (el: HTMLElement | null) => { if (el && refocus.current) { refocus.current = false; el.focus(); } },
       open: (how: OpenHow) => {
         // Preload may have queued a closed handoff while this stand-in still handles the key. Transfer that
@@ -79,7 +80,6 @@ export function deferredOverlay<M extends OverlayImpl>(kind: OverlayKind, slot: 
           const loaded = loader.get();
           if (loaded) {
             intent.current = null;
-            refocus.current = twinEl.current != null && twinEl.current === document.activeElement;
             keyOpen.current = how === "key";
             setState({ impl: loaded, openWith: how });
             return;
