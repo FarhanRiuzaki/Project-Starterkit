@@ -128,10 +128,21 @@ const save = (name: string, data: unknown) => {
   writeFileSync(MEASUREMENTS, JSON.stringify({ ...all, [name]: data }, null, 2));
 };
 
-/** Lets late loads, CSS-delayed reveals and the minimum visible time play out, then closes any open interval. */
+/**
+ * How long a loading state still on after the settle wait may take to end before it counts as stuck. Network idle is
+ * blind to CPU work: on a slow runner (4x throttle) hydration can outlast it, and a below-the-fold chart starts its
+ * recharts chunk (charts/lazy.tsx, through LazyMount) only after hydration, so its skeleton legitimately ends after it.
+ */
+const LATE_LOAD_MS = 5000;
+
+/**
+ * Lets late loads, CSS-delayed reveals and the minimum visible time play out, then closes any open interval: one
+ * still on then gets LATE_LOAD_MS to end; one still on after that is stuck.
+ */
 async function settle(page: Page) {
   await page.waitForLoadState("networkidle");
   await page.waitForTimeout(800);
+  await page.waitForFunction(() => !window.__flicker.open, null, { timeout: LATE_LOAD_MS }).catch(() => {});
   return page.evaluate(() => {
     const st = window.__flicker;
     if (st.open) st.intervals.push({ at: Math.round(st.open.at), ms: -1, path: st.open.path, what: `${st.open.what} (still on)` });
