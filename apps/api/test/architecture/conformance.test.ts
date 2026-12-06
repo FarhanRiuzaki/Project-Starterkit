@@ -240,6 +240,9 @@ type Allow = {
  * one record and needs no entry; every other GET pages through pageQuery.
  */
 const NON_LIST_GETS: Record<string, string> = {
+  "GET /v1/notifications/stream": "recipient-only SSE invalidation stream, not a paged list",
+  "GET /v1/notifications/summary": "the caller's bounded unread count and read-all snapshot",
+  "GET /v1/notifications/preferences": "the caller's notification preferences",
   "GET /v1/dashboard": "summary numbers; its recent list is fixed at 5",
   "GET /v1/me": "the signed-in user",
   "GET /v1/approval-triggers": "the triggers the modules registered in code (a handful per module), each with its binding",
@@ -256,6 +259,9 @@ const IN_HANDLER_GATES: Record<string, string> = {
 };
 /** Non-GET routes that change no record of the activity log's kind (an auth step, a viewer's own list preference), so they record no entry. */
 const NO_ACTIVITY: Record<string, string> = {
+  "PATCH /v1/notifications/:id": "recipient-owned read/archive state; no business record changes",
+  "POST /v1/notifications/read-all": "recipient-owned read state bounded by a signed snapshot",
+  "PUT /v1/notifications/preferences": "the caller's notification delivery and motion preferences",
   "POST /v1/me/reauth": "proves the user again on this session (stamps reauth_at); an auth step, and the sign-in log has no event for it",
   "POST /v1/me/views": "saves the caller's own named list view: a viewer preference like the prefs cookie, seen by no one else",
   "DELETE /v1/me/views/:id": "deletes the caller's own saved list view: a viewer preference, seen by no one else",

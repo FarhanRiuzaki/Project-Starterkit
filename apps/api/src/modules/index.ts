@@ -1,11 +1,12 @@
 import { Elysia } from "elysia";
-import { approvalsController, registerTriggers } from "./approvals";
+import { approvalsController, registerTriggers, workflowNotifications } from "./approvals";
 import { auditController } from "./audit";
 import { authController } from "./auth";
 import { dashboardController } from "./dashboard";
 import { healthController, type Pingable } from "./health";
 import { integrationsController } from "./integrations";
 import { meController } from "./me";
+import { notificationsController, registerNotifications } from "./notifications";
 import { oauthController } from "./oauth";
 import { projectsController, projectTriggers } from "./projects";
 import { rbacController } from "./rbac";
@@ -22,11 +23,13 @@ export type AppDeps = { db?: Pingable };
  */
 export const modules = (deps: AppDeps = {}) => {
   registerTriggers(projectTriggers());
+  registerNotifications(workflowNotifications());
   return new Elysia()
     .use(healthController(deps.db))
     .use(authController())
     .use(oauthController())
     .use(meController())
+    .use(notificationsController())
     .use(rbacController())
     .use(usersController())
     .use(auditController())

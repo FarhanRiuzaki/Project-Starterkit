@@ -44,6 +44,39 @@ beforeEach(async () => {
 });
 
 describe("the library", () => {
+  it("audit keeps the complete saved and discarded workflow after its rows are gone", async () => {
+    const w = await made("");
+    const spec = { name: "Expense review", levels: [{ name: "Finance", groups: [{ roles: ["Admin"], users: [], need: { kind: "any" } }] }] };
+    expect((await call("PATCH", `/v1/workflows/${w.id}/draft`, { token: t.m1, body: { spec } })).status).toBe(200);
+    const discarded = await call("POST", `/v1/workflows/${w.id}/draft/discard`, { token: t.m1 });
+    expect(discarded.status).toBe(200);
+    expect(await discarded.json()).toBeNull();
+    expect((await call("GET", `/v1/workflows/${w.id}`, { token: t.m1 })).status).toBe(404);
+    const entries = await db.select().from(activity).where(eq(activity.targetId, w.id)).orderBy(activity.at, activity.id);
+    expect(entries.map(e => e.action)).toEqual(["workflow.create", "workflow.save", "workflow.discard"]);
+    expect(entries[0]!.after).toMatchObject({ spec: { name: "", levels: approvers } });
+    expect(entries[1]).toMatchObject({ targetLabel: spec.name, before: { spec: { name: "", levels: approvers } }, after: { spec } });
+    expect(entries[2]).toMatchObject({ targetLabel: spec.name, before: { id: w.id, name: spec.name, version: 1, status: "draft", spec, maker: { name: "Admin User" } }, after: null });
+    const persisted = await json<{ target: { label: string }; before: unknown }>(call("GET", `/v1/audit/activity/${entries[2]!.id}`, { token: t.sa }));
+    expect(persisted.target.label).toBe(spec.name);
+    expect(persisted.before).toEqual(entries[2]!.before);
+    const csv = await call("GET", `/v1/audit/activity?targetType=workflow&targetId=${w.id}&format=csv`, { token: t.sa });
+    expect(csv.status).toBe(200);
+    expect(await csv.text()).toContain("Finance");
+  });
+
+  it("discarding a renamed draft records that draft's name and definition while the published workflow stays", async () => {
+    const w = await made("Live name");
+    await publish(w.id);
+    await call("POST", `/v1/workflows/${w.id}/draft`, { token: t.m1 });
+    const spec = { name: "Proposed name", levels: approvers };
+    await call("PATCH", `/v1/workflows/${w.id}/draft`, { token: t.m1, body: { spec } });
+    await call("POST", `/v1/workflows/${w.id}/draft/discard`, { token: t.m1 });
+    const entries = await db.select().from(activity).where(eq(activity.targetId, w.id)).orderBy(activity.at, activity.id);
+    expect(entries.at(-1)).toMatchObject({ targetLabel: "Proposed name", before: { name: "Proposed name", workflowName: "Live name", version: 2, spec } });
+    expect((await json<WorkflowDetailDto>(call("GET", `/v1/workflows/${w.id}`, { token: t.m1 }))).name).toBe("Live name");
+  });
+
   it("workflow.view reads, workflow.manage edits; a body is read after the guard", async () => {
     expect((await call("GET", "/v1/workflows")).status).toBe(401);
     expect((await call("GET", "/v1/workflows", { token: t.viewer })).status).toBe(403);

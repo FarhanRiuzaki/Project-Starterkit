@@ -19,6 +19,7 @@ import { BulkToolbar, type BulkToolbarState } from "./bulk-toolbar";
  * - Card: radius 16, --card, 1 px line, padding 16 (`flush` = no padding, e.g. a table: the table is
  *   the card, its header row sits on the tray tint). The card grows (`flex-1`) so siblings in a row share height.
  * - `footnote`: caption under the card (StaleNote, sources), padding 8 12.
+ * - `notice`: information before the content, inset 12 on every side in a flush card; otherwise 12 below it.
  * - `variant="flat"`: card only inside an existing floating dialog; the header then sits inside the card.
  * - `cards`: render several cards side by side inside one tray (KPI strip, legend cards): pass the cards as
  *   children and set `cards` so no outer card wraps them.
@@ -34,10 +35,11 @@ import { BulkToolbar, type BulkToolbarState } from "./bulk-toolbar";
 /** The heading a Panel titles itself with: h2, or h3 inside a PageZone (whose title is the h2). */
 export const PanelHeading = createContext<"h2" | "h3">("h2");
 
-export function Panel({ title, description, actions, children, flush, className, icon, count, footnote, variant = "tray", tone, cards, bodyClassName, legend, toolbar, bulk, collapsible }: {
+export function Panel({ title, description, actions, children, flush, className, icon, count, footnote, notice, variant = "tray", tone, cards, bodyClassName, legend, toolbar, bulk, collapsible }: {
   title?: ReactNode; description?: ReactNode; actions?: ReactNode; children?: ReactNode; flush?: boolean; className?: string;
   icon?: IconData; count?: number | string; footnote?: ReactNode; variant?: "tray" | "flat"; cards?: boolean; bodyClassName?: string;
   legend?: readonly LegendItem[]; toolbar?: ReactNode; tone?: "quiet";
+  notice?: ReactNode;
   /** Replace the header controls in its existing footprint; the normal header alone determines its height. */
   bulk?: BulkToolbarState;
   collapsible?: { open: boolean; onOpenChange: (open: boolean) => void; what: string };
@@ -70,14 +72,15 @@ export function Panel({ title, description, actions, children, flush, className,
   );
   const shownHeader = bulk ? <BulkToolbar bulk={bulk} className={variant === "tray" ? "bg-tray" : "bg-card"}>{header}</BulkToolbar> : header;
   const foot = footnote && <div className="px-4 pt-2 pb-1.5 text-caption text-fg-3">{footnote}</div>;
+  const content = notice ? <><div data-slot="panel-notice" className={flush && !cards ? "p-3" : "pb-3"}>{notice}</div>{children}</> : children;
   if (variant === "flat") {
     return (
       <section className={cn("flex min-w-0 flex-col rounded-lg border border-line bg-card", className)}>
         {shownHeader}
-        <div className={cn("min-w-0 flex-1", !flush && "p-card", flush && "overflow-hidden rounded-b-lg", bodyClassName)}>{children}</div>
+        <div className={cn("min-w-0 flex-1", !flush && "p-card", flush && "overflow-hidden rounded-b-lg", bodyClassName)}>{content}</div>
         {foot}
       </section>
     );
   }
-  return <CardSurface header={shownHeader} footer={foot} className={cn(quiet && "bg-transparent", className)} bodyClassName={bodyClassName} flush={flush} cards={cards}>{children}</CardSurface>;
+  return <CardSurface header={shownHeader} footer={foot} className={cn(quiet && "bg-transparent", className)} bodyClassName={bodyClassName} flush={flush} cards={cards}>{content}</CardSurface>;
 }

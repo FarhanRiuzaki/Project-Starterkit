@@ -10,7 +10,7 @@ export const INTERNAL_COPY = "The server hit an unexpected error. Try again; if 
 export type BackendInit = {
   method?: string; body?: BodyInit | null; contentType?: string; token?: string | null; challenge?: string | null;
   /** The browser's request (or a server component's headers): client IP and user agent for the API. */
-  req?: { headers: Headers };
+  req?: { headers: Headers; signal?: AbortSignal };
 };
 
 /** No answer at all (refused, reset): safe to send a GET again. A timeout is a DOMException and is not retried. */
@@ -34,8 +34,13 @@ export async function backend(path: string, init: BackendInit = {}): Promise<Res
   if (init.token) headers.set("Authorization", `Bearer ${init.token}`);
   if (init.challenge) headers.set("X-Auth-Challenge", init.challenge);
   if (init.contentType) headers.set("Content-Type", init.contentType);
-  // ponytail: the 10 s also covers streaming the answer body, so a CSV export slower than that is cut off; give CSV a separate, longer timeout if exports grow.
-  const signal = AbortSignal.timeout(10_000);
+  // Only the notification SSE read may outlive the normal 10 s deadline. Its handshake is still bounded,
+  // its body has a 6 minute ceiling (API rotates at 5), and a disconnected browser aborts the upstream read.
+  const streaming = method === "GET" && path.split("?")[0] === "/v1/notifications/stream";
+  const handshake = new AbortController();
+  const handshakeTimer = streaming ? setTimeout(() => handshake.abort(), 10_000) : undefined;
+  const signal = AbortSignal.any([AbortSignal.timeout(streaming ? 360_000 : 10_000), handshake.signal,
+    ...(init.req?.signal ? [init.req.signal] : [])]);
   const send = () => fetch(c.API_BASE_URL + path, { method, headers, body: init.body ?? null, signal, cache: "no-store", redirect: "manual" });
   try {
     try {
@@ -48,7 +53,7 @@ export async function backend(path: string, init: BackendInit = {}): Promise<Res
     const err = e instanceof Error ? { name: e.name, message: e.message, code: (e.cause as { code?: string } | undefined)?.code } : { name: typeof e };
     log.error({ err, method, path: path.split("?")[0], requestId }, "api unreachable");
     return apiError(500, "internal", INTERNAL_COPY);
-  }
+  } finally { clearTimeout(handshakeTimer); }
 }
 
 /** `backend` for a JSON read: the status, and the parsed body of a 2xx answer (else null). */
@@ -87,5 +92,6 @@ export function relay(res: Response): Response {
     const v = res.headers.get(h);
     if (v) headers.set(h, v);
   }
+  if (headers.get("content-type")?.startsWith("text/event-stream")) headers.set("X-Accel-Buffering", "no");
   return new Response(res.body, { status: res.status, headers });
 }

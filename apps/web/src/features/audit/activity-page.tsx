@@ -3,6 +3,7 @@
 import { useSearchParams } from "next/navigation";
 import { Avatar, type Column, FilterChecks, Truncate } from "@starterkit/ui/ds";
 import { LogIcon } from "@starterkit/ui/ui/icons";
+import { activityHighlights } from "@starterkit/shared/audit-readable";
 import { actionLabel } from "@starterkit/shared/audit";
 import { validActivityExactFilters } from "@starterkit/shared/audit-investigation";
 import type { ActivityDto } from "@starterkit/shared/contracts/audit";
@@ -23,6 +24,7 @@ const COLUMNS: Column<ActivityDto>[] = [
     <span className="flex min-w-0 max-w-56 items-center gap-2.5"><Avatar name={r.actor.name} seed={r.actor.id} /><Truncate title={r.actor.name}>{r.actor.name}</Truncate></span>
   ) },
   { key: "action", header: "Action", sortable: true, mobile: "title", cell: (r) => actionLabel(r.action) },
+  { key: "changes", header: "What changed", mobile: "meta", cell: (r) => <p className="max-w-72 min-w-40 text-body-sm text-fg-2 wrap-anywhere">{activityHighlights(r.action, r.before, r.after)}</p> },
   { key: "target", header: "Target", cell: (r) => (
     <span className="grid max-w-64 min-w-0"><Truncate title={r.target.label}>{r.target.label}</Truncate><span className="text-caption text-fg-3">{r.target.type}</span></span>
   ) },
@@ -34,9 +36,9 @@ export function ActivityPage() {
   const search = useSearchParams();
   return (<ActivityEntryLoader entry={entry}>{(entryNotice, pendingEntry) =>
     <AuditTable<ActivityDto, ActivityFilters> title="Activity log" noun="activity entries" icon={LogIcon} table={ACTIVITY_TABLE}
-      description="Changes to users, roles, permissions, profiles and projects."
+      description="Who changed what across the application, with the recorded details."
       columns={COLUMNS} rowLabel={(r) => `${actionLabel(r.action)}, ${r.target.label}`}
-      emptyHint="Entries appear here when someone changes a user, role, permission, profile or project."
+      emptyHint="Entries appear here when someone makes a recorded change in the application."
       filterFields={[{ key: "action", label: "Action", multiple: true, format: actionLabel }]}
       filters={(f, set, facets) => <FilterChecks label="Action" value={f.action} options={withCounts(ACTIONS, facets?.action)} onChange={(action) => set({ action })} />}
       exactFilters={{ values: exactFilterSummary(search), fields: EXACT_FILTER_FIELDS, clearPatch: exactFilterClearPatch, valid: validActivityExactFilters(search) }}

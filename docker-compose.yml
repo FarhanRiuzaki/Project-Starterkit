@@ -36,6 +36,7 @@ services:
     command: ["sh", "-c", "bun run db:migrate && bun run db:seed"]
     environment:
       MIGRATION_DATABASE_URL: ${MIGRATION_DATABASE_URL:?set in .env.compose}
+      APP_DB_ROLE: starterkit_app
       DATABASE_URL: ${DATABASE_URL:?set in .env.compose}
       SEED_SUPERADMIN_NAME: ${SEED_SUPERADMIN_NAME:-}
       SEED_SUPERADMIN_EMAIL: ${SEED_SUPERADMIN_EMAIL:-}
@@ -71,6 +72,24 @@ services:
       APPLE_PRIVATE_KEY: ${APPLE_PRIVATE_KEY:-}
       # Open API connectors on the organisation's own network (apps/api/.env.example); empty = public addresses only.
       INTEGRATION_PRIVATE_CIDRS: ${INTEGRATION_PRIVATE_CIDRS:-}
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    restart: unless-stopped
+
+  worker:
+    image: starterkit-api:local
+    command: ["bun", "src/worker.ts"]
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?set in .env.compose}
+      DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:?set in .env.compose}
+      API_HOST: 0.0.0.0
+      WORKER_HEALTH_PORT: 4100
+    healthcheck:
+      test: ["CMD", "bun", "-e", "fetch('http://127.0.0.1:4100/healthz').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      start_period: 10s
+      retries: 3
     depends_on:
       migrate: { condition: service_completed_successfully }
     restart: unless-stopped

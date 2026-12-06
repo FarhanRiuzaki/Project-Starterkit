@@ -167,6 +167,10 @@ const VISIBLE = "space_visible(space_id)";
  * space row only in its space's scope. A stale entry fails.
  */
 const GLOBAL_OR_SPACE: Record<string, string> = {
+  notification_events: "durable intents from global and space modules",
+  notification_items: "personal inbox spanning accessible global and space events; recipient checked by the service",
+  notification_deliveries: "scoped external delivery ledger",
+  notification_attempts: "attempts inherit their delivery scope, enforced by an invoker trigger",
   approval_requests: "the approvals inbox pages global and space requests together; a space request is seen only in its space's scope",
   approval_decisions: "a request's decisions, with its space (null for a global request)",
 };

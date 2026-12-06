@@ -646,6 +646,7 @@ tests: §3.7.
 - Title `title-3` (14/600) with a 16 px fg-2 icon; optional count pill; actions right. A tray may hold 2–4 cards side by side
   with a 4 px gap (KPI strip, legend cards).
 - Tables: the table **is** the card (header row on the card top uses `--tray`, rows `--card`).
+- Information above a table goes in `Panel notice`, which gives it 12 px clearance on all four sides inside a flush card. In a padded card it adds only 12 px below the notice; `Notice` itself has no external margins. This also applies to stale-data notices in shared detail tables.
 - Every standalone content card, including login, forms and Home summaries, uses the outer tray. `flat` is reserved for content already enclosed by a floating dialog.
 - `tone="quiet"`: a history region (run history, activity, past decisions), last on the page (Summary → Act →
   History): no tray fill (the 1 px line stays), the title in fg-2; the card inside is unchanged.
@@ -681,10 +682,9 @@ wider than its tile")
 Active direction: **FIL-DES-004 / DEC-019** rail/refresh, **FIL-DES-003 / DEC-018** anchor, DEC-017 live multi.
 List toolbar: pass the record search key, visible label, placeholder and optional length limit as `FilterLayout.search`. The list toolbar renders it against the same debounced URL filter state (beside Filters on phones, in the Panel header from md); the deferred Filters panel holds the remaining fields. Filters shows and announces its applied count from one; at zero it has no badge and is named Filters. Phone list refresh is supplied through `ToolbarProvider`; the header keeps one row on those routes. Row action triggers remain visible at rest. `BulkToolbarState.actions` measures the actual button labels against available header width and moves actions into More bulk actions when they do not fit; the existing header alone sets the height.
 
-Module lists share FilterLayout. From `md`, collapsed rail is48 px wide and **hugs its content**, with py12/gap12:
-sidebar toggle16, filter16, optional CountBadge18, vertical Filters box44 (Inter14/500/line20). Center items with at
-least4 px side clearance. Reference156 px with badge /126 without is derived from content/padding/border, not a fixed
-height. No full-height/min-height track, bottom constraint or empty stretch on collapsed rail.
+Module lists share FilterLayout. When no non-search filter fields or controls are supplied, omit the launcher/panel and its reserved end clearance from the initial render; FilterSurface notices and result cards use the full width. Search and active search chips stay in the toolbar/results. Empty result sets or zero selected values do not hide configured filter categories. From `md`, collapsed rail is48 px wide and **hugs its content**, with py12/gap12:
+sidebar toggle16 and filter16 sit together in an inset white/card-colour section, with its own line border and radius-md. The outer rail follows Panel's tray + card pattern: tray-colour background, line border and p4; its narrow shape retains radius-lg. Below the icon card, CountBadge18 and the vertical Filters box44 (Inter14/500/line20) share the same tray area, gap12/py12. The badge uses action/action-fg (black/white in light mode), also in the expanded header. No overlay shadow or separate flat colour strip; total height comes from content, padding and borders.
+No full-height/min-height track, bottom constraint or empty stretch on collapsed rail.
 
 For the RIGHT filter, expand-left uses SidebarCollapseIcon (PanelLeftOpenIcon); expanded collapse-right uses
 SidebarExpandIcon (PanelLeftCloseIcon). Their aliases describe the left navigation, so preserve the action's physical
@@ -692,7 +692,7 @@ direction and accessible name. No generic chevrons. Phone Close remains X.
 
 Rail/panel start **at the first visible content surface after the nearest local PageHeader, with no added gap**.
 A preceding Notice/KPI counts; hidden siblings do not. Use the outer card/table region, not thead or global header.
-Nested design system demos without a local PageHeader (`/ds/data`) use their own results. Maintain constant64 px end clearance so rail
+Nested design system demos without a local PageHeader (`/ds/data`) use their own results. Maintain constant64 px end clearance (48 px rail + 16 px gap); the rail sits at the owning surface's right edge without an extra outward offset, so rail
 cannot cover row actions. Expansion320 adds no further gutter/reflow; desktop is nonmodal without scrim/inert/trap.
 Expanded header stays fixed, body scrolls, bottom clearance16. Saved views, Columns and Export stay in the Panel toolbar.
 
@@ -881,6 +881,7 @@ under the field stays free for what to pick. A Combobox's clear ✕ and a chip's
 hover, Down soft fill): removing reads as removing.
 
 ### 5.13 Empty, error, loading, stale (the five states)
+- **Notice tones:** `info` (default) = blue, `warn` = amber, `success` = green, `error` = red, `progress` = blue with a spinner. Every tone uses the existing semantic soft/ink pair and an ink-tinted border in both themes. Each has a distinct icon and a screen-reader tone label; only progress animates, and reduced motion stops it. Static notices do not announce; `live` opts into a polite status update. Use success for a completed action, error for a failed action, warning for stale/incomplete data or a risk, and info for facts or access explanations. `/ds/data` shows all five.
 - **Loading**: shimmer skeletons in the final shape (§7.2): text bars 10 px radius 4, chart = gridlines + 3 ghost
   bars, table = header + 8 rows.
 - **Empty**: inside the card, centred, 20 px icon in a 40 px `--tray` circle, `title-3` + `body-sm` fg-3, one ghost
@@ -1452,3 +1453,9 @@ the new page is ready and crossfades. Back from the app (back-forward cache) dro
   with 2 px offset visible on every surface. `--fg-4` never carries information.
 - Keyboard: ⌘K reaches every page; one tab stop per card; roving focus in segmented controls and tabs; chart
   tooltips open on focus; every chart offers "View as table".
+
+### Notification bell di header
+
+Shell menerima slot notifikasi dari layout, sesudah search, sehingga tidak mengimpor feature. Tombol tetap terlihat ketika inbox kosong, ukuran visual 32 px sama dengan kontrol header lain, hit area coarse-pointer 44 px dari base.css, badge jumlah unread maksimum `99+`. Hanya ikon yang berayun dengan token motion ketika unread > 0; badge diam. Reduced motion dan preferensi Pause bell motion mematikan ayunan. Membuka panel tidak menandai item sebagai read. Panel memakai Popover bersama, state unread/all/archived, paging, tindakan read/unread/archive/restore, error + retry, dan empty state. Warna serta ukuran mengikuti token light/dark; status tidak disampaikan lewat warna saja.
+
+Audit memakai `Segmented` untuk Comparison/JSON, perbandingan responsif dari snapshot generik, dan `JsonView` memakai token kode SqlEditor. Notification filter memakai `Segmented`, empty/error memakai `EmptyState`/`ErrorState`, dan motion memakai `Switch`. Tidak ada override kontrol menjadi 44 px pada desktop; touch target ditangani fondasi bersama.

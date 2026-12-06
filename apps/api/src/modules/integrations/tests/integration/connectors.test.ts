@@ -70,6 +70,11 @@ describe("connectors", () => {
     expect(r.status).toBe(409);
     expect((await err(r)).message).toContain("This draft is Admin User's");
     expect((await json<ConnectorDetailDto>(call("GET", `${C}/${c.id}`, { token: t.m1 }))).open).toMatchObject({ version: 1, status: "draft" });
+    const discarded = await call("POST", `${C}/${c.id}/draft/discard`, { token: t.m1 });
+    expect(discarded.status).toBe(200);
+    expect(discarded.headers.get("content-type")).toContain("application/json");
+    expect(await discarded.json()).toBeNull();
+    expect((await call("GET", `${C}/${c.id}`, { token: t.m1 })).status).toBe(404);
   });
 
   it("secrets: replaced per environment, encrypted, never answered or logged", async () => {

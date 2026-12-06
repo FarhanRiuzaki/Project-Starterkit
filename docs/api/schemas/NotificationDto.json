@@ -1,0 +1,85 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "NotificationDto",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "type": {
+      "type": "string"
+    },
+    "module": {
+      "type": "string"
+    },
+    "category": {
+      "type": "string",
+      "enum": [
+        "action_required",
+        "activity",
+        "system",
+        "security"
+      ]
+    },
+    "title": {
+      "type": "string"
+    },
+    "body": {
+      "type": "string"
+    },
+    "href": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "spaceId": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "spaceName": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "createdAt": {
+      "type": "string"
+    },
+    "readAt": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "archivedAt": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "version": {
+      "type": "integer",
+      "minimum": -9007199254740991,
+      "maximum": 9007199254740991
+    }
+  },
+  "required": [
+    "id",
+    "type",
+    "module",
+    "category",
+    "title",
+    "body",
+    "href",
+    "spaceId",
+    "spaceName",
+    "createdAt",
+    "readAt",
+    "archivedAt",
+    "version"
+  ],
+  "additionalProperties": false
+}

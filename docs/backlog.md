@@ -227,3 +227,7 @@ Urutan milestone: kontrak+oracle/desain paralel → API/shared tests → UI/hand
 NEXT-AUD-002 diterima untuk penggunaan lokal pada kandidat R2 runtime4f29f9d4455c…afc966e/product71796c397906…1d96ec8/buildvw_fJi0Zpw9N0jU-Y-2sr. Developer1619workspace tests+18browser, QA API188+3probes+shared27 dan R2 browser18replay+10ownprobes+2finalsettled checks lulus; point userhistory terpisah juga lulus. Designer scoped visual accepted. AUD2-DES-001 Closed/verified; kegagalan dan koreksi oracle/evidence R1 tetap tercatat. Root binding711source/5761compiled/15PNG+51QAartifacts dan exactbudget22 terverifikasi tanpa mismatch.
 
 Risiko tersisa: headroomActivity3B/Users35B/Auth258B, lima kegagalan CI main42502573858 masih backlog terpisah. Ini local feature acceptance, bukan fullCI green atau release distribusi/produksi. Frontend host3000/API4000 dipertahankan, tanpa commit/merge/push. Prioritas yang diusulkan berikutnya tetap CI-DEV/CI-QA DEC-024 sebelum invitation lifecycle; tidak otomatis menjalankan batch lain dari penyelesaian ini.
+
+## Notification hub — tindak lanjut 6 Desember 2026
+
+Implementasi in-app mencakup header bell, integrasi workflow, dan SSE same-origin dengan reconnect/resync (tanpa polling browser). Fase berikutnya tetap mengikuti `notification-center-design.md`: email dengan attempt ledger dan unknown-outcome handling; konsol operasional/replay dan reconciliation; retention purge; benchmark p95 serta load/restore drills sebelum klaim enterprise SLO. Tidak ada email yang dikirim oleh implementasi tahap in-app.

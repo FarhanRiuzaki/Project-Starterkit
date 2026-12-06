@@ -30,7 +30,7 @@ const NOTICE_LINK = "relative font-medium text-fg underline underline-offset-2 f
 export function IncompleteNotice({ narrow }: { narrow: ReactNode }) {
   const c = WAITING_COPY.incomplete;
   return (
-    <Notice>
+    <Notice tone="warn">
       <span className="font-medium text-fg">{c.title}.</span> {c.description}{" "}
       <span className="inline-flex flex-wrap gap-x-3">{narrow}<Link href={ALL_REQUESTS_HREF} className={NOTICE_LINK}>All requests</Link></span>
     </Notice>
@@ -65,10 +65,8 @@ export function WaitingForMe() {
   if (state === "empty") return <Line><span>{WAITING_COPY.empty.title}.</span>{open}</Line>;
   const rows = d.items.slice(0, HOME_ROWS);
   return (
-    <Panel flush icon={SuccessIcon} title={WAITING_LABEL} count={waitingCount(d)} description={d.total > HOME_ROWS ? `The ${HOME_ROWS} oldest` : undefined} actions={open}>
-      {state === "incomplete" && (
-        <div className="p-3"><IncompleteNotice narrow={<Link href={WAITING_HREF} className={NOTICE_LINK}>Narrow in {WAITING_LABEL}</Link>} /></div>
-      )}
+    <Panel flush icon={SuccessIcon} title={WAITING_LABEL} count={waitingCount(d)} description={d.total > HOME_ROWS ? `The ${HOME_ROWS} oldest` : undefined} actions={open}
+      notice={state === "incomplete" && <IncompleteNotice narrow={<Link href={WAITING_HREF} className={NOTICE_LINK}>Narrow in {WAITING_LABEL}</Link>} />}>
       {rows.length > 0 && (
         <DataTable label={WAITING_LABEL} rowHeight="identity" columns={HOME_COLUMNS} rows={rows} rowKey={(r) => r.id} loading={false}
           empty={{ icon: SuccessIcon, ...WAITING_COPY.empty }} />

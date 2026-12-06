@@ -179,3 +179,12 @@ export const CONNECTOR_CALLS: TableDef<CallFilters> = {
   spec: { sorts: CALL_SORTS, defaultSort: "-startedAt", search: ["q"], filters: { q: text(200), connector: uuidOnly, environment: multiChoice(), outcome: multiChoice(), origin: multiChoice(), start: timeExpression, end: timeExpression, from: isoDate, to: isoDate } },
   params: ({ start, end, from, to, ...rest }) => ({ ...rest, ...(resolveTimeRange({ start, end }, Date.now()) ? { start, end } : customRange({ from, to }) ?? { from: appDate(Date.now()), to: appDate(Date.now()) }) }),
 };
+
+/** Global inbox: keys shared by the shell prefetch and recipient-owned client reads. */
+export const NOTIFICATIONS_KEY = ["notifications"] as const;
+export const NOTIFICATION_SUMMARY = { key: [...NOTIFICATIONS_KEY, "summary"] as const, url: "/api/notifications/summary" };
+export const NOTIFICATION_PREFERENCES = { key: [...NOTIFICATIONS_KEY, "preferences"] as const, url: "/api/notifications/preferences" };
+export const notificationInbox = (state: "all" | "unread" | "archived", page: number) => {
+  const url = `/api/notifications?${new URLSearchParams({ state, page: String(page), pageSize: "15", sort: "-createdAt" })}`;
+  return { key: [...NOTIFICATIONS_KEY, url], url };
+};

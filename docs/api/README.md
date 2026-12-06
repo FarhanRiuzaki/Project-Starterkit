@@ -365,7 +365,7 @@ endpoint adds to the guard's 401/403 and the 400 for an invalid body or query.
 | POST | `/api/workflows/{id}/draft` | `workflow.manage` | none (a new draft from the live version) | [WorkflowDetailDto](schemas/WorkflowDetailDto.json) | `not_found`, `invalid_state` (archived, or one is open) |
 | PATCH | `/api/workflows/{id}/draft` | `workflow.manage`, the draft's maker | [SaveChainBody](schemas/SaveChainBody.json) (autosave; unchanged = no entry) | [WorkflowDetailDto](schemas/WorkflowDetailDto.json) | `not_found`, `invalid_state`, `duplicate` |
 | POST | `/api/workflows/{id}/draft/submit` | `workflow.manage` | none (named, every group naming someone) | [WorkflowDetailDto](schemas/WorkflowDetailDto.json) | `not_found`, `invalid_state` |
-| POST | `/api/workflows/{id}/draft/discard` | `workflow.manage` | none (a workflow never published goes with it) | [WorkflowDetailDto](schemas/WorkflowDetailDto.json), or `null` | `not_found`, `invalid_state` |
+| POST | `/api/workflows/{id}/draft/discard` | `workflow.manage` | none (a workflow never published goes with it; its definition remains in the activity snapshot) | [WorkflowDetailDto](schemas/WorkflowDetailDto.json), or JSON `null` | `not_found`, `invalid_state` |
 | POST | `/api/workflows/{id}/review/approve` | `workflow.manage`, not its maker (a Superadmin's own by `override` with a reason) | [ReviewVersionBody](schemas/ReviewVersionBody.json) | [WorkflowDetailDto](schemas/WorkflowDetailDto.json) | `not_found`, `self_approval`, `invalid_state`, `duplicate` |
 | POST | `/api/workflows/{id}/review/reject` | `workflow.manage`, not its maker | [ReviewVersionBody](schemas/ReviewVersionBody.json) (`comment` required) | [WorkflowDetailDto](schemas/WorkflowDetailDto.json) | `not_found`, `self_approval`, `invalid_state`, `bad_request` |
 | POST | `/api/workflows/{id}/archive` | `workflow.manage` | none | [WorkflowDetailDto](schemas/WorkflowDetailDto.json) | `not_found`, `invalid_state` (a binding picks it) |
@@ -430,6 +430,23 @@ endpoint adds to the guard's 401/403 and the 400 for an invalid body or query.
 | GET | `/api/audit/activity/{id}` | `audit.view` | none | [ActivityDto](schemas/ActivityDto.json), retained entry independent of list range/filter/page | `not_found` (invalid UUID, missing or purged) |
 | GET | `/api/audit/auth` | `audit.view` | [AuthLogQuery](schemas/AuthLogQuery.json) | [AuthLogPage](schemas/AuthLogPage.json), or CSV with `format=csv` | none |
 | GET | `/api/audit/auth/facets` | permission `audit.view` | the list's filters (paging and `sort` ignored) | [FacetsDto](schemas/FacetsDto.json): per filter (`event`, `method`), per value, the rows the list would show with that value, counted with the other filters applied but its own | `bad_request` |
+
+### Notifications
+
+The caller owns every inbox operation (`guard: null`); the server accepts no recipient ID. Counts, reads and changes recheck the notification type's visibility and space membership. Workflow submit notifies other managers; publish/reject notifies the maker. Event creation and the business mutation commit together, then the job worker delivers each recipient's inbox item once. In-app updates use a same-origin SSE stream; the browser does not poll the inbox. Email delivery is not enabled.
+
+| Method | Endpoint | Permission | Request | Response | Errors |
+| --- | --- | --- | --- | --- | --- |
+| GET | `/api/notifications` | signed in | [NotificationListQuery](schemas/NotificationListQuery.json) | [NotificationPage](schemas/NotificationPage.json) | 400, 401 |
+| GET | `/api/notifications/stream` | signed in | — | SSE `sync` (refetch inbox), `session-ended`; keepalive comments | 401, 403, 429 |
+| GET | `/api/notifications/summary` | signed in | — | [NotificationSummaryDto](schemas/NotificationSummaryDto.json) | 401 |
+| GET | `/api/notifications/preferences` | signed in | — | [NotificationPreferencesDto](schemas/NotificationPreferencesDto.json) | 401 |
+| PUT | `/api/notifications/preferences` | signed in | [UpdateNotificationPreferencesBody](schemas/UpdateNotificationPreferencesBody.json) | [NotificationPreferencesDto](schemas/NotificationPreferencesDto.json) | 400, 401, 409 |
+| POST | `/api/notifications/read-all` | signed in | [ReadNotificationsBody](schemas/ReadNotificationsBody.json) | `{ changed: number }` | 400, 401 |
+| GET | `/api/notifications/{id}` | signed in | — | [NotificationDto](schemas/NotificationDto.json) | 401, 404 |
+| PATCH | `/api/notifications/{id}` | signed in | [UpdateNotificationBody](schemas/UpdateNotificationBody.json) | `{ ok: true }` | 400, 401, 404, 409 |
+
+An item mutation supplies its last-seen version. Conflicting read/unread choices return 409; repeating the already-applied action succeeds. Mark-all-read uses the recipient-bound encrypted snapshot from the summary, expires after one hour, and leaves subsequently delivered items unread. Archived/expired or inaccessible items do not count. A notification preference change is compare-and-set too. Recipient read/archive state and preferences are personal state and do not write business activity entries.
 
 ## Seed data
 

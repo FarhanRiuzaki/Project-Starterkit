@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "NotificationDeliveryDto",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "eventId": {
+      "type": "string"
+    },
+    "type": {
+      "type": "string"
+    },
+    "channel": {
+      "type": "string",
+      "const": "email"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "pending",
+        "sending",
+        "accepted",
+        "retry_wait",
+        "unknown",
+        "failed",
+        "suppressed",
+        "expired"
+      ]
+    },
+    "attempts": {
+      "type": "integer",
+      "minimum": -9007199254740991,
+      "maximum": 9007199254740991
+    },
+    "code": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "createdAt": {
+      "type": "string"
+    },
+    "nextAttemptAt": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "eventId",
+    "type",
+    "channel",
+    "status",
+    "attempts",
+    "code",
+    "createdAt",
+    "nextAttemptAt"
+  ],
+  "additionalProperties": false
+}

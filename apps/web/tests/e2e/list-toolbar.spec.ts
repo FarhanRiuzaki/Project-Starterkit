@@ -18,9 +18,17 @@ test("record search is visible, named, URL owned and retained through empty and 
     [`/spaces/${space.id}/members`, "Search members", "q", "Super"],
   ]) {
     await page.goto(route!);
+    const searchOnly = ["/roles", "/workflows", "/integrations", `/spaces/${space.id}/members`].includes(route!);
     const filters = page.getByRole("button", { name: "Filters", exact: true });
-    await expect(filters).toBeVisible();
-    await expect(filters.locator('[data-slot="count-badge"]')).toHaveCount(0);
+    if (searchOnly) {
+      await expect(page.locator('[data-slot="filter-panel-trigger"]')).toHaveCount(0);
+      const surface = (await page.locator('[data-slot="filter-surface"]').boundingBox())!;
+      const results = (await page.locator('[data-slot="filter-results"]').boundingBox())!;
+      expect(results.width).toBeCloseTo(surface.width, 1);
+    } else {
+      await expect(filters).toBeVisible();
+      await expect(filters.locator('[data-slot="count-badge"]')).toHaveCount(0);
+    }
     const input = page.getByRole("textbox", { name: label, exact: true });
     await expect(input).toBeVisible(); await expect(input).toHaveAccessibleName(label!);
     await expect(page.locator('[data-slot="record-search"]:visible label')).toHaveText(label!);
@@ -28,8 +36,13 @@ test("record search is visible, named, URL owned and retained through empty and 
     const request = page.waitForRequest(r => r.method() === "GET" && new URL(r.url()).pathname.startsWith("/api/") && new URL(r.url()).searchParams.get(parameter!) === term);
     await input.fill(term!); await request;
     await expect.poll(() => new URL(page.url()).searchParams.get(parameter!)).toBe(term);
-    await expect(page.getByRole("button", { name: "Filters, 1 applied", exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Filters, 1 applied", exact: true }).locator('[data-slot="count-badge"]')).toHaveText("1");
+    if (searchOnly) {
+      await expect(page.locator('[data-slot="filter-panel-trigger"]')).toHaveCount(0);
+      await expect(page.locator('[data-slot="filter-active-summary"]')).toBeVisible();
+    } else {
+      await expect(page.getByRole("button", { name: "Filters, 1 applied", exact: true })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Filters, 1 applied", exact: true }).locator('[data-slot="count-badge"]')).toHaveText("1");
+    }
     await expectNoHorizontalScroll(page);
   }
   await page.goto("/users");

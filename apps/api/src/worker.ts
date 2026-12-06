@@ -3,7 +3,9 @@
 import { loadWorkerConfig } from "./kernel/config";
 import { closeJobs, type JobHandler, type QueueName, startWorker, workerAlive } from "./kernel/jobs";
 import { log } from "./kernel/log";
-import { workerClient } from "./kernel/worker-db";
+import { workflowNotifications } from "./modules/approvals";
+import { notificationHandlers, registerNotifications } from "./modules/notifications";
+import { workerDb, workerClient } from "./kernel/worker-db";
 
 const { API_HOST, WORKER_HEALTH_PORT } = loadWorkerConfig(process.env);
 
@@ -11,7 +13,8 @@ const { API_HOST, WORKER_HEALTH_PORT } = loadWorkerConfig(process.env);
  * The job handlers, on the worker's pool (kernel/worker-db.ts `workerDb`): a module exports `<module>Handlers(workerDb)`
  * and it is spread in here; schedules (`scheduleEvery`) go right after startWorker. None yet.
  */
-const HANDLERS: Partial<Record<QueueName, JobHandler>> = {};
+registerNotifications(workflowNotifications());
+const HANDLERS: Partial<Record<QueueName, JobHandler>> = notificationHandlers(workerDb);
 
 const stopWorker = await startWorker(HANDLERS);
 // 200 while the queue loops are alive (fetched within 60 s or holding a job), else 503; anything else 404.

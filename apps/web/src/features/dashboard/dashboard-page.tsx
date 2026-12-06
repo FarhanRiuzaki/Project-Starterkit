@@ -57,7 +57,7 @@ export function DashboardPage({ attention }: { attention?: ReactNode }) {
     <div className="grid gap-section">
       <PageHeader title="Dashboard" description="Users, sessions and sign-ins across the app." />
       {attention}
-      {q.isPlaceholderData && <Notice live>Updating the selected period…</Notice>}
+      {q.isPlaceholderData && <Notice tone="progress" live>Updating the selected period…</Notice>}
       {q.error && d && <Notice tone="warn" live>Couldn&apos;t refresh the dashboard; showing the numbers loaded before. {errorText(q.error)}</Notice>}
 
       {q.error && !d ? (

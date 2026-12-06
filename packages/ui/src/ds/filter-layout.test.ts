@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, createElement as h, useState } from "react";
+import { act, createElement as h, Fragment, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { FilterLayout, FILTER_EXTERNAL_CHANGE } from "./filter-layout";
@@ -69,6 +69,9 @@ describe("live FilterLayout", () => {
     expect(input).not.toBeNull();
     expect(document.querySelector(`label[for="${input.id}"]`)?.textContent).toBe("Search users");
     expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.querySelector('[data-slot="filter-panel-trigger"]')).toBeNull();
+    expect(document.querySelector('[data-filter-controls]')).toBeNull();
+    expect(document.querySelector('[data-slot="filter-layout"]')?.classList.contains("md:pr-16")).toBe(false);
     vi.useFakeTimers();
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "Alex");
@@ -76,6 +79,27 @@ describe("live FilterLayout", () => {
     });
     await act(async () => { vi.advanceTimersByTime(300); });
     expect(apply).toHaveBeenCalledExactlyOnceWith({ q: "Alex", status: "" }, { history: "replace" });
+  });
+  it("empty conditional fragments remove the rail and clearance; configured categories remain when no values are selected", async () => {
+    const host = document.createElement("div"); document.body.append(host); root = createRoot(host);
+    const view = (available: boolean) => h(FilterLayout, {
+      values: defaults, defaults, fields, onApply: vi.fn(),
+      search: { key: "q", label: "Search", placeholder: "Search" },
+      filters: () => h(Fragment, null, available && h("input", { "aria-label": "Status" })),
+      children: ({ isOpen }) => h("div", null, h(Toolbar, { children: null }), isOpen ? "Open" : "Closed"),
+    });
+    await act(async () => root!.render(view(false)));
+    expect(document.querySelector('[data-filter-controls]')).toBeNull();
+    expect(document.querySelector('[data-slot="filter-panel-trigger"]')).toBeNull();
+    await act(async () => root!.render(view(true)));
+    expect(document.querySelector('[data-filter-controls]')).not.toBeNull();
+    await openFilters();
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+    await act(async () => root!.render(view(false)));
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.querySelector('[data-slot="filter-panel-trigger"]')).toBeNull();
+    await act(async () => root!.render(view(true)));
+    expect(document.querySelector('[data-slot="filter-panel-trigger"]')?.getAttribute("aria-expanded")).toBe("false");
   });
   it("starts collapsed with an independent launcher and applied-option badges/chips", async () => {
     await render({ q: "Alex", status: selectionState(["active", "inactive"]) });

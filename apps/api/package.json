@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "bun --watch src/index.ts",
     "start": "bun src/index.ts",
+    "dev:worker": "bun --watch src/worker.ts",
     "worker": "bun src/worker.ts",
     "typecheck": "tsc --noEmit",
     "test": "bun test",

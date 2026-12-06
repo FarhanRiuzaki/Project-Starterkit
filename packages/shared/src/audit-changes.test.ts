@@ -75,4 +75,15 @@ describe("activity presentation from recorded evidence", () => {
     expect(activityChangeText("user.update", { name: "A" }, { name: "B" })).toBe("Name: A → B");
     expect(activityChangeText("permission.create", null, { created: ["user.new"] })).toBe("Permissions added: user.new");
   });
+  it("a discarded workflow keeps its recorded definition and identity as values, not changes to missing data", () => {
+    const spec = { name: "Expense review", levels: [{ name: "Finance", groups: [] }] };
+    const result = present("workflow.discard", { name: "Expense review", version: 2, spec }, null);
+    expect(result.heading).toBe("Values before discard");
+    expect(result.rows).toEqual([
+      { key: "name", label: "Name", kind: "value", value: "Expense review" },
+      { key: "version", label: "Version", kind: "value", value: "2" },
+      { key: "spec", label: "Definition", kind: "value", value: JSON.stringify(spec, null, 2) },
+    ]);
+    expect(activityChangeText("workflow.discard", { name: "Expense review", spec }, null)).toContain("Finance");
+  });
 });

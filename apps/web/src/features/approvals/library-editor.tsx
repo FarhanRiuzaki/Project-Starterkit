@@ -2,7 +2,7 @@
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { BlockedButton, Failure, Field, Notice, Panel, Segmented, StatusChip } from "@starterkit/ui/ds";
 import { useDelayedFlag } from "@starterkit/ui/motion";
 import { formatTime } from "@starterkit/ui/lib/format";
@@ -22,13 +22,11 @@ import { DetailNotFound } from "@/components/detail-not-found";
 import { api, errorText, isNotFound, retryUnlessNotFound } from "@/lib/client/api";
 import { APPROVALS_KEY, WORKFLOW_PEOPLE, workflowDetail } from "@/lib/shared/queries";
 import { emptyGroups, Levels } from "./levels-editor";
-import { unsaved } from "@/lib/shared/autosave";
+import { useWorkflowAutosave } from "./use-workflow-autosave";
 import { ReviewPanel } from "@/components/review-panel";
 import { LIBRARY_EDITOR_SHAPE } from "./shapes";
 import { UsedBy } from "./used-by";
 import { statusChip } from "@/lib/shared/categories";
-
-type Save = { state: "idle" | "saving" | "saved" | "error"; at?: number; error?: string };
 
 /**
  * One workflow (DEC-052): its name and chain beside Used by. The live version reads only; a workflow manager starts a
@@ -71,36 +69,24 @@ export function LibraryEditor({ id }: { id: string }) {
     else document.getElementById("wf-name")?.focus();
   };
 
-  const [save, setSave] = useState<Save>({ state: "idle" });
-  const saving = useDelayedFlag(save.state === "saving");
-  const [savedBody, setSavedBody] = useState<string | null>(null);
-  const body = JSON.stringify({ spec: { ...spec, name: spec.name.trim() } });
-  const pending = editing && view === "open" && unsaved(body, savedBody, JSON.stringify({ spec: draft!.spec }));
-  useEffect(() => {
-    if (!editing || view !== "open") return;
-    // an incomplete draft (no name yet, a group naming nobody) saves too: nothing typed is lost; sending checks it
-    if (!unsaved(body, savedBody, JSON.stringify({ spec: draft!.spec }))) return;
-    const t = setTimeout(async () => {
-      setSave({ state: "saving" });
-      try {
-        await api(`/api/workflows/${encodeURIComponent(id)}/draft`, { method: "PATCH", body });
-        setSavedBody(body);
-        setSave({ state: "saved", at: Date.now() });
-      } catch (e) { setSave({ state: "error", error: errorText(e) }); }
-    }, 700);
-    return () => clearTimeout(t);
-  }, [spec, editing, view, savedBody]); // eslint-disable-line react-hooks/exhaustive-deps -- the draft and url follow `editing` and `id`
-
   const [busy, setBusy] = useState<string | null>(null);
-  async function run(label: string, path: string, body: object | undefined, done: string): Promise<boolean> {
+  const body = JSON.stringify({ spec: { ...spec, name: spec.name.trim() } });
+  const autosave = useWorkflowAutosave({ id, source, body, loadedBody: JSON.stringify({ spec: draft?.spec }), enabled: editing && view === "open", busy: !!busy });
+  const { save, pending } = autosave;
+  const saving = useDelayedFlag(save.state === "saving");
+
+  async function run(label: string, path: string, requestBody: object | undefined, done: string): Promise<boolean> {
     setBusy(label);
+    autosave.stop();
     try {
-      const next = await api<WorkflowDetailDto | null>(`/api/workflows/${encodeURIComponent(id)}${path}`, { method: "POST", ...(body ? { body: JSON.stringify(body) } : {}) });
+      if (editing && view === "open" && (path === "/draft/discard" || path === "/draft/submit")) await autosave.flush();
+      else await autosave.settle();
+      const next = await api<WorkflowDetailDto | null>(`/api/workflows/${encodeURIComponent(id)}${path}`, { method: "POST", ...(requestBody ? { body: JSON.stringify(requestBody) } : {}) });
       void qc.invalidateQueries({ queryKey: APPROVALS_KEY });
       toast(done);
       if (!next) { router.push(list); return true; } // a never-published workflow went with its draft
       qc.setQueryData(d.key, next);
-      setSavedBody(null);
+      autosave.reset();
       return true;
     } catch (e) { toast.error(errorText(e)); return false; } finally { setBusy(null); }
   }
@@ -115,7 +101,9 @@ export function LibraryEditor({ id }: { id: string }) {
   const more: HeaderAction[] = [
     ...(draft && w.canEdit ? [{
       label: "Discard draft", destructive: true as const,
-      confirm: { title: `Discard draft ${draft.version}`, description: w.published ? "The changes in this draft go. The live version keeps approving requests." : "This workflow was never published: it goes with its draft.", actionLabel: "Discard draft", onConfirm: async () => { await run("discard", "/draft/discard", undefined, "Draft discarded."); } },
+      confirm: { title: `Discard draft ${draft.version}`, description: w.published ? "The changes in this draft go. The live version keeps approving requests." : "This workflow was never published: it goes with its draft.", actionLabel: "Discard draft", onConfirm: async () => {
+        if (!await run("discard", "/draft/discard", undefined, "Draft discarded.")) throw new Error("The draft could not be saved or discarded. Check the save status and try again.");
+      } },
     }] : []),
     ...(w.canEdit && w.published && !w.archived ? [{
       label: "Archive workflow", destructive: true as const,
@@ -125,11 +113,11 @@ export function LibraryEditor({ id }: { id: string }) {
   const named = new Map(w.people.map((p) => [p.id, p.name ?? "A removed user"]));
   for (const u of users.data?.items ?? []) named.set(u.id, u.name);
   const options = { people: [...named].map(([pid, pname]) => ({ id: pid, name: pname })), roles: w.roles };
-  const readOnly = !(editing && view === "open");
+  const readOnly = !(editing && view === "open") || !!busy;
 
   return (
     <div className="grid gap-section">
-      <PageHeader title={(!readOnly && name.trim()) || w.name}
+      <PageHeader title={(editing && view === "open" && name.trim()) || w.name}
         description={`${levels.length} ${levels.length === 1 ? "level" : "levels"} · approves in order, every group in a level must approve`}
         status={<>
           <StatusChip health={status.health} label={status.label} />

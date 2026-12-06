@@ -18,6 +18,11 @@ vi.mock("@/lib/client/api", () => ({
   api: async (url: string, init?: { method?: string; body?: string }) => {
     calls.push({ url, init });
     if (url.startsWith("/api/users")) return { items: [], total: 0, page: 1, pageSize: 100 };
+    if (init?.method === "PATCH") {
+      const { spec } = JSON.parse(init.body!) as { spec: { name: string; levels: Level[] } };
+      detail = { ...detail, name: spec.name || detail.name, open: { ...detail.open!, spec } };
+      return detail;
+    }
     return init?.method ? null : detail;
   },
   errorText: (e: unknown) => String(e), isNotFound: () => false, retryUnlessNotFound: () => false,

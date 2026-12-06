@@ -3,6 +3,7 @@
 // just the pool keys when it loads (`loadDbConfig`).
 import { drizzle } from "drizzle-orm/bun-sql";
 import { client } from "../../kernel/db";
+import { closeJobs } from "../../kernel/jobs";
 import { log } from "../../kernel/log";
 import { migrateJobs, migrationSql, resetSchema } from "../migrate";
 import { seedApprovalDemo } from "./approvals";
@@ -36,6 +37,7 @@ try {
     log.info("demo seed done");
   }
 } finally {
+  await closeJobs();
   await raw.close();
   await client.close();
 }

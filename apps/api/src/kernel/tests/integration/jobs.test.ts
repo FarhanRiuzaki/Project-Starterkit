@@ -45,6 +45,23 @@ beforeEach(async () => {
 });
 
 describe("job kernel", () => {
+  it("notification jobs wake the worker on commit instead of waiting for its fallback poll", async () => {
+    let runs = 0;
+    const stop = await startWorker({ [QUEUES.notificationFanout]: async () => { runs++; } }, { pollingSeconds: 30 });
+    try {
+      // Let the initial empty fetch finish, then enqueue between the 30 second fallback polls.
+      await Bun.sleep(300);
+      await expect(db.transaction(async tx => {
+        await enqueue(QUEUES.notificationFanout, {}, { key: "push-rollback", tx });
+        throw new Error("rollback");
+      })).rejects.toThrow("rollback");
+      expect(runs).toBe(0);
+      await db.transaction(tx => enqueue(QUEUES.notificationFanout, {}, { key: "push-commit", tx }));
+      await until(() => runs === 1, 2000);
+      expect(runs).toBe(1);
+    } finally { await stop(); }
+  });
+
   it("two enqueues with the same key while the first is queued: the second returns null (merged)", async () => {
     const first = await enqueue(Q, { n: 1 }, { key: "cfg-a" });
     expect(first).toBeString();

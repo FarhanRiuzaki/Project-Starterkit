@@ -14,14 +14,14 @@ import { ListToolbarProvider, TopBar } from "./top-bar";
  * and the nav read the viewer from `useAuth`. `space` / `drawerSpace`: the space switcher (a feature, so the layout
  * passes it in) under the logo in the sidebar and in the phone drawer.
  */
-export function AppShell({ children, space, drawerSpace }: { children: ReactNode; space?: ReactNode; drawerSpace?: ReactNode }) {
+export function AppShell({ children, space, drawerSpace, notifications }: { children: ReactNode; space?: ReactNode; drawerSpace?: ReactNode; notifications?: ReactNode }) {
   return (
     <div className="app-shell flex min-h-svh bg-bg px-safe">
       <a href="#content" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-card focus:px-3 focus:py-2 focus:shadow-overlay">Skip to content</a>
       {/* Mark 28 px in the 64 px rail; wordmark 104 px in the 248 px sidebar header. */}
       <Sidebar space={space} mark={<SunnyGoMark className="size-7" />} wordmark={<SunnyGoWordmark className="w-26" />} />
       <div className="animate-shell-sheet my-2 mr-2 ml-2 flex min-h-sheet min-w-0 flex-1 flex-col rounded-xl bg-sheet ring-1 ring-line max-md:m-0 max-md:min-h-svh max-md:rounded-none max-md:ring-0 print:m-0 print:ring-0">
-        <TopBar space={drawerSpace} mark={<SunnyGoMark className="size-7" />} wordmark={<SunnyGoWordmark className="w-26" />} />
+        <TopBar notifications={notifications} space={drawerSpace} mark={<SunnyGoMark className="size-7" />} wordmark={<SunnyGoWordmark className="w-26" />} />
         <main id="content" className="flex min-w-0 flex-1 flex-col px-section pt-section pb-zone max-md:px-gutter max-md:pt-gutter print:p-0">
           <ListToolbarProvider><div className="grid w-full min-w-0 gap-section">{children}</div></ListToolbarProvider>
         </main>

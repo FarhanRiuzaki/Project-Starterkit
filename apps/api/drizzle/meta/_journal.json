@@ -120,6 +120,20 @@
       "when": 1795843333661,
       "tag": "0016_approvals_space_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1796491219731,
+      "tag": "0017_notifications",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796491279913,
+      "tag": "0018_notification_rls",
+      "breakpoints": true
     }
   ]
 }

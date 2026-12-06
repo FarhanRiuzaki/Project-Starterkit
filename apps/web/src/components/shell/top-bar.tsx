@@ -26,7 +26,7 @@ export function ListToolbarProvider({ children }: { children: ReactNode }) {
 
 /** Shared navbar: breadcrumb, scoped calendar range, refresh and search.
  * Phone list controls live in the list toolbar; dashboard and sessions retain their header controls. */
-export function TopBar({ mark, wordmark, space }: { mark: ReactNode; wordmark: ReactNode; space?: ReactNode }) {
+export function TopBar({ mark, wordmark, space, notifications }: { mark: ReactNode; wordmark: ReactNode; space?: ReactNode; notifications?: ReactNode }) {
   const path = usePathname();
   const { perms, showcase } = useAuth();
   const navHref = useNavHref();
@@ -56,6 +56,7 @@ export function TopBar({ mark, wordmark, space }: { mark: ReactNode; wordmark: R
         </TooltipTrigger>
         <TooltipContent side="bottom" className="xl:hidden">{SEARCH}</TooltipContent>
       </Tooltip>
+      {notifications}
     </div>
   );
 }

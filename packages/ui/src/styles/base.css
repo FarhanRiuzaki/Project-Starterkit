@@ -594,13 +594,14 @@ details[open]::details-content { block-size: auto; opacity: 1; }
 /* A short viewport gets the same compact filter launcher in SSR and hydration.
    Expanded panel scrolling still uses its actual owning surface on explicit open. */
 @media (min-width: 768px) and (max-height: 399px) {
-  .filter-rail { height: 2.75rem; }
+  .filter-rail { height: 2.75rem; padding: 0; background: var(--card); }
   .filter-rail-button {
     height: 100%;
     flex-direction: column;
     gap: 0.125rem;
     padding-block: 0;
   }
+  .filter-rail-icons, .filter-rail-summary { display: contents; }
   .filter-rail-toggle, .filter-rail-label { display: none; }
 }
 
@@ -619,3 +620,15 @@ details[open]::details-content { block-size: auto; opacity: 1; }
   [data-radix-popper-content-wrapper]:has(> [data-phone="sheet"]) { position: fixed !important; inset: 1.5rem 0 0 0 !important; transform: none !important; min-width: 0 !important; }
   [data-phone="sheet"] { width: 100%; max-width: none; height: 100%; max-height: none; border-radius: var(--radius-lg) var(--radius-lg) 0 0; padding-bottom: env(safe-area-inset-bottom); }
 }
+
+/* An unread inbox rings gently until read, archived or paused; the badge itself stays still. */
+@keyframes notification-ring {
+  0%, 45%, 100% { transform: rotate(0deg); }
+  8%, 24% { transform: rotate(12deg); }
+  16%, 32% { transform: rotate(-12deg); }
+  40% { transform: rotate(5deg); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-notification-ringing="true"] { transform-origin: 50% 15%; animation: notification-ring var(--dur-flash) var(--ease-out) infinite; }
+}
+[data-motion-preview="reduced"] [data-notification-ringing] { animation: none !important; }

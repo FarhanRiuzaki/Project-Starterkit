@@ -52,7 +52,7 @@ function EntryOpening({ id, failed, onClose, returnFocus }: { id: string; failed
     window.addEventListener("keydown", escape);
     return () => window.removeEventListener("keydown", escape);
   }, [id, onClose]);
-  return <Notice live tone={failed ? "warn" : "info"}><span className="flex flex-wrap items-center gap-2">
+  return <Notice live tone={failed ? "error" : "progress"}><span className="flex flex-wrap items-center gap-2">
     <span>{failed ? "Couldn't open this activity entry." : "Opening activity entry…"}</span>
     {failed && <Button variant="secondary" size="sm" onClick={() => { if (current(id)) window.location.reload(); }}>Reload page</Button>}
     <Button variant="secondary" size="sm" onClick={cancel}>Cancel</Button>

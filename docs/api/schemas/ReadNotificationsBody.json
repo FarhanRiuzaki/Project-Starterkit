@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ReadNotificationsBody",
+  "type": "object",
+  "properties": {
+    "snapshot": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2048
+    }
+  },
+  "required": [
+    "snapshot"
+  ],
+  "additionalProperties": false
+}

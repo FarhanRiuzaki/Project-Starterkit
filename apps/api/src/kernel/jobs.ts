@@ -16,11 +16,14 @@ import { log } from "./log";
 export const QUEUES = {
   /** Housekeeping that a module runs off the request path (e.g. ensureMonthPartitions, kernel/partitions.ts). */
   maintenance: "maintenance",
+  notificationFanout: "notification_fanout",
+  notificationEmail: "notification_email",
+  notificationReconcile: "notification_reconcile",
 } as const;
 export type QueueName = (typeof QUEUES)[keyof typeof QUEUES];
 
 /** Jobs of one queue a worker process runs at once (WorkerTuning.concurrency overrides it). */
-export const CONCURRENCY: Record<QueueName, number> = { maintenance: 1 };
+export const CONCURRENCY: Record<QueueName, number> = { maintenance: 1, notification_fanout: 2, notification_email: 4, notification_reconcile: 1 };
 
 /**
  * Queue options that boss() writes to every queue on start (create, then update, so an existing queue takes a change).
@@ -32,6 +35,9 @@ export const CONCURRENCY: Record<QueueName, number> = { maintenance: 1 };
  */
 export const QUEUE_OPTIONS: Record<QueueName, QueueOptions> = {
   maintenance: { heartbeatSeconds: 30, expireInSeconds: 600 },
+  notification_fanout: { heartbeatSeconds: 30, expireInSeconds: 120, retryLimit: 5, retryDelay: 5, retryBackoff: true },
+  notification_email: { heartbeatSeconds: 30, expireInSeconds: 120, retryLimit: 2, retryDelay: 30 },
+  notification_reconcile: { heartbeatSeconds: 30, expireInSeconds: 600 },
 };
 
 /** The cron time zone of every schedule. */
@@ -94,8 +100,9 @@ export async function ensureQueues(options: Record<QueueName, QueueOptions> = QU
 
 async function syncQueues(b: PgBoss, options: Record<QueueName, QueueOptions>): Promise<void> {
   for (const name of Object.values(QUEUES)) {
-    await b.createQueue(name, { policy: "stately", ...options[name] });
-    await b.updateQueue(name, options[name]);
+    const notify = name === QUEUES.notificationFanout;
+    await b.createQueue(name, { notify, policy: name === QUEUES.notificationFanout || name === QUEUES.notificationEmail ? "standard" : "stately", ...options[name] });
+    await b.updateQueue(name, { ...options[name], notify });
   }
 }
 
@@ -147,7 +154,7 @@ export async function startWorker(handlers: Partial<Record<QueueName, JobHandler
   await boss(); // the queues exist
   const { pollingSeconds = 2, superviseSeconds = 60, concurrency = {} } = tuning;
   // reindex: false: REINDEX needs the owner, and the worker connects as the app role.
-  const b = newBoss({ supervise: true, schedule: true, reindex: false, superviseIntervalSeconds: superviseSeconds, monitorIntervalSeconds: superviseSeconds });
+  const b = newBoss({ supervise: true, schedule: true, reindex: false, useListenNotify: true, superviseIntervalSeconds: superviseSeconds, monitorIntervalSeconds: superviseSeconds });
   await b.start();
   for (const [queue, handle] of Object.entries(handlers) as [QueueName, JobHandler][]) {
     await b.work(queue, { localConcurrency: concurrency[queue] ?? CONCURRENCY[queue], pollingIntervalSeconds: pollingSeconds }, async ([job]) => {

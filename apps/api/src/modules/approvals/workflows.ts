@@ -16,6 +16,7 @@ import { likeEscape, pageQuery, sortSql } from "../../kernel/pagination";
 import { specHash } from "../../kernel/versions";
 import { recordActivity } from "../audit";
 import type { Ctx } from "../auth";
+import { notify } from "../notifications";
 import { roles } from "../rbac";
 import { allTriggers, type TriggerDef, triggerOf } from "./registry";
 import { approvalBindings, approvalBindingVersions, workflows, workflowVersions } from "./schema";
@@ -39,6 +40,19 @@ async function workflowOf(tx: InTx, id: string, lock = false) {
   const [w] = lock ? await q.for("update") : await q;
   if (!w) throw notFound("workflow");
   return w;
+}
+
+/** Immutable evidence, independent of the workflow/version/user rows after a discard or later rename. */
+async function workflowSnapshot(tx: InTx, id: string, version: Row) {
+  const w = await workflowOf(tx, id);
+  const spec = version.spec as ChainSpec;
+  const people = await userNames(tx, [...versionPeople(version), ...spec.levels.flatMap(l => l.groups.flatMap(g => g.users))]);
+  return {
+    ...versionDto<ChainSpec>(version, people), id, versionId: version.id,
+    name: spec.name.trim() || w.name, workflowName: w.name, archived: !!w.archivedAt,
+    createdAt: version.createdAt.toISOString(),
+    people: [...people].map(([id, name]) => ({ id, name })),
+  };
 }
 
 /** Per workflow id, the triggers whose binding picks it and the rules that do ("Otherwise" for the fallback). */
@@ -105,8 +119,8 @@ export async function createWorkflow(ctx: Ctx, b: CreateWorkflowBody): Promise<W
   const name = b.spec.name || untitled(id);
   await named(db.transaction(async (tx) => {
     await tx.insert(workflows).values({ id, name });
-    await tx.insert(workflowVersions).values({ id: Bun.randomUUIDv7(), workflowId: id, version: 1, status: "draft", spec: b.spec, makerId: ctx.user.id });
-    await recordActivity(tx, ctx, { action: "workflow.create", target: target(id, name), after: { name, levels: b.spec.levels.length } });
+    const [version] = await tx.insert(workflowVersions).values({ id: Bun.randomUUIDv7(), workflowId: id, version: 1, status: "draft", spec: b.spec, makerId: ctx.user.id }).returning();
+    await recordActivity(tx, ctx, { action: "workflow.create", target: target(id, name), after: await workflowSnapshot(tx, id, version!) });
   }));
   return workflowDetail(ctx, id);
 }
@@ -120,8 +134,8 @@ export async function startWorkflowDraft(ctx: Ctx, id: string): Promise<Workflow
     if (open) throw new ApiError("invalid_state", open.status === "draft" ? "A draft of this workflow is open already." : "A version of this workflow waits for approval.");
     const [m] = await tx.select({ v: max(workflowVersions.version) }).from(workflowVersions).where(eq(workflowVersions.workflowId, id));
     const version = (m?.v ?? 0) + 1;
-    await tx.insert(workflowVersions).values({ id: Bun.randomUUIDv7(), workflowId: id, version, status: "draft", spec: published!.spec, makerId: ctx.user.id });
-    await recordActivity(tx, ctx, { action: "workflow.save", target: target(id, w.name), after: { version, from: published?.version ?? null } });
+    const [created] = await tx.insert(workflowVersions).values({ id: Bun.randomUUIDv7(), workflowId: id, version, status: "draft", spec: published!.spec, makerId: ctx.user.id }).returning();
+    await recordActivity(tx, ctx, { action: "workflow.save", target: target(id, w.name), after: { ...await workflowSnapshot(tx, id, created!), from: published?.version ?? null } });
   });
   return workflowDetail(ctx, id);
 }
@@ -142,10 +156,11 @@ export async function saveWorkflowDraft(ctx: Ctx, id: string, b: SaveChainBody):
     if (d.status !== "draft") throw new ApiError("invalid_state", "This version waits for approval and can't change. Ask for it back to edit it.");
     await assertMaker(tx, ctx, d);
     if (specHash(d.spec) === specHash(b.spec)) return;
-    await tx.update(workflowVersions).set({ spec: b.spec, updatedAt: sql`now()`, reviewComment: null }).where(eq(workflowVersions.id, d.id));
+    const before = await workflowSnapshot(tx, id, d);
+    const [saved] = await tx.update(workflowVersions).set({ spec: b.spec, updatedAt: sql`now()`, reviewComment: null }).where(eq(workflowVersions.id, d.id)).returning();
     // a draft may be unnamed while it is written: the workflow keeps its last name until the draft has one
     if (b.spec.name && !(await hasPublished(tx, id)) && w.name !== b.spec.name) await tx.update(workflows).set({ name: b.spec.name }).where(eq(workflows.id, id));
-    await recordActivity(tx, ctx, { action: "workflow.save", target: target(id, b.spec.name || w.name), after: { version: d.version, levels: b.spec.levels.length } });
+    await recordActivity(tx, ctx, { action: "workflow.save", target: target(id, b.spec.name || w.name), before, after: await workflowSnapshot(tx, id, saved!) });
   }));
   return workflowDetail(ctx, id);
 }
@@ -163,8 +178,10 @@ export async function submitWorkflowDraft(ctx: Ctx, id: string): Promise<Workflo
       if (gi >= 0) throw new ApiError("invalid_state", `Pick who approves level ${li + 1}, group ${gi + 1} to send it for approval.`);
     }
     ChainSpec.parse(spec);
-    await tx.update(workflowVersions).set({ status: "in_review", submittedBy: ctx.user.id, submittedAt: sql`now()`, updatedAt: sql`now()` }).where(eq(workflowVersions.id, d.id));
-    await recordActivity(tx, ctx, { action: "workflow.submit", target: target(id, w.name), after: { version: d.version } });
+    const before = await workflowSnapshot(tx, id, d);
+    const [sent] = await tx.update(workflowVersions).set({ status: "in_review", submittedBy: ctx.user.id, submittedAt: sql`now()`, updatedAt: sql`now()` }).where(eq(workflowVersions.id, d.id)).returning();
+    await notify(tx, ctx, { type: "workflow.submitted", eventKey: `${d.id}:submit:${sent!.submittedAt!.toISOString()}`, subjectId: id, payload: { name: spec.name, makerId: d.makerId, version: d.version } });
+    await recordActivity(tx, ctx, { action: "workflow.submit", target: target(id, spec.name || w.name), before, after: await workflowSnapshot(tx, id, sent!) });
   });
   return workflowDetail(ctx, id);
 }
@@ -172,17 +189,18 @@ export async function submitWorkflowDraft(ctx: Ctx, id: string): Promise<Workflo
 /** POST /workflows/{id}/draft/discard (its maker only): the draft goes; a workflow never published goes with it. Answers null then. */
 export async function discardWorkflowDraft(ctx: Ctx, id: string): Promise<WorkflowDetailDto | null> {
   const gone = await db.transaction(async (tx) => {
-    const w = await workflowOf(tx, id, true);
+    await workflowOf(tx, id, true);
     const d = await draftOf(tx, id);
     if (d.status !== "draft") throw new ApiError("invalid_state", "This version waits for approval. Send it back to discard it.");
     await assertMaker(tx, ctx, d);
+    const before = await workflowSnapshot(tx, id, d);
     await tx.delete(workflowVersions).where(eq(workflowVersions.id, d.id));
     const last = !(await hasPublished(tx, id));
     if (last) {
       if ((await bindingUses(tx)).has(id)) throw new ApiError("invalid_state", "A binding picks this workflow. Change the binding first.");
       await tx.delete(workflows).where(eq(workflows.id, id));
     }
-    await recordActivity(tx, ctx, { action: "workflow.discard", target: target(id, w.name), before: { version: d.version } });
+    await recordActivity(tx, ctx, { action: "workflow.discard", target: target(id, before.name), before });
     return last;
   });
   return gone ? null : workflowDetail(ctx, id);
@@ -198,19 +216,22 @@ export async function reviewWorkflowDraft(ctx: Ctx, id: string, b: ReviewVersion
     const comment = b.comment?.trim() || null;
     if (overrideOnly && (!b.override || !comment)) throw new ApiError("self_approval", "You made this version. A Superadmin publishes their own version only by override, with a reason.");
     const spec = d.spec as ChainSpec;
+    const before = await workflowSnapshot(tx, id, d);
     if (how === "reject") {
       if (!comment) throw new ApiError("bad_request", "Say why it goes back.");
-      await tx.update(workflowVersions).set({ status: "draft", reviewComment: comment, decidedBy: ctx.user.id, decidedAt: sql`now()`, updatedAt: sql`now()` }).where(eq(workflowVersions.id, d.id));
-      await recordActivity(tx, ctx, { action: "workflow.reject", target: target(id, spec.name), after: { version: d.version, comment } });
+      const [rejected] = await tx.update(workflowVersions).set({ status: "draft", reviewComment: comment, decidedBy: ctx.user.id, decidedAt: sql`now()`, updatedAt: sql`now()` }).where(eq(workflowVersions.id, d.id)).returning();
+      await notify(tx, ctx, { type: "workflow.rejected", eventKey: `${d.id}:reject:${rejected!.decidedAt!.toISOString()}`, subjectId: id, payload: { name: spec.name, makerId: d.makerId, version: d.version } });
+      await recordActivity(tx, ctx, { action: "workflow.reject", target: target(id, spec.name), before, after: await workflowSnapshot(tx, id, rejected!) });
       return;
     }
     if (w.archivedAt) throw new ApiError("invalid_state", "This workflow is archived. Its versions can't be published.");
     await tx.update(workflowVersions).set({ status: "retired", updatedAt: sql`now()` }).where(and(eq(workflowVersions.workflowId, id), eq(workflowVersions.status, "published")));
-    await tx.update(workflowVersions).set({
+    const [published] = await tx.update(workflowVersions).set({
       status: "published", decidedBy: ctx.user.id, decidedAt: sql`now()`, reviewComment: overrideOnly ? null : comment, overrideReason: overrideOnly ? comment : null, updatedAt: sql`now()`,
-    }).where(eq(workflowVersions.id, d.id));
+    }).where(eq(workflowVersions.id, d.id)).returning();
     await tx.update(workflows).set({ name: spec.name }).where(eq(workflows.id, id));
-    await recordActivity(tx, ctx, { action: "workflow.publish", target: target(id, spec.name), after: { version: d.version, ...(overrideOnly ? { override: comment } : comment ? { comment } : {}) } });
+    await notify(tx, ctx, { type: "workflow.published", eventKey: `${d.id}:publish`, subjectId: id, payload: { name: spec.name, makerId: d.makerId, version: d.version } });
+    await recordActivity(tx, ctx, { action: "workflow.publish", target: target(id, spec.name), before, after: await workflowSnapshot(tx, id, published!) });
   }));
   return workflowDetail(ctx, id);
 }

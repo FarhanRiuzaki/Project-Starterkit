@@ -69,16 +69,21 @@ export function FilterPanel({ anchor, active, open, onOpenChange, description, c
     setLoad("pending");
     void panel.loader.load().then(impl => setLoad(impl ? null : "failed"));
   };
-  return <div data-slot="filter-rail-lane" className="contents md:pointer-events-none md:absolute md:inset-y-0 md:-right-4 md:z-30 md:block md:w-12">
+  return <div data-slot="filter-rail-lane" className="contents md:pointer-events-none md:absolute md:inset-y-0 md:right-0 md:z-30 md:block md:w-12">
     {/* Keep this visual wrapper outside the deferred Root so primitive loading cannot remount the rail. */}
-    <div data-slot="filter-launcher" className={cn("filter-rail flex max-md:min-h-8 items-center justify-end gap-2 md:pointer-events-auto md:sticky md:top-4 md:h-fit md:w-12 md:flex-col md:justify-start md:rounded-lg md:border md:border-line md:bg-card md:shadow-overlay", open && "md:invisible")}>
+    <div data-slot="filter-launcher" className={cn("filter-rail flex max-md:min-h-8 items-center justify-end gap-2 md:pointer-events-auto md:sticky md:top-4 md:h-fit md:w-12 md:flex-col md:justify-start md:rounded-lg md:border md:border-line md:bg-tray md:p-1", open && "md:invisible")}>
       <panel.Root open={open} onOpenChange={onOpenChange} modal={phone}>
         <panel.Trigger asChild onClick={loading} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") loading(); }}>
           <Button ref={trigger} variant="ghost" aria-busy={busy || undefined}
             aria-label={active > 0 ? `Filters, ${active} applied` : "Filters"}
-            className="filter-rail-button md:border-0 md:h-auto md:w-full md:flex-col md:items-center md:gap-3 md:px-1 md:py-3">
-            <Icon icon={SidebarCollapseIcon} className="filter-rail-toggle max-md:hidden" /><Icon icon={FilterIcon} />
-            {active > 0 && <CountBadge>{active}</CountBadge>}<span className="filter-rail-label md:h-11 md:[writing-mode:vertical-rl]">Filters</span>
+            className="filter-rail-button md:border-0 md:h-auto md:w-full md:flex-col md:items-center md:gap-0 md:rounded-md md:p-0 md:hover:bg-transparent">
+            <span className="filter-rail-icons contents md:flex md:w-full md:flex-col md:items-center md:gap-3 md:rounded-md md:border md:border-line md:bg-card md:px-1 md:py-3">
+              <Icon icon={SidebarCollapseIcon} className="filter-rail-toggle max-md:hidden" /><Icon icon={FilterIcon} />
+            </span>
+            <span className="filter-rail-summary contents md:flex md:w-full md:flex-col md:items-center md:gap-3 md:py-3">
+              {active > 0 && <CountBadge className="bg-action text-action-fg">{active}</CountBadge>}
+              <span className="filter-rail-label md:h-11 md:[writing-mode:vertical-rl]">Filters</span>
+            </span>
           </Button>
         </panel.Trigger>
         {load && <span role={load === "failed" ? "alert" : "status"} className="text-caption text-fg-2 md:sr-only">{load === "failed" ? "Couldn't load filters. Try again." : "Loading filters…"}</span>}

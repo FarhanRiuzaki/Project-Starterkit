@@ -8,6 +8,9 @@ const LABELS: Record<string, string> = {
   roles: "Roles", permissions: "Permissions", invited: "Invitation requested", connected: "Connected accounts",
   twoFactorEnabled: "Two-factor authentication", description: "Description", createdAt: "Created", updatedAt: "Updated",
   session: "Session", provider: "Provider",
+  version: "Version", versionId: "Version ID", workflowName: "Workflow name", spec: "Definition", status: "State",
+  maker: "Draft author", people: "Referenced people", submittedBy: "Submitted by", submittedAt: "Submitted",
+  decidedBy: "Decided by", decidedAt: "Decided", reviewComment: "Review comment", overrideReason: "Override reason",
 };
 const has = (v: object, key: string) => Object.hasOwn(v, key);
 const label = (key: string) => has(LABELS, key) ? LABELS[key]! : key;
@@ -37,6 +40,7 @@ function show(key: string, v: unknown, present = true, stringSet = false): strin
   if (typeof v === "number") return String(v);
   if (Array.isArray(v) && v.length === 0) return "None";
   if (stringSet && strings(v) && v.every(x => !/[,\r\n]/.test(x) && x === x.trim())) return v.join(", ");
+  if (key === "spec" && object(v)) return JSON.stringify(JSON.parse(safeJson(v)!), null, 2);
   return safeJson(v) ?? "Not recorded";
 }
 const value = (key: string, title: string, text: string): ActivityChangeRow => ({ key, label: title, kind: "value", value: text });
@@ -45,8 +49,9 @@ const value = (key: string, title: string, text: string): ActivityChangeRow => (
 export function presentActivityChanges(action: string, before: unknown, after: unknown): ActivityChanges {
   const known = has(ACTION_LABEL, action);
   const create = known && action.endsWith(".create") && object(after) && before == null;
-  const remove = known && action.endsWith(".delete") && object(before) && after == null;
-  const heading = create ? "Initial values" : remove ? "Values before deletion" : "Changes";
+  const discard = known && action.endsWith(".discard") && object(before) && after == null;
+  const remove = known && (action.endsWith(".delete") || discard) && object(before) && after == null;
+  const heading = create ? "Initial values" : discard ? "Values before discard" : remove ? "Values before deletion" : "Changes";
   const rows: ActivityChangeRow[] = [];
   if (before == null && after == null) return { heading, rows, message: "Field values were not recorded for this event." };
   // Scalar/array legacy snapshots are recorded values too, never silently converted to an empty object.

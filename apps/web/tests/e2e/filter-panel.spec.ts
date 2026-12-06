@@ -77,9 +77,13 @@ for (const width of [360, 390, 834, 1440, 1920]) for (const theme of ["light", "
   });
 }
 
-test("desktop outside focus and clicks remain usable; all consumers have live categories", async ({ page }) => {
+test("desktop outside focus and clicks remain usable; search-only lists omit the filter panel", async ({ page }) => {
   for (const route of ["/users", "/projects", "/roles", "/permissions", "/audit/activity", "/audit/auth", "/ds/data"]) {
     await page.goto(route);
+    if (route === "/roles") {
+      await expect(page.locator('[data-slot="filter-panel-trigger"]')).toHaveCount(0);
+      continue;
+    }
     if (route === "/ds/data") await page.locator('[data-slot="filter-results"]').first().scrollIntoViewIfNeeded();
     const trigger = page.locator('[data-slot="filter-panel-trigger"]').first();
     await trigger.click();

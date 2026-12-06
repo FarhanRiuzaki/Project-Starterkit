@@ -110,6 +110,7 @@ export function RoleDetail({ id }: { id: string }) {
         ]} />
       {q.error && <Notice tone="warn" live>Couldn&apos;t refresh this role; showing the last loaded permissions.</Notice>}
       <Panel flush icon={KeyIcon} title="Permissions" description="Header checkboxes switch a whole module, an action in every module, or everything"
+        notice={readOnly && <Notice>{readOnly}</Notice>}
         actions={!readOnly && (
           <div className="flex flex-wrap items-center gap-2">
             <span role="status" className="text-caption text-fg-2">{dirty ? `${formatNumber(added.length)} to add, ${formatNumber(removed.length)} to remove` : "Change a permission to save."}</span>
@@ -117,7 +118,6 @@ export function RoleDetail({ id }: { id: string }) {
             <Button size="sm" disabled={!dirty} onClick={() => setDialog("save")}>Save permissions</Button>
           </div>
         )}>
-        {readOnly && <div className="px-3 pt-3"><Notice>{readOnly}</Notice></div>}
         <PermissionMatrix label={`Permissions of ${r.name}`} value={value} allowed={perms} catalog={r.catalog}
           onChange={readOnly ? undefined : (edit) => setDraft((d) => mx.applyEdit(saved, d, edit, perms))} />
       </Panel>

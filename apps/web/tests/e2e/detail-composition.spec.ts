@@ -8,6 +8,44 @@ import { axeSerious, csrfOf, demoIds, expectNoHorizontalScroll, SEED, settleAnim
 test.use({ storageState: AUTH_STATE, reducedMotion: "reduce" });
 const section = (page: Page, title: string) => page.getByRole("heading", { name: title, exact: true, level: 2 }).locator("xpath=ancestor::section[1]");
 
+for (const colorScheme of ["light", "dark"] as const) test(`Role permissions ${colorScheme}: the read-only notice stays clear of the table on every side`, async ({ page, baseURL }) => {
+  await page.emulateMedia({ colorScheme });
+  const { superadminRole } = await demoIds(baseURL);
+  await page.goto(`/roles/${superadminRole}`);
+  const panel = section(page, "Permissions");
+  const notice = panel.getByText("Superadmin always holds every permission, so this matrix can't be changed.", { exact: true }).locator("..");
+  await expect(notice).toBeVisible();
+  await settleAnimations(page);
+  const box = (await notice.boundingBox())!;
+  const grid = (await panel.getByRole("grid").boundingBox())!;
+  const card = (await notice.locator("../..").boundingBox())!;
+  // Check rendered geometry, including wrapped copy on phones; the matrix keeps its full-width scroll surface.
+  expect(grid.y - box.y - box.height).toBeGreaterThanOrEqual(11);
+  expect(box.y - card.y).toBeGreaterThanOrEqual(11);
+  expect(box.x - card.x).toBeGreaterThanOrEqual(11);
+  expect(card.x + card.width - box.x - box.width).toBeGreaterThanOrEqual(11);
+  await expectNoHorizontalScroll(page);
+});
+
+for (const colorScheme of ["light", "dark"] as const) test(`Global notice tones ${colorScheme}: semantic colors, readable copy and reduced motion`, async ({ page }) => {
+  await page.emulateMedia({ colorScheme });
+  await page.goto("/ds/data#ds-data");
+  const panel = section(page, "Notices");
+  await expect(panel).toBeVisible();
+  const colors = await panel.locator('[data-slot="notice"]').evaluateAll((nodes) => nodes.map((node) => {
+    const style = getComputedStyle(node), icon = node.querySelector("svg")!;
+    return { tone: node.getAttribute("data-tone"), ink: style.color, fill: style.backgroundColor,
+      animations: icon.getAnimations().filter(a => a.playState === "running").length };
+  }));
+  expect(colors.map(c => c.tone)).toEqual(["info", "warn", "success", "error", "progress"]);
+  expect(new Set(colors.slice(0, 4).map(c => c.fill)).size).toBe(4);
+  expect(new Set(colors.slice(0, 4).map(c => c.ink)).size).toBe(4);
+  expect(colors.every(c => c.fill !== "rgba(0, 0, 0, 0)" && c.animations === 0)).toBe(true);
+  await expectNoHorizontalScroll(page);
+  expect(await axeSerious(page)).toEqual([]);
+  await panel.screenshot({ path: test.info().outputPath(`notice-tones-${colorScheme}.png`), animations: "disabled", scale: "css" });
+});
+
 test("User detail: empty sections are one line with their action, and come back as a table with a row", async ({ page, browser, baseURL }) => {
   await page.goto("/users");
   const headers = { "x-csrf-token": await csrfOf(page) };

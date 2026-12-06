@@ -9,3 +9,5 @@ export {
   createWorkflow, reviewBinding, reviewWorkflowDraft, saveBinding, submitBinding, submitWorkflowDraft, triggerList, workflowDetail,
 } from "./workflows";
 export { assertMaker, reviewCode, reviewRule, userNames, type VersionRow, versionDto, versionPeople } from "./versions";
+
+export { workflowNotifications } from "./notifications";

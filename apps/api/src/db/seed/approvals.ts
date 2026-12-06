@@ -1,3 +1,5 @@
+import { registerNotifications } from "../../modules/notifications";
+import { workflowNotifications } from "../../modules/approvals";
 import { CreateWorkflowBody, ReviewVersionBody, SaveBindingBody } from "@starterkit/shared/contracts/workflows";
 import { ApproveBody, RejectBody } from "@starterkit/shared/contracts/approvals";
 import { UpdateProjectBody } from "@starterkit/shared/contracts/projects";
@@ -53,6 +55,7 @@ async function actor(username: string, needs: readonly PermissionName[]): Promis
  * it is, logged, and the steps that need it are skipped.
  */
 export async function seedApprovalDemo(env: Record<string, string | undefined> = process.env): Promise<void> {
+  registerNotifications(workflowNotifications());
   if (env.NODE_ENV === "production") throw new Error("The approval demo is refused when NODE_ENV=production.");
   registerTriggers(projectTriggers());
   const maker = await actor("superadmin", ["workflow.manage", "project.edit"]);

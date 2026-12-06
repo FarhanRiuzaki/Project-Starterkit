@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "UpdateNotificationPreferencesBody",
+  "type": "object",
+  "properties": {
+    "animateBell": {
+      "type": "boolean"
+    },
+    "liveUpdates": {
+      "type": "boolean"
+    },
+    "email": {
+      "type": "boolean"
+    },
+    "timeZone": {
+      "type": "string",
+      "maxLength": 100
+    },
+    "quietStart": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "quietEnd": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    }
+  },
+  "required": [
+    "animateBell",
+    "liveUpdates",
+    "email",
+    "timeZone",
+    "quietStart",
+    "quietEnd",
+    "version"
+  ],
+  "additionalProperties": false
+}

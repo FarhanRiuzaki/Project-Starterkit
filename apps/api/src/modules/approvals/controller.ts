@@ -46,7 +46,7 @@ export const approvalsController = () => new Elysia().use(guard)
     return saveWorkflowDraft(c.ctx, idParam(c.params.id, "workflow"), b);
   }, { guard: "workflow.manage" })
   .post("/v1/workflows/:id/draft/submit", ({ ctx, params }) => submitWorkflowDraft(ctx, idParam(params.id, "workflow")), { guard: "workflow.manage" })
-  .post("/v1/workflows/:id/draft/discard", ({ ctx, params }) => discardWorkflowDraft(ctx, idParam(params.id, "workflow")), { guard: "workflow.manage" })
+  .post("/v1/workflows/:id/draft/discard", async ({ ctx, params }) => Response.json(await discardWorkflowDraft(ctx, idParam(params.id, "workflow"))), { guard: "workflow.manage" })
   .post("/v1/workflows/:id/review/approve", async (c) => {
     const b = await body(c, ReviewVersionBody);
     return reviewWorkflowDraft(c.ctx, idParam(c.params.id, "workflow"), b, "approve");

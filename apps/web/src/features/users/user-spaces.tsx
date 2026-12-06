@@ -53,12 +53,12 @@ export function UserSpaces({ user, canManage }: { user: { id: string; name: stri
   return (
     <>
       <Panel flush={!empty} icon={SurfacesIcon} title="Spaces" count={empty ? undefined : q.data?.total}
+        notice={q.error && q.data && <Notice tone="warn" live>Couldn&apos;t refresh the spaces; showing the last loaded list.</Notice>}
         description={empty ? "Not in any space yet. Spaces appear here when someone adds this user to one." : "Where this user works and their roles there"}
         actions={canManage && joined && (
           <Button ref={addButton} variant="create" size="sm" onPointerDown={preloadDialog} onFocus={preloadDialog} onClick={() => setAdding(joined)}>Add to space</Button>
         )}>
         {empty ? undefined : <>
-          {q.error && q.data && <Notice tone="warn" live>Couldn&apos;t refresh the spaces; showing the last loaded list.</Notice>}
           <DataTable label="Spaces" columns={COLUMNS} rows={rows} rowKey={(s) => s.spaceId} loading={q.isPending} skeletonRows={2}
             error={q.error && !q.data ? { title: "Couldn't load the spaces", cause: errorText(q.error), onRetry: () => void q.refetch() } : null}
             empty={{ icon: SurfacesIcon, title: "Not in any space yet", description: "Spaces appear here when someone adds this user to one." }} />

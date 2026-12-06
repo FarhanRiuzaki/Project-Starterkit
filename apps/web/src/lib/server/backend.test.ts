@@ -11,11 +11,38 @@ const refused = () => Object.assign(new TypeError("fetch failed"), { cause: Obje
 const errorOf = async (r: Response) => ((await r.json()) as { error: { code: string; message: string } }).error;
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
 describe("backend", () => {
+  it("only GET notification streams outlive 10 seconds and browser disconnect aborts the upstream body", async () => {
+    vi.useFakeTimers();
+    const deadlines = vi.spyOn(AbortSignal, "timeout").mockImplementation(() => new AbortController().signal);
+    const seen = fakeApi(() => new Response(": connected\n\n", { headers: { "content-type": "text/event-stream" } }));
+    const browser = new AbortController();
+    await backend("/v1/notifications/stream", { req: new Request("http://local/api/notifications/stream", { signal: browser.signal }) });
+    await vi.advanceTimersByTimeAsync(11_000);
+    expect(seen[0]!.signal.aborted).toBe(false);
+    expect(deadlines).toHaveBeenLastCalledWith(360_000);
+    browser.abort();
+    expect(seen[0]!.signal.aborted).toBe(true);
+    await backend("/v1/notifications/summary");
+    expect(deadlines).toHaveBeenLastCalledWith(10_000);
+    await backend("/v1/notifications/stream", { method: "POST" });
+    expect(deadlines).toHaveBeenLastCalledWith(10_000);
+  });
+
+  it("a stalled SSE handshake still times out after 10 seconds", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(log, "error").mockImplementation(() => undefined);
+    fakeApi(r => new Promise<Response>((_, reject) => r.signal.addEventListener("abort", () => reject(new DOMException("Timeout", "AbortError")))));
+    const pending = backend("/v1/notifications/stream");
+    await vi.advanceTimersByTimeAsync(10_001);
+    expect((await pending).status).toBe(500);
+  });
+
   it("sends X-Internal-Token and client headers", async () => {
     const seen = fakeApi(() => Response.json({ ok: true }));
     const req = new Request("http://c/api/users", { headers: { "user-agent": "Browser/1", "x-forwarded-for": "9.9.9.9" } });

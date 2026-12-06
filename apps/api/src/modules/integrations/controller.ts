@@ -37,7 +37,7 @@ export const integrationsController = () => new Elysia().use(guard)
     return saveDraft(c.ctx, idParam(c.params.id, "connector"), b);
   }, { guard: "integration.manage" })
   .post("/v1/integrations/connectors/:id/draft/submit", ({ ctx, params }) => submitDraft(ctx, idParam(params.id, "connector")), { guard: "integration.manage" })
-  .post("/v1/integrations/connectors/:id/draft/discard", ({ ctx, params }) => discardDraft(ctx, idParam(params.id, "connector")), { guard: "integration.manage" })
+  .post("/v1/integrations/connectors/:id/draft/discard", async ({ ctx, params }) => Response.json(await discardDraft(ctx, idParam(params.id, "connector"))), { guard: "integration.manage" })
   .post("/v1/integrations/connectors/:id/review/approve", async (c) => {
     const b = await body(c, ReviewVersionBody).catch(reason);
     return reviewDraft(c.ctx, idParam(c.params.id, "connector"), b, "approve");

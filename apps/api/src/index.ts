@@ -3,14 +3,20 @@ import { startJanitor } from "./db/janitor";
 import { config } from "./kernel/config";
 import { client } from "./kernel/db";
 import { unexpected } from "./kernel/errors";
+import { closeJobs } from "./kernel/jobs";
 import { log } from "./kernel/log";
+import { closeNotificationStreams } from "./modules/notifications";
 import { callsLogged } from "./modules/integrations";
 
 const { API_HOST, API_PORT, NODE_ENV, MAIL_TRANSPORT } = config();
 if (NODE_ENV === "production" && MAIL_TRANSPORT === "log") log.warn("ALLOW_MAIL_LOG: production runs with MAIL_TRANSPORT=log; no mail is sent (trial only)");
 const app = createApp();
 // `error`: the last resort for anything the app's own handlers let through (Bun's default page would show it).
-const server = Bun.serve({ hostname: API_HOST, port: API_PORT, fetch: (r) => app.handle(r), error: (e) => unexpected(e) });
+const server = Bun.serve({ hostname: API_HOST, port: API_PORT, fetch: (r, server) => {
+  // Bun's default 10 s idle timeout is shorter than the SSE heartbeat. All other routes keep that default.
+  if (r.method === "GET" && new URL(r.url).pathname === "/v1/notifications/stream") server.timeout(r, 30);
+  return app.handle(r);
+}, error: (e) => unexpected(e) });
 log.info({ url: server.url.href }, "api listening");
 const stopJanitor = startJanitor();
 
@@ -20,9 +26,11 @@ async function shutdown(signal: string) {
   if (stopping) return;
   stopping = true;
   log.info({ signal }, "shutting down");
+  closeNotificationStreams();
   // The janitor's run in flight and the requests in flight both end before the pool closes.
   await Promise.all([stopJanitor(), Promise.race([server.stop(), Bun.sleep(10_000).then(() => server.stop(true))])]);
   await callsLogged(); // the call rows of the last requests are written before the pool closes
+  await closeJobs();
   await client.close();
   process.exit(0);
 }

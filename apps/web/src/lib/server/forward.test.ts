@@ -88,6 +88,22 @@ describe("forward (app/api/[...path])", () => {
     expect(without!.headers.get("authorization")).toBeNull();
   });
 
+  it("SSE uses the cookie session, streams frames and disables buffering without relaying arbitrary headers", async () => {
+    const seen = fakeApi(() => new Response("event: sync\ndata: {}\n\n", { headers: {
+      "content-type": "text/event-stream", "cache-control": "no-cache, no-store, no-transform", "x-private": "hidden",
+    } }));
+    await sealCookie(jar);
+    const response = await at("/api/notifications/stream", { headers: { authorization: "Bearer forged", "last-event-id": "another-user" } });
+    expect(seen[0]!.headers.get("authorization")).toBe(`Bearer ${TEST_TOKEN}`);
+    expect(seen[0]!.headers.get("last-event-id")).toBeNull();
+    expect(response.headers.get("x-accel-buffering")).toBe("no");
+    expect(response.headers.get("x-private")).toBeNull();
+    expect(await response.text()).toBe("event: sync\ndata: {}\n\n");
+    fakeApi(() => Response.json({}, { status: 401 }));
+    expect((await at("/api/notifications/stream")).status).toBe(401);
+    expect(await cookieOf(jar)).toBeNull();
+  });
+
   it("API 401 clears the cookie", async () => {
     fakeApi(() => Response.json({ error: { code: "unauthenticated", message: "Sign in to continue." } }, { status: 401 }));
     await sealCookie(jar);

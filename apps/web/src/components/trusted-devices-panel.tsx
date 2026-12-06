@@ -38,9 +38,9 @@ export function TrustedDevicesPanel({ read, revoke, blocked, description, emptyH
   const empty = q.data?.total === 0 && !q.error;
   return (
     <>
-      <Panel flush={!empty} icon={SecureIcon} title="Trusted devices" description={empty ? `No trusted devices. ${emptyHint}` : description} count={empty ? undefined : q.data?.total}>
+      <Panel flush={!empty} icon={SecureIcon} title="Trusted devices" description={empty ? `No trusted devices. ${emptyHint}` : description} count={empty ? undefined : q.data?.total}
+        notice={q.error && q.data && <Notice tone="warn" live>Couldn&apos;t refresh the trusted devices; showing the last loaded list.</Notice>}>
         {empty ? undefined : <>
-          {q.error && q.data && <Notice tone="warn" live>Couldn&apos;t refresh the trusted devices; showing the last loaded list.</Notice>}
           <DataTable label="Trusted devices" columns={COLUMNS} rows={q.data?.items ?? []} rowKey={(d) => d.id} loading={q.isPending && enabled} skeletonRows={2}
             rowActions={revoke ? (d) => <ActionMenu label={`Actions for the trusted device ${d.label}`}
               actions={[{ id: "remove", label: "Remove trust", destructive: true, disabled: !!blocked, hint: blocked ?? undefined, onSelect: () => setRemoving(d) }]} /> : undefined}

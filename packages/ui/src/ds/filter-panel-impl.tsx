@@ -36,7 +36,7 @@ export function FilterPanelContent({ top, scrollDismissedRef, active, open, phon
       <div className="flex shrink-0 items-center gap-2 border-b border-line px-4 py-3">
         <Icon icon={FilterIcon} />
         <DialogTitle ref={heading} tabIndex={-1} className="text-title-2 outline-none">Filters</DialogTitle>
-        {active > 0 && <CountBadge>{active}</CountBadge>}
+        {active > 0 && <CountBadge className="bg-action text-action-fg">{active}</CountBadge>}
         <Button type="button" variant="link" size="sm" className="ml-auto" data-filter-clear disabled={!canClear} title={!canClear ? "No filters to clear" : undefined} onClick={clear}>Clear all</Button>
         <DialogClose asChild><Button type="button" size="icon" variant="ghost" data-filter-collapse aria-label={phone ? "Close filters" : "Collapse filters"} onClick={() => { restore.current = true; }}><Icon icon={phone ? CloseIcon : SidebarExpandIcon} /></Button></DialogClose>
       </div>

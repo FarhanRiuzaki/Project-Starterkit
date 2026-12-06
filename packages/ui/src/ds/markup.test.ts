@@ -156,10 +156,20 @@ describe("TickMeter compact (table cell)", () => {
 describe("Notice", () => {
   it("only a running process spins: progress has the spinner; warn (a failure) the warning icon; info the info icon", async () => {
     const { Notice, NOTICE_ICON } = await import("./notice");
-    const { InfoIcon, SpinnerIcon, WarningIcon } = await import("../ui/icons");
-    expect(NOTICE_ICON).toEqual({ info: InfoIcon, warn: WarningIcon, progress: SpinnerIcon });
+    const { FailedIcon, InfoIcon, SpinnerIcon, SuccessIcon, WarningIcon } = await import("../ui/icons");
+    expect(NOTICE_ICON).toEqual({ info: InfoIcon, warn: WarningIcon, progress: SpinnerIcon, success: SuccessIcon, error: FailedIcon });
     expect(html(h(Notice, { tone: "progress", children: "Updating the preview" }))).toContain("animate-spin");
-    for (const tone of ["info", "warn"] as const) expect(html(h(Notice, { tone, children: "Pull failed" }))).not.toContain("animate-spin");
+    for (const tone of ["info", "warn", "success", "error"] as const) expect(html(h(Notice, { tone, children: "A message" }))).not.toContain("animate-spin");
+  });
+  it("every tone names its meaning for screen readers; only live updates create an announcement", async () => {
+    const { Notice } = await import("./notice");
+    for (const [tone, label] of [["info", "Information"], ["warn", "Warning"], ["success", "Success"], ["error", "Error"], ["progress", "In progress"]] as const) {
+      const out = html(h(Notice, { tone, children: "A message" }));
+      expect(out).toContain(`<span class="sr-only">${label}: </span>`);
+      expect(out).not.toContain('role="status"');
+      expect(html(h(Notice, { tone, live: true, children: "Changed" }))).toContain('role="status"');
+    }
+    expect(html(h(Notice, { lines: [] }))).toBe("");
   });
 });
 

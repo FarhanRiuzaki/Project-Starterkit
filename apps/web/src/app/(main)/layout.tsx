@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { MotionLayer, PageTransitionRoot } from "@starterkit/ui/motion";
 import { QueryProvider } from "@/components/query-provider";
 import { AppShell } from "@/components/shell/app-shell";
+import { NotificationBell } from "@/features/notifications/notification-bell";
 import { SpaceSwitcher } from "@/features/spaces/space-switcher";
 import { AuthProvider } from "@/lib/client/auth-context";
 import { PrefsProvider } from "@/lib/client/prefs-context";
@@ -40,9 +41,9 @@ export default async function MainLayout({ children }: { children: React.ReactNo
     <AuthProvider user={user} perms={perms} csrf={csrf} showcase={config().DESIGN_SYSTEM_PAGES}>
       <PrefsProvider initial={prefs} secure={process.env.COOKIE_SECURE === "true"}>
         <QueryProvider>
-          <Prefetch reads={[reads.spaceOptions()]}>
+          <Prefetch reads={[reads.spaceOptions(), ...(!user.mustChangePassword ? [reads.notificationSummary(), reads.notificationPreferences()] : [])]}>
             <MotionLayer>
-              <AppShell space={<SpaceSwitcher />} drawerSpace={<SpaceSwitcher drawer />}><PageTransitionRoot>{children}</PageTransitionRoot></AppShell>
+              <AppShell notifications={<NotificationBell />} space={<SpaceSwitcher />} drawerSpace={<SpaceSwitcher drawer />}><PageTransitionRoot>{children}</PageTransitionRoot></AppShell>
             </MotionLayer>
           </Prefetch>
         </QueryProvider>

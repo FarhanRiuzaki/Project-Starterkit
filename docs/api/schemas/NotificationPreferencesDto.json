@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "NotificationPreferencesDto",
+  "type": "object",
+  "properties": {
+    "animateBell": {
+      "type": "boolean"
+    },
+    "liveUpdates": {
+      "type": "boolean"
+    },
+    "email": {
+      "type": "boolean"
+    },
+    "timeZone": {
+      "type": "string"
+    },
+    "quietStart": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "quietEnd": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "version": {
+      "type": "integer",
+      "minimum": -9007199254740991,
+      "maximum": 9007199254740991
+    }
+  },
+  "required": [
+    "animateBell",
+    "liveUpdates",
+    "email",
+    "timeZone",
+    "quietStart",
+    "quietEnd",
+    "version"
+  ],
+  "additionalProperties": false
+}

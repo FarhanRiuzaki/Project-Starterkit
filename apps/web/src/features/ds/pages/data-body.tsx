@@ -4,7 +4,7 @@ import { selectionValues } from "@starterkit/shared/filter-selection";
 import { BarChart, BreakdownCard, CHART_HEIGHT, HBarChart, Heatmap } from "@starterkit/ui/charts";
 import {
   ActionMenu, Avatar, BlockedButton, BulkActionBar, CategoryChip, type ColumnChoice, ColumnsMenu, CompareCard, ConfirmActionDialog, CopyValue, DataRegion, DataTable, FilterChecks, FilterLayout,
-  LazyMount, Panel, ProgressBar, RelativeTime, Segmented, StatusChip, Toolbar, Truncate, UserCard,
+  LazyMount, Notice, Panel, ProgressBar, RelativeTime, Segmented, StatusChip, Toolbar, Truncate, UserCard,
   type Column, type SortDir,
 } from "@starterkit/ui/ds";
 import { APP_TIME_ZONE_LABEL, formatCompact, formatNumber } from "@starterkit/ui/lib/format";
@@ -106,6 +106,15 @@ export function DataSections() {
       </div>
 
       <section id="ds-data" className="grid scroll-mt-20 gap-6" aria-label="Data compositions">
+        <Panel title="Notices" description="Color and icon follow the message's purpose">
+          <div className="grid gap-3">
+            <Notice>Information: this role can view the settings. Changes need the manage permission.</Notice>
+            <Notice tone="warn">Warning: the last refresh failed. The previous results are still visible.</Notice>
+            <Notice tone="success">Success: your preferences were saved.</Notice>
+            <Notice tone="error">Error: the export could not be created. Try again.</Notice>
+            <Notice tone="progress">In progress: preparing the export. You can keep working.</Notice>
+          </div>
+        </Panel>
         <CompareCard title="Profile and directory" sides={["Profile", "Directory"]} rows={[
           { label: "Seats", a: "25", b: "20", delta: "5", differs: true },
           { label: "Email", a: "alex@example.com", b: "alex@example.com", differs: false },

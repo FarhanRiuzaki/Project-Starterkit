@@ -6,7 +6,7 @@ import { loadDbConfig } from "./config";
 /**
  * The raw pool (DATABASE_URL, DB_POOL_MAX connections; `loadDbConfig` reads only those two keys). Every connection
  * starts with a 5 s statement timeout and a 10 s idle-in-transaction timeout (startup parameters through the
- * `connection` option). Only the shutdown in index.ts and the test helpers use it; app code goes through `db`.
+ * `connection` option). Only shutdown, test helpers and db-signal.ts (one shared LISTEN connection) use it; data queries go through `db`.
  */
 const { DATABASE_URL, DB_POOL_MAX } = loadDbConfig(process.env);
 export const client = new SQL(DATABASE_URL, {

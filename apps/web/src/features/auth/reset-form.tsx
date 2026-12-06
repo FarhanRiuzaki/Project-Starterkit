@@ -53,7 +53,7 @@ export function ResetForm({ token }: { token: string | null }) {
   if (done) {
     return (
       <AuthCard title="Password changed">
-        <Notice live>Your new password is set, and other sessions of this account were signed out.</Notice>
+        <Notice tone="success" live>Your new password is set, and other sessions of this account were signed out.</Notice>
         <Link href="/login" className="text-label text-primary-ink underline underline-offset-4 hover:decoration-2">Sign in</Link>
       </AuthCard>
     );

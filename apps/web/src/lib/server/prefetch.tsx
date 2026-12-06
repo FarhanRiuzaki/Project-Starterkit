@@ -15,6 +15,7 @@ import { SpaceMemberListQuery } from "@starterkit/shared/contracts/spaces";
 import { UserListQuery } from "@starterkit/shared/contracts/users";
 import { WorkflowListQuery } from "@starterkit/shared/contracts/workflows";
 import {
+  NOTIFICATION_SUMMARY, NOTIFICATION_PREFERENCES,
   APPROVAL_TRIGGERS, approvalRequest, APPROVALS, WORKFLOW_OPTIONS, WORKFLOWS, workflowDetail,
   ACTIVITY, AUTH_LOG, activityEntry, CONNECTOR_CALLS, CONNECTOR_OPTIONS, connectorDetail, CONNECTORS, dashboardRead, ME_KEY, MY_DEVICES, MY_SESSIONS, PERMISSIONS_TABLE, projectDetail, PROJECTS, roleKey, roleOptions, roleUrl, ROLES,
   SPACE_MEMBERS, spaceDetail, spaceOptions, SUPERADMINS, type TableDef, userDetail as userDetailQuery, userDevices as userDevicesQuery, USERS,
@@ -53,6 +54,8 @@ export function table<F extends Record<string, string>, Q>(def: TableDef<F>, sp:
 
 /** What each screen reads first (app/(main)/** page.tsx lists its own), each the GET its browser hook sends. */
 export const reads = {
+  notificationSummary: (): Read => ({ key: NOTIFICATION_SUMMARY.key, path: NOTIFICATION_SUMMARY.url }),
+  notificationPreferences: (): Read => ({ key: NOTIFICATION_PREFERENCES.key, path: NOTIFICATION_PREFERENCES.url }),
   dashboard: (sp = new URLSearchParams()): Read => dashboardRead(sp),
   me: (): Read => ({ key: ME_KEY, path: "/api/me" }),
   mySessions: (sp: URLSearchParams) => table(MY_SESSIONS, sp, SessionListQuery),

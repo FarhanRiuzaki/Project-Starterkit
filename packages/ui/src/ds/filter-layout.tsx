@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, createContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, Children, Fragment, isValidElement, createContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { FILTER_SEARCH_DEBOUNCE, selectionState, selectionValues } from "../lib/filter-selection";
 import { Button } from "../ui/button";
 import { FilterChip } from "./badges";
@@ -8,20 +8,37 @@ import { FilterPanel } from "./filter-panel";
 import { FilterFocusId, FilterGroups } from "./filter-group";
 import { Input } from "../ui/input";
 import { useDelayedFlag } from "../motion";
+import { cn } from "../lib/cn";
 
 export const FilterToolbarContext = createContext<ReactNode>(null);
 export const FILTER_EXTERNAL_CHANGE = "filters:external-change";
 
 /** One SSR anchor for the first surface, including a Notice before the result. */
 export function FilterSurface({ children }: { children: ReactNode }) {
-  return <div data-slot="filter-surface" className="relative grid min-w-0 gap-section md:pr-16 [&_[data-slot=filter-layout]]:md:static [&_[data-slot=filter-layout]]:md:pr-0">{children}</div>;
+  return <div data-slot="filter-surface" className="relative grid min-w-0 gap-section md:has-[[data-filter-controls]]:pr-16 [&_[data-slot=filter-layout]]:md:static [&_[data-slot=filter-layout]]:md:pr-0">{children}</div>;
 }
 
 export type FilterField<K extends string = string> = { key: K; label: string; format?: (value: string) => string; multiple?: boolean };
 
-function FilterFields<F extends Record<string, string>>({ render, values, onPatch }: {
+/** Empty conditional arrays/fragments count as no controls, without mounting or inspecting a feature component. */
+function hasControls(node: ReactNode): boolean {
+  return Children.toArray(node).some(child => {
+    if (isValidElement<{ children?: ReactNode }>(child) && child.type === Fragment) return hasControls(child.props.children);
+    return typeof child === "string" ? child.trim().length > 0 : true;
+  });
+}
+
+/** Keep the render callback behind a component boundary, as with FilterResults; patch runs only in event handlers. */
+function FilterControls<F extends Record<string, string>>({ render, values, onPatch, hasFields, children }: {
   render: (values: F, patch: (values: Partial<F>) => void) => ReactNode; values: F; onPatch: (values: Partial<F>) => void;
-}) { return render(values, onPatch); }
+  hasFields: boolean; children: (parts: { controls: ReactNode; hasFilters: boolean; open: boolean; setOpen: (open: boolean) => void }) => ReactNode;
+}) {
+  const controls = render(values, onPatch);
+  const hasFilters = hasFields && hasControls(controls);
+  const [open, setOpen] = useState(false);
+  if (!hasFilters && open) setOpen(false);
+  return children({ controls, hasFilters, open: hasFilters && open, setOpen });
+}
 
 function FilterResults({ render, summary, isOpen, flush }: { render: (parts: { summary: ReactNode; isOpen: boolean; flush: () => void }) => ReactNode; summary: ReactNode; isOpen: boolean; flush: () => void }) {
   return render({ summary, isOpen, flush });
@@ -58,7 +75,6 @@ export function FilterLayout<F extends Record<string, string>>({ values, default
   const applied = useRef(values);
   const own = useRef<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [open, setOpen] = useState(false);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const multiple = (key: string) => fields.some(field => field.key === key && field.multiple);
   const cancel = () => { if (timer.current !== null) clearTimeout(timer.current); timer.current = null; };
@@ -115,10 +131,6 @@ export function FilterLayout<F extends Record<string, string>>({ values, default
     }}>{text}</FilterChip>)}
     <Button variant="ghost" size="sm" data-filter-clear onClick={clear}>Clear all</Button>
   </div>;
-  const panel = <FilterPanel anchor={results} active={active.length} open={open} onOpenChange={next => { if (!next) flush(); setOpen(next); }} description={description}
-    clear={clear} canClear={canClear} onSubmit={e => { e.preventDefault(); flush(); }}>
-    <FilterFields render={filters} values={current} onPatch={patch} />
-  </FilterPanel>;
   // Pending in words as well as the table's busy line (a still frame of the line says little under reduced motion): the
   // status below announces it; this shows it on the search row, one line beside the field, so nothing moves. Delayed
   // like every busy cue (LOADING), so a fast answer shows nothing.
@@ -134,13 +146,19 @@ export function FilterLayout<F extends Record<string, string>>({ values, default
         onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); flush(); } }} />
       {updating && <span aria-hidden="true" data-slot="results-updating" className="shrink-0 whitespace-nowrap text-caption text-fg-3">Updating results…</span>}
     </div> : null;
-  return <FilterFocusId.Provider value={prefix}><FilterGroups.Provider value={{ collapsed, toggle: label => setCollapsed(cur => ({ ...cur, [label]: !cur[label] })) }}>
-    <div data-slot="filter-layout" className={search ? "relative grid min-w-0 gap-1 md:gap-4 md:pr-16" : "relative grid min-w-0 gap-4 md:pr-16"}>
+  return <FilterControls render={filters} values={current} onPatch={patch} hasFields={fields.some(field => field.key !== search?.key)}>
+    {({ controls, hasFilters, open, setOpen }) => {
+      const panel = hasFilters && <FilterPanel anchor={results} active={active.length} open={open} onOpenChange={next => { if (!next) flush(); setOpen(next); }} description={description}
+        clear={clear} canClear={canClear} onSubmit={e => { e.preventDefault(); flush(); }}>{controls}</FilterPanel>;
+      return <FilterFocusId.Provider value={prefix}><FilterGroups.Provider value={{ collapsed, toggle: label => setCollapsed(cur => ({ ...cur, [label]: !cur[label] })) }}>
+    <div data-slot="filter-layout" data-filter-controls={hasFilters ? "" : undefined} className={cn("relative grid min-w-0", search ? "gap-1 md:gap-4" : "gap-4", hasFilters && "md:pr-16")}>
       {search ? <div data-slot="toolbar" className="flex min-w-0 items-center gap-2 md:contents">{recordSearch(true)}{panel}</div> : panel}
       <FilterToolbarContext.Provider value={recordSearch(false)}>
-        <div ref={setResults} data-slot="filter-results" className="min-w-0"><FilterResults render={children} summary={summary} isOpen={open} flush={flush} /></div>
+        <div ref={setResults} data-slot="filter-results" className="min-w-0"><FilterResults render={children} summary={summary} isOpen={hasFilters && open} flush={flush} /></div>
       </FilterToolbarContext.Provider>
       <span role="status" className="sr-only">{busy ? "Updating results…" : active.length ? `${active.length} filter${active.length === 1 ? "" : "s"} applied.` : "No filters applied."}</span>
     </div>
   </FilterGroups.Provider></FilterFocusId.Provider>;
+    }}
+  </FilterControls>;
 }
