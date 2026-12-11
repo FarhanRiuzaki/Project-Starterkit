@@ -10,7 +10,7 @@ export { hashPassword, verifyPassword } from "./password";
 export { oauthOnly } from "./rules";
 export { completeSignIn, createInvite, deleteUserTokens, lockAuthUser, logAuth, purgeAuth, reauth, userById } from "./service";
 export {
-  actorPermissions, appPermissions, type AuthUser, createSession, endSession, endUserSessions, isLiveSession, lockLiveSession, mutationPermissions, permsOf, providersOf, requireMutationSession, resolveSession, rolesOf,
+  actorPermissions, appPermissions, type AuthUser, createSession, currentMutationActor, type MutationSource, endSession, endUserSessions, isLiveSession, lockLiveSession, mutationPermissions, permsOf, providersOf, requireMutationSession, resolveSession, rolesOf,
   sessionLive, sessionPermissions, sessionPage, stampReauth, toUserRow, type UserRow,
 } from "./sessions";
 export { matchTotpStep, newRecoveryCodes, newTotpSecret, otpauthUrl, totpCode } from "./totp";

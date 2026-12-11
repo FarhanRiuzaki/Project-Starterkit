@@ -8,6 +8,8 @@ import type { WorkflowDetailDto } from "@starterkit/shared/contracts/workflows";
 import type { Level } from "@starterkit/shared/workflows";
 import { eq, sql } from "drizzle-orm";
 import { call, resetData, signIn } from "../../../../../test/helpers/app";
+import { xactLock } from "../../../../kernel/locks";
+import { holdTx, lockWaiters } from "../../../../../test/helpers/db";
 import { asAppRole } from "../../../../../test/helpers/app-role";
 import { db, type InTx } from "../../../../kernel/db";
 import { type Ctx, resolveSession } from "../../../auth";
@@ -130,4 +132,19 @@ describe("row level security of approval_requests (as the app role)", () => {
     expect(denied?.cause?.errno ?? denied?.errno).toBe("42501"); // the policy's WITH CHECK
     expect(await db.$count(approvalRequests, sql`${approvalRequests.subjectId} = 'z'`)).toBe(0);
   });
+});
+
+it("the space request service waits for the shared gate before reading the live binding for share", async () => {
+  await bound(checkers);
+  const hold = await holdTx(tx => xactLock(tx, "spaceAdmins"));
+  try {
+    const pending = ask(Bun.randomUUIDv7());
+    const waited = await lockWaiters(1, "%pg_advisory_xact_lock%");
+    const available = await db.transaction(tx => tx.select({ module: approvalBindings.module }).from(approvalBindings)
+      .where(eq(approvalBindings.module, "fixture")).for("update", { skipLocked: true }));
+    await hold.commit();
+    expect(await pending).toMatchObject({ id: expect.any(String) });
+    expect(waited).toBe(true);
+    expect(available).toEqual([{ module: "fixture" }]);
+  } finally { await hold.rollback(); }
 });

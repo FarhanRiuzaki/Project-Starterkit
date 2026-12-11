@@ -6,10 +6,11 @@ import type { FacetsDto, Page } from "@starterkit/shared/contracts/common";
 import type { CreateProjectBody, ProjectDto, ProjectListQuery, ProjectStatus, UpdateProjectBody } from "@starterkit/shared/contracts/projects";
 import { db, type InTx, type Tx } from "../../kernel/db";
 import { ApiError, isUniqueViolation, notFound } from "../../kernel/errors";
+import { xactLock } from "../../kernel/locks";
 import { countN, facetOf, likeEscape, one, pageQuery, sortSql } from "../../kernel/pagination";
 import { cancelPending, pendingRequests, requestApproval, type TriggerDef } from "../approvals";
 import { recordActivity } from "../audit";
-import type { Ctx } from "../auth";
+import { currentMutationActor, type Ctx, type MutationSource } from "../auth";
 import { projectChanges } from "./rules";
 import { projects } from "./schema";
 
@@ -77,9 +78,12 @@ async function lockProject(tx: Tx, id: string): Promise<Row> {
  * entry. Archiving asks for approval first (requestApproval): when a request holds it, the status stays and the other
  * fields still change. `note` goes on that request (the route sends none; the approval demo seed marks its own with it).
  */
-export async function updateProject(ctx: Ctx, id: string, b: UpdateProjectBody, note?: string): Promise<ProjectDto> {
+export async function updateProject(actor: Ctx, id: string, b: UpdateProjectBody, note?: string, source: MutationSource = "request"): Promise<ProjectDto> {
   return db.transaction(async (tx) => {
+    const archiving = b.status === "archived";
+    if (archiving) await xactLock(tx, "spaceAdmins");
     const locked = await lockProject(tx, id);
+    const ctx = archiving ? await currentMutationActor(tx, actor, "project.edit", source) : actor;
     const cur = dto(locked);
     let change = projectChanges(cur, b);
     let held: string | null = null;

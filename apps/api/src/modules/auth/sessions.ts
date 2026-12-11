@@ -11,6 +11,7 @@ import { one, pageQuery, sortSql } from "../../kernel/pagination";
 import { userIdentities } from "../oauth";
 import { rolePermissions, roles, userRoles } from "../rbac";
 import { users } from "../users";
+import type { Ctx } from "./guard";
 import { sessions } from "./schema";
 
 /** A users row (timestamps as ISO strings) with its role names, linked providers and 2FA state. */
@@ -97,6 +98,20 @@ export async function mutationPermissions(tx: InTx, ctx: Pick<AuthUser, "user" |
   const grants = await actorPermissions(tx, ctx.user.id);
   if (!grants.has(permission)) throw new ApiError("forbidden");
   return grants;
+}
+
+/** The demo seed acts as its named active accounts without a browser session. Request entry points keep the default. */
+export type MutationSource = "request" | "demo-seed";
+
+/** Rebuild the actor used for maker-checker, scoped delegation and audit after business-lock waits. */
+export async function currentMutationActor(tx: InTx, ctx: Ctx, permission: PermissionName, source: MutationSource): Promise<Ctx> {
+  if (source === "request") await requireMutationSession(tx, ctx.user.id, ctx.sid);
+  const [actor] = await tx.select({ name: users.name, roles: rolesOf(users.id), grants: permsOf(users.id) }).from(users)
+    .where(and(eq(users.id, ctx.user.id), eq(users.isActive, true))).for("share");
+  if (!actor) throw new ApiError("unauthenticated");
+  const permissions = sessionPermissions(actor.grants);
+  if (!permissions.perms.has(permission)) throw new ApiError("forbidden");
+  return { ...ctx, ...permissions, user: { ...ctx.user, name: actor.name, roles: actor.roles } };
 }
 
 /** SQL: a `sessions` row has not ended (SESSION_TTL_HOURS since sign-in, SESSION_IDLE_MINUTES since its last request). */

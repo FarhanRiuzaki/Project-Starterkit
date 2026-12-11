@@ -15,8 +15,9 @@ import { activity } from "../../../audit";
 import { projects } from "../../../projects";
 import { userRoles } from "../../../rbac";
 import { users } from "../../../users";
-import { approvalBindings, approvalRequests, workflows } from "../../schema";
-import { countQueries } from "../../../../../test/helpers/db";
+import { approvalBindings, approvalBindingVersions, approvalRequests, workflows, workflowVersions } from "../../schema";
+import { xactLock } from "../../../../kernel/locks";
+import { countQueries, holdTx, lockWaiters } from "../../../../../test/helpers/db";
 import { budget } from "../../../../../test/helpers/perf";
 
 const json = async <T>(r: Response | Promise<Response>) => (await (await r).json()) as T;
@@ -241,4 +242,59 @@ describe("waiting for me at scale", () => {
     for (const q of ["mine=1", "", "status=pending"]) expect(await page(q, t.viewer)).toEqual({ items: [], total: 0, page: 1, pageSize: 15 });
     expect(await json(call("GET", "/v1/approvals/facets?mine=1", { token: t.viewer }))).toEqual({ status: {}, trigger: {} });
   });
+});
+
+it("queues archive, workflow publication and binding publication before their business rows", async () => {
+  const wid = await bound([one([ids.a1])]);
+  const p = await project("Quarterly");
+  const route = "/v1/approval-triggers/projects/archive";
+  expect((await call("POST", `/v1/workflows/${wid}/draft`, { token: t.sa })).status).toBe(200);
+  expect((await call("POST", `/v1/workflows/${wid}/draft/submit`, { token: t.sa })).status).toBe(200);
+  const spec = { otherwise: wid, rules: [{ name: "Quarterly", when: { all: [{ field: "project.name", op: "eq", value: "Quarterly" }] }, workflowId: wid }] };
+  expect((await call("PUT", route, { token: t.sa, body: { spec } })).status).toBe(200);
+  expect((await call("POST", `${route}/draft/submit`, { token: t.sa })).status).toBe(200);
+  const hold = await holdTx(tx => xactLock(tx, "spaceAdmins"));
+  try {
+    const all = Promise.all([archive(p.id), call("POST", `/v1/workflows/${wid}/review/approve`, { token: t.a1, body: {} }),
+      call("POST", `${route}/review/approve`, { token: t.a1, body: {} })]);
+    const waited = await lockWaiters(3, "%pg_advisory_xact_lock%");
+    const available = await db.transaction(async tx => {
+      const tables = [
+        tx.select({ id: projects.id }).from(projects).where(eq(projects.id, p.id)),
+        tx.select({ id: workflows.id }).from(workflows).where(eq(workflows.id, wid)),
+        tx.select({ id: workflowVersions.id }).from(workflowVersions).where(and(eq(workflowVersions.workflowId, wid), eq(workflowVersions.status, "in_review"))),
+        tx.select({ id: approvalBindings.module }).from(approvalBindings).where(eq(approvalBindings.module, "projects")),
+        tx.select({ id: approvalBindingVersions.id }).from(approvalBindingVersions).where(and(eq(approvalBindingVersions.module, "projects"), eq(approvalBindingVersions.status, "in_review"))),
+      ];
+      return Promise.all(tables.map(query => query.for("update", { skipLocked: true }).then(rows => rows.length)));
+    });
+    await hold.commit();
+    const [held, workflow, binding] = await all;
+    expect(waited).toBe(true);
+    expect(available).toEqual([1, 1, 1, 1, 1]);
+    expect([held.status, workflow.status, binding.status]).toEqual([200, 200, 200]);
+    expect((await json<ProjectDto>(held)).pendingApproval).toBeTruthy();
+    expect(await db.$count(approvalRequests, eq(approvalRequests.subjectId, p.id))).toBe(1);
+    expect(await db.$count(workflowVersions, and(eq(workflowVersions.workflowId, wid), eq(workflowVersions.version, 2), eq(workflowVersions.status, "published")))).toBe(1);
+    expect(await db.$count(approvalBindingVersions, and(eq(approvalBindingVersions.module, "projects"), eq(approvalBindingVersions.version, 2), eq(approvalBindingVersions.status, "published")))).toBe(1);
+  } finally { await hold.rollback(); }
+});
+
+it.each(["logout", "revoke"])("rechecks the project archive actor after the shared gate: %s", async reason => {
+  const p = await project("Expenses");
+  const who = await idOf("asker");
+  const hold = await holdTx(tx => xactLock(tx, "spaceAdmins"));
+  try {
+    const pending = archive(p.id);
+    const waited = await lockWaiters(1, "%pg_advisory_xact_lock%");
+    if (reason === "logout") expect((await call("POST", "/v1/auth/logout", { token: t.asker })).status).toBe(200);
+    await hold.commit(async tx => {
+      if (reason === "revoke") await tx.delete(userRoles).where(eq(userRoles.userId, who));
+    });
+    expect((await pending).status).toBe(reason === "logout" ? 401 : 403);
+    expect(waited).toBe(true);
+    expect(await statusOf(p.id)).toBe("active");
+    expect(await db.$count(approvalRequests, eq(approvalRequests.subjectId, p.id))).toBe(0);
+    expect(await db.$count(activity, and(eq(activity.targetId, p.id), eq(activity.action, "project.update")))).toBe(0);
+  } finally { await hold.rollback(); }
 });

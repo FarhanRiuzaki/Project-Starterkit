@@ -104,10 +104,11 @@ export async function requestApproval(tx: InTx, ctx: Ctx, r: { module: string; k
   if (def.scope === "space" && !r.spaceId) throw new Error(`approval trigger ${r.module}.${r.kind} is space-scoped: ask with its spaceId`);
   if (def.scope !== "space" && r.spaceId) throw new Error(`approval trigger ${r.module}.${r.kind} is global: ask without a spaceId`);
   const audience: Audience = r.spaceId ? { spaceId: r.spaceId } : { perm: def.viewPerm! };
+  // Workflow publication, binding publication and construction of a pending snapshot gate before their shared rows.
+  await xactLock(tx, "spaceAdmins");
   const [b] = await tx.select({ spec: approvalBindings.spec }).from(approvalBindings).where(and(eq(approvalBindings.module, r.module), eq(approvalBindings.kind, r.kind))).for("share");
   const picked = b ? pick(b.spec as BindingSpec, r.context) : null;
   if (!picked) return null;
-  await xactLock(tx, "spaceAdmins");
   const live = await liveVersion(tx, picked.workflowId);
   if (!live) throw new ApiError("invalid_state", `${def.label} needs approval, but the workflow its rule “${picked.rule}” picks has no live version. Ask a workflow manager to fix the binding.`);
   const me = new Set([ctx.user.id]);

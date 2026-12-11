@@ -67,6 +67,9 @@ Dashboard and both audit GET endpoints accept either an inclusive calendar pair 
   deactivation. A local manager can add and remove only role keys they hold in this space. A global `space.manage`
   holder may delegate unlocked roles. The scoped permissions on every added or removed role must fit the grants
   from the actor's global roles (with `space.manage`) or this space's memberships (with `member.manage`).
+- Project archive requests and workflow and binding publication check the original session and current permission
+  after acquiring their transaction locks. Publishing an author's own draft by override also requires the author
+  to still hold the Superadmin role. A refused publication leaves the draft, activity log and notifications unchanged.
 - The first member of an empty space must be active and hold `member.manage`. Membership changes, user deletion
   or deactivation, and role permission edits that would remove the last active member with this permission return
   409 `last_space_admin`. Bulk user actions skip the affected user. Global administrators can repair a managerless space.

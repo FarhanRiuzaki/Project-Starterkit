@@ -5,11 +5,16 @@ import { beforeEach, describe, expect, it } from "bun:test";
 import type { Page } from "@starterkit/shared/contracts/common";
 import type { TriggerDto, TriggerListDto, WorkflowDetailDto, WorkflowRowDto } from "@starterkit/shared/contracts/workflows";
 import type { Level } from "@starterkit/shared/workflows";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { call, resetData, signIn } from "../../../../../test/helpers/app";
 import { db } from "../../../../kernel/db";
+import { holdTx, lockWaiters } from "../../../../../test/helpers/db";
+import { xactLock } from "../../../../kernel/locks";
+import { rolePermissions, roles, userRoles } from "../../../rbac";
+import { users } from "../../../users";
+import { notificationEvents } from "../../../notifications";
 import { activity } from "../../../audit";
-import { approvalBindings, workflows } from "../../schema";
+import { approvalBindings, approvalBindingVersions, workflowVersions, workflows } from "../../schema";
 
 const json = async <T>(r: Response | Promise<Response>) => (await (await r).json()) as T;
 const err = async (r: Response) => ((await r.json()) as { error: { code: string; message: string } }).error;
@@ -233,4 +238,57 @@ describe("bindings", () => {
     expect((await json<WorkflowDetailDto>(call("POST", `/v1/workflows/${w.id}/archive`, { token: t.m1 }))).archived).toBe(true);
     expect((await err(await bind({ rules: [], otherwise: w.id }))).message).toContain("is archived");
   });
+});
+
+it.each(["logout", "deactivated", "grant revoked", "override removed"])("rechecks the queued workflow reviewer: %s", async reason => {
+  const own = reason === "override removed";
+  const maker = own ? t.sa : t.m1, reviewer = own ? t.sa : t.m2;
+  const user = (await db.select().from(users).where(eq(users.username, own ? "superadmin" : "twofa")))[0]!;
+  const admin = (await db.select().from(roles).where(eq(roles.name, "Admin")))[0]!;
+  const w = await made("Fresh review", maker);
+  expect((await call("POST", `/v1/workflows/${w.id}/draft/submit`, { token: maker })).status).toBe(200);
+  const otherSession = reason === "logout" ? await signIn("twofa") : null;
+  const hold = await holdTx(tx => xactLock(tx, "spaceAdmins"));
+  try {
+    const edit = call("POST", `/v1/workflows/${w.id}/review/approve`, { token: reviewer, body: own ? { override: true, comment: "Approved release" } : {} });
+    const waited = await lockWaiters(1, "%pg_advisory_xact_lock%");
+    if (reason === "logout") expect((await call("POST", "/v1/auth/logout", { token: reviewer })).status).toBe(200);
+    await hold.commit(async tx => {
+      if (reason === "deactivated") await tx.update(users).set({ isActive: false }).where(eq(users.id, user.id));
+      if (reason === "grant revoked") await tx.delete(rolePermissions).where(and(eq(rolePermissions.roleId, admin.id), eq(rolePermissions.permission, "workflow.manage")));
+      if (own) {
+        await tx.delete(userRoles).where(eq(userRoles.userId, user.id));
+        await tx.insert(userRoles).values({ userId: user.id, roleId: admin.id });
+      }
+    });
+    const result = await edit;
+    expect(waited).toBe(true);
+    expect(result.status).toBe(own ? 409 : reason === "grant revoked" ? 403 : 401);
+    expect((await err(result)).code).toBe(own ? "self_approval" : reason === "grant revoked" ? "forbidden" : "unauthenticated");
+    if (otherSession) expect((await call("GET", "/v1/auth/context", { token: otherSession })).status).toBe(200);
+    expect(await db.select({ status: workflowVersions.status, decidedBy: workflowVersions.decidedBy }).from(workflowVersions).where(eq(workflowVersions.workflowId, w.id)))
+      .toEqual([{ status: "in_review", decidedBy: null }]);
+    expect(await db.$count(activity, and(eq(activity.targetId, w.id), eq(activity.action, "workflow.publish")))).toBe(0);
+    expect(await db.$count(notificationEvents, and(eq(notificationEvents.subjectId, w.id), eq(notificationEvents.type, "workflow.published")))).toBe(0);
+  } finally { await hold.rollback(); }
+});
+
+it("a binding publication validates its original session after waiting on a referenced workflow", async () => {
+  const w = await made("Expense rules");
+  expect((await publish(w.id)).status).toBe(200);
+  expect((await bind({ rules: [], otherwise: w.id })).status).toBe(200);
+  expect((await call("POST", `${B}/draft/submit`, { token: t.m1 })).status).toBe(200);
+  const hold = await holdTx(tx => tx.select().from(workflows).where(eq(workflows.id, w.id)).for("update"));
+  try {
+    const pending = call("POST", `${B}/review/approve`, { token: t.m2, body: {} });
+    const waited = await lockWaiters(1, '%"workflows"%for share%');
+    const logout = await call("POST", "/v1/auth/logout", { token: t.m2 });
+    await hold.commit();
+    expect((await pending).status).toBe(401);
+    expect(waited).toBe(true);
+    expect(logout.status).toBe(200);
+    expect(await db.$count(approvalBindings)).toBe(0);
+    expect(await db.$count(approvalBindingVersions, and(eq(approvalBindingVersions.module, "projects"), eq(approvalBindingVersions.status, "in_review")))).toBe(1);
+    expect(await bindingActs()).not.toContain("binding.publish");
+  } finally { await hold.rollback(); }
 });

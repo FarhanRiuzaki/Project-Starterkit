@@ -17,7 +17,7 @@ import { xactLock } from "../../kernel/locks";
 import { assertWorkflowRoleReferences } from "./role-references";
 import { specHash } from "../../kernel/versions";
 import { recordActivity } from "../audit";
-import type { Ctx } from "../auth";
+import { currentMutationActor, type Ctx, type MutationSource } from "../auth";
 import { notify } from "../notifications";
 import { roles } from "../rbac";
 import { allTriggers, type TriggerDef, triggerOf } from "./registry";
@@ -209,11 +209,12 @@ export async function discardWorkflowDraft(ctx: Ctx, id: string): Promise<Workfl
 }
 
 /** POST /workflows/{id}/review/approve|reject. Publishing names the workflow after its new version. */
-export async function reviewWorkflowDraft(ctx: Ctx, id: string, b: ReviewVersionBody, how: "approve" | "reject"): Promise<WorkflowDetailDto> {
-  await named(db.transaction(async (tx) => {
+export async function reviewWorkflowDraft(actor: Ctx, id: string, b: ReviewVersionBody, how: "approve" | "reject", source: MutationSource = "request"): Promise<WorkflowDetailDto> {
+  const reviewer = await named(db.transaction(async (tx) => {
     if (how === "approve") await xactLock(tx, "spaceAdmins");
     const w = await workflowOf(tx, id, true);
     const d = await draftOf(tx, id);
+    const ctx = how === "approve" ? await currentMutationActor(tx, actor, "workflow.manage", source) : actor;
     const { blocked, overrideOnly } = reviewRule(ctx, d as VersionRow, canEdit(ctx), EDITORS);
     if (blocked) throw new ApiError(reviewCode(ctx, d as VersionRow), blocked);
     const comment = b.comment?.trim() || null;
@@ -225,7 +226,7 @@ export async function reviewWorkflowDraft(ctx: Ctx, id: string, b: ReviewVersion
       const [rejected] = await tx.update(workflowVersions).set({ status: "draft", reviewComment: comment, decidedBy: ctx.user.id, decidedAt: sql`now()`, updatedAt: sql`now()` }).where(eq(workflowVersions.id, d.id)).returning();
       await notify(tx, ctx, { type: "workflow.rejected", eventKey: `${d.id}:reject:${rejected!.decidedAt!.toISOString()}`, subjectId: id, payload: { name: spec.name, makerId: d.makerId, version: d.version } });
       await recordActivity(tx, ctx, { action: "workflow.reject", target: target(id, spec.name), before, after: await workflowSnapshot(tx, id, rejected!) });
-      return;
+      return ctx;
     }
     if (w.archivedAt) throw new ApiError("invalid_state", "This workflow is archived. Its versions can't be published.");
     await assertWorkflowRoleReferences(tx, spec.levels);
@@ -236,8 +237,9 @@ export async function reviewWorkflowDraft(ctx: Ctx, id: string, b: ReviewVersion
     await tx.update(workflows).set({ name: spec.name }).where(eq(workflows.id, id));
     await notify(tx, ctx, { type: "workflow.published", eventKey: `${d.id}:publish`, subjectId: id, payload: { name: spec.name, makerId: d.makerId, version: d.version } });
     await recordActivity(tx, ctx, { action: "workflow.publish", target: target(id, spec.name), before, after: await workflowSnapshot(tx, id, published!) });
+    return ctx;
   }));
-  return workflowDetail(ctx, id);
+  return workflowDetail(reviewer, id);
 }
 
 /**
@@ -315,10 +317,16 @@ function registered(module: string, kind: string): TriggerDef {
 }
 
 /**
- * `spec` checked against the trigger's fields and the library: each workflow it picks exists with a live version and
- * isn't archived, read FOR SHARE so an archive in flight finishes first (on save and again on publish).
+ * Lock the workflows a binding references in UUID order, after its open version. Archive takes the workflow row
+ * for update. A publisher also locks the live binding before it rechecks the reviewer and validates the references.
  */
-async function checkSpec(tx: InTx, def: TriggerDef, spec: BindingSpec): Promise<void> {
+async function lockBindingWorkflows(tx: InTx, spec: BindingSpec) {
+  const wids = ids(spec);
+  if (!wids.length) return [];
+  return tx.select().from(workflows).where(inArray(workflows.id, wids)).orderBy(workflows.id).for("share");
+}
+
+async function checkSpec(tx: InTx, def: TriggerDef, spec: BindingSpec, ws: (typeof workflows.$inferSelect)[]): Promise<void> {
   const keys = new Set(def.fields.map((f) => f.key));
   for (const r of spec.rules) {
     const unknown = conditionFields(r.when).find((f) => !keys.has(f));
@@ -326,7 +334,6 @@ async function checkSpec(tx: InTx, def: TriggerDef, spec: BindingSpec): Promise<
   }
   const wids = ids(spec);
   if (!wids.length) return;
-  const ws = await tx.select().from(workflows).where(inArray(workflows.id, wids)).for("share");
   const live = new Set((await tx.select({ id: workflowVersions.workflowId }).from(workflowVersions).where(and(inArray(workflowVersions.workflowId, wids), eq(workflowVersions.status, "published")))).map((v) => v.id));
   for (const id of wids) {
     const w = ws.find((x) => x.id === id);
@@ -339,6 +346,7 @@ async function checkSpec(tx: InTx, def: TriggerDef, spec: BindingSpec): Promise<
 /** Writes `spec` into the trigger's draft (a new draft when none is open); its maker only. True when it changed. */
 async function writeDraft(tx: InTx, ctx: Ctx, def: TriggerDef, spec: BindingSpec): Promise<{ version: number; changed: boolean }> {
   const { open } = await bindingOf(tx, def, true);
+  await checkSpec(tx, def, spec, await lockBindingWorkflows(tx, spec));
   if (open?.status === "in_review") throw new ApiError("invalid_state", "These rules wait for approval and can't change. Ask for them back to edit them.");
   if (open) {
     await assertMaker(tx, ctx, open);
@@ -356,7 +364,6 @@ async function writeDraft(tx: InTx, ctx: Ctx, def: TriggerDef, spec: BindingSpec
 export async function saveBinding(ctx: Ctx, module: string, kind: string, b: SaveBindingBody): Promise<TriggerDto> {
   const def = registered(module, kind);
   return db.transaction(async (tx) => {
-    await checkSpec(tx, def, b.spec);
     const { version, changed } = await writeDraft(tx, ctx, def, b.spec);
     if (changed) await recordActivity(tx, ctx, { action: "binding.save", target: bindingTarget(def), after: { version, spec: b.spec } });
     return answer(tx, ctx, def);
@@ -412,10 +419,15 @@ export async function discardBinding(ctx: Ctx, module: string, kind: string): Pr
  * POST /approval-triggers/{module}/{kind}/review/approve|reject: another workflow manager publishes the change (it
  * becomes the live binding, or removes it; checked against the library again) or sends it back with a reason.
  */
-export async function reviewBinding(ctx: Ctx, module: string, kind: string, b: ReviewVersionBody, how: "approve" | "reject"): Promise<TriggerDto> {
+export async function reviewBinding(actor: Ctx, module: string, kind: string, b: ReviewVersionBody, how: "approve" | "reject", source: MutationSource = "request"): Promise<TriggerDto> {
   const def = registered(module, kind);
   return db.transaction(async (tx) => {
+    if (how === "approve") await xactLock(tx, "spaceAdmins");
     const d = await openChange(tx, def);
+    const spec = d.spec as BindingSpec;
+    const library = how === "approve" ? await lockBindingWorkflows(tx, spec) : [];
+    const [cur] = how === "approve" ? await tx.select().from(approvalBindings).where(and(eq(approvalBindings.module, module), eq(approvalBindings.kind, kind))).for("update") : [];
+    const ctx = how === "approve" ? await currentMutationActor(tx, actor, "workflow.manage", source) : actor;
     const { blocked, overrideOnly } = reviewRule(ctx, d as VersionRow, canEdit(ctx), RULES_EDITORS, "change");
     if (blocked) throw new ApiError(reviewCode(ctx, d as VersionRow), blocked);
     const comment = b.comment?.trim() || null;
@@ -426,9 +438,7 @@ export async function reviewBinding(ctx: Ctx, module: string, kind: string, b: R
       await recordActivity(tx, ctx, { action: "binding.reject", target: bindingTarget(def), after: { version: d.version, comment } });
       return answer(tx, ctx, def);
     }
-    const spec = d.spec as BindingSpec;
-    await checkSpec(tx, def, spec);
-    const [cur] = await tx.select().from(approvalBindings).where(and(eq(approvalBindings.module, module), eq(approvalBindings.kind, kind))).for("update");
+    await checkSpec(tx, def, spec, library);
     if (isRemoval(spec)) await tx.delete(approvalBindings).where(and(eq(approvalBindings.module, module), eq(approvalBindings.kind, kind)));
     else {
       await tx.insert(approvalBindings).values({ module, kind, spec, updatedBy: ctx.user.id })

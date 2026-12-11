@@ -74,7 +74,7 @@ export async function seedApprovalDemo(env: Record<string, string | undefined> =
   }
   if (!w.published) {
     if (w.open!.status === "draft") await submitWorkflowDraft(maker, workflowId);
-    await reviewWorkflowDraft(checker, workflowId, ReviewVersionBody.parse({}), "approve");
+    await reviewWorkflowDraft(checker, workflowId, ReviewVersionBody.parse({}), "approve", "demo-seed");
   }
 
   const binding = SaveBindingBody.parse({
@@ -95,7 +95,7 @@ export async function seedApprovalDemo(env: Record<string, string | undefined> =
     }
     if (!t.open) await saveBinding(maker, "projects", "archive", binding);
     if (t.open?.status !== "in_review") await submitBinding(maker, "projects", "archive");
-    await reviewBinding(checker, "projects", "archive", ReviewVersionBody.parse({}), "approve");
+    await reviewBinding(checker, "projects", "archive", ReviewVersionBody.parse({}), "approve", "demo-seed");
   }
 
   for (const d of DEMO_REQUESTS) {
@@ -109,7 +109,7 @@ export async function seedApprovalDemo(env: Record<string, string | undefined> =
         continue;
       }
       if (p.status !== "active") continue;
-      const held = (await updateProject(maker, p.id, UpdateProjectBody.parse({ status: "archived" }), DEMO_NOTE)).pendingApproval;
+      const held = (await updateProject(maker, p.id, UpdateProjectBody.parse({ status: "archived" }), DEMO_NOTE, "demo-seed")).pendingApproval;
       if (!held) throw new Error(`The approval demo expected archiving ${d.project} to wait for approval.`);
       [rq] = await db.select().from(approvalRequests).where(eq(approvalRequests.id, held));
     }
