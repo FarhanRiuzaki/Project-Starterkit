@@ -163,21 +163,23 @@ export async function startWorker(handlers: Partial<Record<QueueName, JobHandler
   for (const [queue, handle] of Object.entries(handlers) as [QueueName, JobHandler][]) {
     const options = { localConcurrency: concurrency[queue] ?? CONCURRENCY[queue], pollingIntervalSeconds: pollingSeconds };
     if (wakeOnCommit(queue)) {
-      // PostgreSQL coalesces identical NOTIFYs in a transaction. Drain full batches before sleeping again.
-      // Each worker still handles one job at a time, and each job retains its independent retry disposition.
-      await b.work(queue, { ...options, batchSize: 2, burstWhenBatchFull: true, perJobResults: true }, async jobs => {
-        const results: JobResult[] = [];
-        for (const job of jobs) {
+      // PostgreSQL coalesces identical NOTIFYs in a transaction. Each busy slot checks once more for work
+      // after its job, then sleeps on an empty fetch. One job per callback keeps pg-boss's expiry and ack per job.
+      for (let slot = 0; slot < options.localConcurrency; slot++) {
+        const registered: Promise<string> = b.work(queue, { pollingIntervalSeconds: pollingSeconds, perJobResults: true }, async ([job]): Promise<JobResult[]> => {
+          if (!job) return [];
           try {
             job.signal.throwIfAborted();
             await handle(job);
-            results.push({ id: job.id, status: "completed" });
+            return [{ id: job.id, status: "completed" }];
           } catch (error) {
-            results.push({ id: job.id, status: "failed", output: errorDetail(error) });
+            return [{ id: job.id, status: "failed", output: errorDetail(error) }];
+          } finally {
+            b.notifyWorker(await registered);
           }
-        }
-        return results;
-      });
+        });
+        await registered;
+      }
     } else {
       await b.work(queue, options, async ([job]) => { if (job) await handle(job); });
     }

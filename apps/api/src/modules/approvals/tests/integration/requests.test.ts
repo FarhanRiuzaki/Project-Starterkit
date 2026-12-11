@@ -298,3 +298,55 @@ it.each(["logout", "revoke"])("rechecks the project archive actor after the shar
     expect(await db.$count(activity, and(eq(activity.targetId, p.id), eq(activity.action, "project.update")))).toBe(0);
   } finally { await hold.rollback(); }
 });
+
+it("rejects an unauthorized override before looking up a missing or invisible request", async () => {
+  await bound([one([ids.a1])]);
+  const p = await project("Override access");
+  const rq = (await json<ProjectDto>(archive(p.id))).pendingApproval!;
+  expect((await decide(Bun.randomUUIDv7(), "override", t.viewer, { reason: "Override" })).status).toBe(403);
+  expect((await view(rq, t.viewer)).status).toBe(404);
+  expect((await decide(rq, "override", t.viewer, { reason: "Override" })).status).toBe(403);
+});
+
+it("rejects an unauthorized override before waiting on a held request row, including a just-demoted Superadmin", async () => {
+  await bound([one([ids.a1])]);
+  const p = await project("Locked override");
+  const rq = (await json<ProjectDto>(archive(p.id))).pendingApproval!;
+  const sa = await idOf("superadmin");
+  const gate = await holdTx(tx => xactLock(tx, "spaceAdmins"));
+  const row = await holdTx(tx => tx.select().from(approvalRequests).where(eq(approvalRequests.id, rq)).for("update"));
+  try {
+    const blocked = decide(rq, "override", t.sa, { reason: "Override" });
+    expect(await lockWaiters(1, "%pg_advisory_xact_lock%")).toBe(true);
+    await gate.commit(tx => tx.delete(userRoles).where(eq(userRoles.userId, sa)));
+    const first = await Promise.race([
+      blocked.then(r => r.status),
+      lockWaiters(1, '%"approval_requests"%for update%').then(waited => waited ? "locked" : "no response"),
+    ]);
+    await row.commit();
+    expect((await blocked).status).toBe(403);
+    expect(first).toBe(403);
+  } finally {
+    await row.rollback();
+    await gate.rollback();
+  }
+});
+
+it.each(["logout", "demotion"])("rechecks the override actor after waiting on the request row: %s", async change => {
+  await bound([one([ids.a1])]);
+  const p = await project("Override session");
+  const rq = (await json<ProjectDto>(archive(p.id))).pendingApproval!;
+  const sa = await idOf("superadmin");
+  const hold = await holdTx(tx => tx.select().from(approvalRequests).where(eq(approvalRequests.id, rq)).for("update"));
+  try {
+    const result = decide(rq, "override", t.sa, { reason: "Override" });
+    expect(await lockWaiters(1, '%"approval_requests"%for update%')).toBe(true);
+    if (change === "logout") expect((await call("POST", "/v1/auth/logout", { token: t.sa })).status).toBe(200);
+    await hold.commit(async tx => {
+      if (change === "demotion") await tx.delete(userRoles).where(eq(userRoles.userId, sa));
+    });
+    expect((await result).status).toBe(change === "logout" ? 401 : 403);
+    expect(await statusOf(p.id)).toBe("active");
+    expect(await db.$count(activity, and(eq(activity.targetId, rq), eq(activity.action, "approval.override")))).toBe(0);
+  } finally { await hold.rollback(); }
+});

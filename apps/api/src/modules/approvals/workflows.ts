@@ -175,7 +175,7 @@ export async function saveWorkflowDraft(actor: Ctx, id: string, b: SaveChainBody
 
 /** POST /workflows/{id}/draft/submit: the draft must be complete (named, every group naming someone). */
 export async function submitWorkflowDraft(actor: Ctx, id: string, source: MutationSource = "request"): Promise<WorkflowDetailDto> {
-  await db.transaction(async (tx) => {
+  const maker = await db.transaction(async (tx) => {
     await xactLock(tx, "spaceAdmins");
     const w = await workflowOf(tx, id, true);
     const d = await draftOf(tx, id);
@@ -193,8 +193,9 @@ export async function submitWorkflowDraft(actor: Ctx, id: string, source: Mutati
     const [sent] = await tx.update(workflowVersions).set({ status: "in_review", submittedBy: ctx.user.id, submittedAt: sql`now()`, updatedAt: sql`now()` }).where(eq(workflowVersions.id, d.id)).returning();
     await notify(tx, ctx, { type: "workflow.submitted", eventKey: `${d.id}:submit:${sent!.submittedAt!.toISOString()}`, subjectId: id, payload: { name: spec.name, makerId: d.makerId, version: d.version } });
     await recordActivity(tx, ctx, { action: "workflow.submit", target: target(id, spec.name || w.name), before, after: await workflowSnapshot(tx, id, sent!) });
+    return ctx;
   });
-  return workflowDetail(actor, id);
+  return workflowDetail(maker, id);
 }
 
 /** POST /workflows/{id}/draft/discard (its maker only): the draft goes; a workflow never published goes with it. Answers null then. */

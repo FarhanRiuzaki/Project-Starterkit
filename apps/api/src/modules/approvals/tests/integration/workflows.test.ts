@@ -292,3 +292,27 @@ it("a binding publication validates its original session after waiting on a refe
     expect(await bindingActs()).not.toContain("binding.publish");
   } finally { await hold.rollback(); }
 });
+
+it.each([true, false])("the submission response uses the maker's post-wait Superadmin authority: %s", async promoted => {
+  const login = promoted ? "admin" : "superadmin";
+  const token = promoted ? t.m1 : t.sa;
+  const user = (await db.select().from(users).where(eq(users.username, login)))[0]!;
+  const next = (await db.select().from(roles).where(eq(roles.name, promoted ? "Superadmin" : "Admin")))[0]!;
+  const w = await made("Changed maker authority", token);
+  const hold = await holdTx(tx => xactLock(tx, "spaceAdmins"));
+  try {
+    const submit = call("POST", `/v1/workflows/${w.id}/draft/submit`, { token });
+    const waited = await lockWaiters(1, "%pg_advisory_xact_lock%");
+    await hold.commit(async tx => {
+      await tx.delete(userRoles).where(eq(userRoles.userId, user.id));
+      await tx.insert(userRoles).values({ userId: user.id, roleId: next.id });
+    });
+    const result = await submit;
+    expect(waited).toBe(true);
+    expect(result.status).toBe(200);
+    const current = await json<WorkflowDetailDto>(call("GET", "/v1/workflows/" + w.id, { token }));
+    expect(current.overrideOnly).toBe(promoted);
+    expect(current.reviewBlocked === null).toBe(promoted);
+    expect(await json<WorkflowDetailDto>(result)).toMatchObject({ open: { status: "in_review" }, overrideOnly: current.overrideOnly, reviewBlocked: current.reviewBlocked });
+  } finally { await hold.rollback(); }
+});

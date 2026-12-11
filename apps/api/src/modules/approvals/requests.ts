@@ -265,15 +265,17 @@ async function viewOf(tx: InTx, ctx: Ctx, rq: RequestRow): Promise<RequestViewDt
 }
 
 /** Serialize the decision against access changes, then recheck its exact session after the request row wait. */
-function decide(actor: Ctx, id: string, source: MutationSource, fn: (tx: InTx, ctx: Ctx, rq: RequestRow, decisions: DecisionRow[]) => Promise<DecisionDto>) {
+function decide(actor: Ctx, id: string, source: MutationSource, fn: (tx: InTx, ctx: Ctx, rq: RequestRow, decisions: DecisionRow[]) => Promise<DecisionDto>, requireRoles?: (roles: readonly string[]) => void) {
   return db.transaction(async outer => {
     await xactLock(outer, "spaceAdmins");
-    const [user] = await outer.select({ id: users.id, roles: rolesOf(users.id) }).from(users).where(eq(users.id, actor.user.id));
+    const [user] = await outer.select({ id: users.id, roles: rolesOf(users.id) }).from(users).where(and(eq(users.id, actor.user.id), eq(users.isActive, true)));
     if (!user) throw new ApiError("unauthenticated");
+    requireRoles?.(user.roles);
     const spaces = await memberships(outer, user);
     return withSpace({ spaceIds: [...spaces.keys()], userId: user.id }, async tx => {
       const [rq] = await tx.select().from(approvalRequests).where(eq(approvalRequests.id, id)).for("update");
       const ctx = await currentMutationActor(tx, actor, null, source);
+      requireRoles?.(ctx.user.roles);
       if (!rq || !canSee(ctx, rq, spaces)) throw notFound("request");
       const decisions = await tx.select().from(approvalDecisions).where(eq(approvalDecisions.requestId, id));
       return fn(tx, ctx, rq, decisions);
@@ -338,7 +340,6 @@ export function rejectRequest(actor: Ctx, id: string, b: RejectBody, source: Mut
 /** POST /approval-requests/{id}/override: a Superadmin approves what is left, with a reason; never their own request. */
 export function overrideRequest(actor: Ctx, id: string, b: OverrideBody): Promise<DecisionDto> {
   return decide(actor, id, "request", async (tx, ctx, rq, decisions) => {
-    if (!isSuperadmin(ctx.user.roles)) throw new ApiError("forbidden", "Only a Superadmin overrides an approval chain.");
     if (rq.status !== "pending") throw new ApiError("invalid_state", `This request is ${rq.status}.`);
     if (rq.requestedBy === ctx.user.id) throw new ApiError("self_approval", "You asked for this. A Superadmin can't override their own request.");
     if (decisions.some((d) => d.userId === ctx.user.id)) throw new ApiError("invalid_state", "You decided this request already.");
@@ -346,6 +347,8 @@ export function overrideRequest(actor: Ctx, id: string, b: OverrideBody): Promis
     const done = await finish(tx, ctx, rq, b.reason);
     await recordActivity(tx, ctx, { action: "approval.override", target: target(rq), after: { level: rq.currentLevel + 1, reason: b.reason, ...done } });
     return { status: "approved" };
+  }, roles => {
+    if (!isSuperadmin(roles)) throw new ApiError("forbidden", "Only a Superadmin overrides an approval chain.");
   });
 }
 

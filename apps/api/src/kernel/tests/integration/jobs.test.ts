@@ -74,7 +74,35 @@ describe("job kernel", () => {
     } finally { await stop(); }
   });
 
-  it("retries only the failed recipient job in a mixed batch", async () => {
+  it.each([false, true])("recipient jobs have independent execution deadlines and settlement: second expires %s", async expires => {
+    const queue = QUEUES.notificationFanout;
+    await ensureQueues({ ...QUEUE_OPTIONS, [queue]: { ...QUEUE_OPTIONS[queue], expireInSeconds: 1, retryLimit: 0 } });
+    let stop: (() => Promise<void>) | undefined;
+    const calls: string[] = [], aborted: string[] = [];
+    try {
+      const first = (await enqueue(queue, {}, { key: "earlier" }))!;
+      const second = (await enqueue(queue, {}, { key: "later" }))!;
+      stop = await startWorker({ [queue]: async job => {
+        calls.push(job.id);
+        if (expires && job.id === second) {
+          if (!job.signal!.aborted) await new Promise<void>(resolve => job.signal!.addEventListener("abort", () => resolve(), { once: true }));
+        } else {
+          await Bun.sleep(650);
+        }
+        if (job.signal!.aborted) aborted.push(job.id);
+      } }, { ...FAST, concurrency: { [queue]: 1 } });
+      await until(async () => ["completed", "failed"].includes((await stateOf(queue, second))?.state ?? ""), 4500);
+      expect((await stateOf(queue, first))?.state).toBe("completed");
+      expect((await stateOf(queue, second))?.state).toBe(expires ? "failed" : "completed");
+      expect(calls).toEqual([first, second]);
+      expect(aborted).toEqual(expires ? [second] : []);
+    } finally {
+      await stop?.();
+      await ensureQueues();
+    }
+  }, 7000);
+
+  it("retries only the failed recipient job when a sibling succeeds", async () => {
     const queue = QUEUES.notificationFanout;
     await ensureQueues({ ...QUEUE_OPTIONS, [queue]: { ...QUEUE_OPTIONS[queue], retryDelay: 0, retryBackoff: false } });
     const runs = new Map<string, number>();
@@ -139,12 +167,13 @@ describe("job kernel", () => {
     }
   }, 20_000);
 
-  it("per-queue cap: 10 jobs of a queue with concurrency 1 never run more than 1 at a time in one worker", async () => {
+  it.each([{ queue: Q, cap: 1 }, { queue: QUEUES.notificationFanout, cap: 2 }])("10 ready jobs on $queue run at its configured concurrency of $cap", async ({ queue, cap }) => {
     let running = 0;
     let most = 0;
     let done = 0;
+    for (let i = 0; i < 10; i++) expect(await enqueue(queue, { i }, { key: `cfg-${i}` })).toBeString();
     const stop = await startWorker({
-      [Q]: async () => {
+      [queue]: async () => {
         most = Math.max(most, ++running);
         await Bun.sleep(50);
         running--;
@@ -152,9 +181,8 @@ describe("job kernel", () => {
       },
     }, FAST);
     try {
-      for (let i = 0; i < 10; i++) expect(await enqueue(Q, { i }, { key: `cfg-${i}` })).toBeString();
       await until(() => done === 10, 15_000);
-      expect(most).toBe(1);
+      expect(most).toBe(cap);
     } finally {
       await stop();
     }
@@ -245,21 +273,21 @@ describe("job kernel", () => {
     expect(await (await boss()).getSchedule(Q, "nightly")).toBeNull();
   });
 
-  it("stop() lets the running job finish and takes no new job", async () => {
+  it.each([Q, QUEUES.approvalRecipients])("stop() lets the running job finish and takes no new job on %s", async queue => {
     const release = gate();
     const started = gate();
     const seen: string[] = [];
     let finished = false;
     const stop = await startWorker({
-      [Q]: async (job) => {
-        seen.push(job.id);
+      [queue]: async ({ id }: { id: string }) => {
+        seen.push(id);
         started.open();
         await release.opened;
         finished = true;
       },
     }, FAST);
-    const a = await enqueue(Q, {}, { key: "cfg-a" });
-    const b = await enqueue(Q, {}, { key: "cfg-b" });
+    const a = await enqueue(queue, {}, { key: "cfg-a" });
+    const b = await enqueue(queue, {}, { key: "cfg-b" });
     await started.opened;
     expect(workerAlive()).toBe(true);
     const stopped = stop();
@@ -270,8 +298,8 @@ describe("job kernel", () => {
     expect(finished).toBe(true);
     expect(seen).toHaveLength(1);
     const [first, second] = seen[0] === a ? [a, b] : [b, a];
-    expect((await stateOf(Q, first!))?.state).toBe("completed");
-    expect((await stateOf(Q, second!))?.state).toBe("created");
+    expect((await stateOf(queue, first!))?.state).toBe("completed");
+    expect((await stateOf(queue, second!))?.state).toBe("created");
     expect(workerAlive()).toBe(false);
   }, 20_000);
 
