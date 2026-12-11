@@ -88,8 +88,8 @@ function useRun(onDone: () => void) {
   return { busy, error, run };
 }
 
-export function ChangeRolesDialog({ space, member, onClose, returnFocus }: {
-  space: Space; member: SpaceMemberDto; onClose: () => void; returnFocus: () => void;
+export function ChangeRolesDialog({ space, member, onClose, returnFocus, onAccessLost }: {
+  space: Space; member: SpaceMemberDto; onClose: () => void; returnFocus: () => void; onAccessLost: () => void;
 }) {
   const [roles, setRoles] = useState(member.roles);
   const setMember = useSetRoles(space);
@@ -100,7 +100,7 @@ export function ChangeRolesDialog({ space, member, onClose, returnFocus }: {
     <RolesDialog title={`Change roles for ${member.name}`} description={`Roles apply to the ${space.name} space only.`} busy={busy} error={error}
       submitLabel="Save roles" canSubmit={changed && !none} onClose={onClose} returnFocus={returnFocus}
       onSubmit={() => void run(async () => { await setMember(member.userId, roles); toast(`Changed the roles of ${member.name} (${member.username}).`); })}>
-      <SpaceRolePicker spaceId={space.id} legend={`Roles in ${space.name}`} value={roles} onChange={setRoles} initialNames={member.roleNames} />
+      <SpaceRolePicker spaceId={space.id} legend={`Roles in ${space.name}`} value={roles} onChange={setRoles} initialNames={member.roleNames} onAccessLost={onAccessLost} />
       {none && <p role="alert" className={ERROR}>Pick at least one role. To take {member.name} out of this space, use Remove from space.</p>}
     </RolesDialog>
   );
@@ -111,7 +111,9 @@ export function ChangeRolesDialog({ space, member, onClose, returnFocus }: {
  * can't be picked) and their roles; Add member stays on, and submitting without a person or a role says what is missing
  * inline (as Change roles does for no roles); one PUT for that user.
  */
-export function AddMemberDialog({ space, onClose, returnFocus }: { space: Space; onClose: () => void; returnFocus: () => void }) {
+export function AddMemberDialog({ space, onClose, returnFocus, onAccessLost }: {
+  space: Space; onClose: () => void; returnFocus: () => void; onAccessLost: () => void;
+}) {
   const qc = useQueryClient();
   const [person, setPerson] = useState<ComboOption | null>(null);
   const [roles, setRoles] = useState<string[]>([]);
@@ -137,7 +139,7 @@ export function AddMemberDialog({ space, onClose, returnFocus }: { space: Space;
         <Combobox id="add-member-person" label="Person" placeholder="Name or username" value={person} onChange={setPerson} loadOptions={loadOptions}
           emptyText="No one matches. Try another name or username." />
       </Field>
-      <SpaceRolePicker spaceId={space.id} legend={`Roles in ${space.name}`} value={roles} onChange={setRoles} />
+      <SpaceRolePicker spaceId={space.id} legend={`Roles in ${space.name}`} value={roles} onChange={setRoles} onAccessLost={onAccessLost} />
       {problems?.roles && <p role="alert" className={ERROR}>{problems.roles}</p>}
     </RolesDialog>
   );

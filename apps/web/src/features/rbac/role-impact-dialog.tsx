@@ -23,16 +23,18 @@ export function RoleImpactDialog({ id, name, userCount, added, removed, onClose,
     queryFn: ({ signal }) => api<RoleImpactDto>(roleImpact(id), { method: "POST", body, signal }),
     refetchOnMount: "always", retry: false,
   });
-  // A count or allow decision from another opening is not usable while the current preview loads.
-  const impact = !preview.isFetching && !preview.error ? preview.data : undefined;
+  // A paused request keeps cached data. Only a successful, finished fetch since this opening can authorize Save.
+  const impact = preview.isSuccess && preview.isFetchedAfterMount && preview.fetchStatus === "idle" ? preview.data : undefined;
   const blocked = impact?.blocked ? "Give another active member permission to manage members before saving this change." : undefined;
   return (
     <ConfirmActionDialog open onOpenChange={(open) => { if (!open) onClose(); }} auditFields={false} reasons={[]}
       title={`Save permissions for ${name}`}
       description={`${plural(added.length, "permission", "permissions")} added, ${plural(removed.length, "permission", "permissions")} removed.`}
-      lead={preview.error
-        ? <Notice tone="warn" live>Couldn&apos;t check the impact. {errorText(preview.error)} <button type="button" className="underline" onClick={() => void preview.refetch()}>Try again</button></Notice>
-        : !impact && <Notice tone="progress" live>Checking role impact…</Notice>}
+      lead={preview.isPaused
+        ? <Notice tone="warn" live>Reconnect to check role impact before saving.</Notice>
+        : preview.error
+          ? <Notice tone="warn" live>Couldn&apos;t check the impact. {errorText(preview.error)} <button type="button" className="underline" onClick={() => void preview.refetch()}>Try again</button></Notice>
+          : !impact && <Notice tone="progress" live>Checking role impact…</Notice>}
       impact={[
         ...added.map((permission) => `Adds ${scopedLabel(permission)}`),
         ...removed.map((permission) => `Removes ${scopedLabel(permission)}`),

@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useId, useLayoutEffect, useState } from "react";
 import { Failure, Field, Notice, Pagination } from "@starterkit/ui/ds";
 import { useDelayedFlag } from "@starterkit/ui/motion";
 import { Input } from "@starterkit/ui/ui/input";
@@ -16,13 +16,18 @@ import { RoleChecklist } from "./role-checklist";
 const MAX_ROLES = 20;
 
 /** Search and page through the current catalog without losing selections on other pages. */
-export function SpaceRolePicker({ spaceId, legend, value, onChange, initialNames }: {
+export function SpaceRolePicker({ spaceId, legend, value, onChange, initialNames, onAccessLost }: {
   spaceId: string; legend: string; value: readonly string[]; onChange: (roles: string[]) => void; initialNames?: readonly string[];
+  onAccessLost?: () => void;
 }) {
   const id = useId();
   const picker = useSpaceRoleOptions(spaceId);
   const [names, setNames] = useState(() => new Map(value.map((key, i) => [key, initialNames?.[i] ?? key])));
   const { data, error, revoked } = picker;
+  // A Members dialog and its roster share the catalog's visibility guard. Hide both before painting a denial.
+  useLayoutEffect(() => {
+    if (revoked) onAccessLost?.();
+  }, [revoked, onAccessLost]);
   const loading = !data && !error;
   const showLoading = useDelayedFlag(loading);
   const options = data?.items.map((role) => {

@@ -53,6 +53,7 @@ export function MembersPage({ id }: { id: string }) {
   type Open = { kind: "add" } | { kind: "roles" | "remove"; member: SpaceMemberDto };
   const [dialog, setDialog] = useState<Open | null>(null);
   const [settings, setSettings] = useState(false);
+  const [deniedSpace, setDeniedSpace] = useState<string | null>(null);
   const qc = useQueryClient();
   // Focus goes back to what opened the dialog: the row's menu button (its item is gone by then) or Add member; the
   // next row's actions (or the list) when that row was removed (AGENTS.md: focus in a row that goes away moves to the next row).
@@ -74,12 +75,17 @@ export function MembersPage({ id }: { id: string }) {
       '[role="region"][aria-label^="Members,"]',
     ] });
   };
-  const revoked = [spaceQuery.error, t.query.error].some((error) => isAccessDenied(error) || isNotFound(error));
+  const accessLost = () => {
+    setDeniedSpace(id);
+    setDialog(null);
+  };
+  const catalogDenied = deniedSpace === id;
+  const revoked = catalogDenied || [spaceQuery.error, t.query.error].some((error) => isAccessDenied(error) || isNotFound(error));
   useEffect(() => {
     if (!revoked) return;
-    void qc.invalidateQueries({ queryKey: spaceOptions().key });
+    void qc.invalidateQueries({ queryKey: catalogDenied ? SPACES_KEY : spaceOptions().key });
     router.refresh();
-  }, [qc, revoked, router]);
+  }, [catalogDenied, qc, revoked, router]);
   if (revoked) {
     return <div className="grid min-h-[50vh] place-items-center"><NotFoundCard /></div>;
   }
@@ -129,9 +135,9 @@ export function MembersPage({ id }: { id: string }) {
       </Panel>}
       </FilterLayout>
       </FilterSurface>
-      {space && canAssign && dialog?.kind === "add" && <AddMemberDialog space={space} onClose={close} returnFocus={returnFocus} />}
+      {space && canAssign && dialog?.kind === "add" && <AddMemberDialog space={space} onClose={close} returnFocus={returnFocus} onAccessLost={accessLost} />}
       {space && canAssign && dialog?.kind === "roles" && (
-        <ChangeRolesDialog space={space} member={dialog.member} onClose={close} returnFocus={returnFocus} />
+        <ChangeRolesDialog space={space} member={dialog.member} onClose={close} returnFocus={returnFocus} onAccessLost={accessLost} />
       )}
       {space && canAssign && dialog?.kind === "remove" && <RemoveMemberDialog space={space} member={dialog.member} onClose={close} returnFocus={returnFocus} />}
       {space && settings && <SpaceSettingsDialog space={space} onClose={() => setSettings(false)} />}
