@@ -1,5 +1,5 @@
 import { expect, it } from "bun:test";
-import { ensureQueues, QUEUE_OPTIONS, QUEUES, startWorker, boss } from "../../../../kernel/jobs";
+import { QUEUES, startWorker, boss } from "../../../../kernel/jobs";
 import { reportHandlers } from "../../worker";
 import { SQL } from "bun";
 import { drizzle } from "drizzle-orm/bun-sql";
@@ -176,16 +176,17 @@ it("recovers an interrupted final pg-boss delivery under its original deadline",
   let stop: (() => Promise<void>) | undefined;
   try {
     // resetData has removed previous test files; clear their pending jobs on this isolated test queue.
-    await (await boss()).deleteQueuedJobs(queue);
-    await ensureQueues({ ...QUEUE_OPTIONS, [queue]: { ...QUEUE_OPTIONS[queue], retryLimit: 0, expireInSeconds: 1 } });
+    const producer = await boss();
+    await producer.deleteQueuedJobs(queue);
     await f.activate();
     const queued = await f.request();
     expect(queued.status).toBe(202);
     const { id } = await queued.json() as { id: string };
-    const producer = await boss();
     const [original] = await producer.findJobs(queue, { key: id });
-    expect(original).toMatchObject({ state: "created", retryLimit: 0, expireInSeconds: 1 });
-    await ensureQueues(); // Only the initial job has a one-second lifetime and no retry.
+    expect(original).toMatchObject({ state: "created", retryLimit: 2 });
+    // Shorten only this HTTP-created delivery so its expiry exhausts its retry budget.
+    expect(await producer.update(queue, undefined, { id: original!.id, retryLimit: 0, expireInSeconds: 1 }))
+      .toEqual({ jobs: [original!.id], updated: 1 });
     const handler = reportHandlers(db)[queue], scope = { spaceIds: [f.spaceId], userId: null };
     stop = await startWorker({ [queue]: async job => {
       if ((job.data as { fileId: string }).fileId !== id) return;
@@ -204,10 +205,12 @@ it("recovers an interrupted final pg-boss delivery under its original deadline",
     expect((await producer.getJobById(queue, original!.id))).toMatchObject({ state: "failed", retryLimit: 0 });
     expect(state).toBe("ready");
     expect(new Set(deliveries).size).toBe(2);
+    expect(await producer.getJobById(queue, deliveries[1]!)).toMatchObject({ retryLimit: 2 });
+    expect(await producer.getQueue(queue)).toMatchObject({ retryLimit: 2 });
     expect(starts).toEqual([expect.any(Number), starts[0]]);
     const response = await call("GET", f.base + "/files/" + id + "/download", { token: f.token });
     expect(response.status).toBe(200);
     const text = await response.text();
     expect(text).toContain("Complete"); expect(text).not.toContain("private");
-  } finally { interrupted.resolve(); await stop?.(); await ensureQueues(); await f.cleanup(); }
+  } finally { interrupted.resolve(); await stop?.(); await f.cleanup(); }
 }, 15000);
