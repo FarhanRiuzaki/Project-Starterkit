@@ -12,7 +12,7 @@ const sources: SourceTable[] = [{ id: "staff", label: "Staff", fields: [
 ] }];
 const targets: TargetField[] = [
   { path: "profile.name", label: "Display name", type: "text", required: true, state: "unmapped" },
-  { path: "profile.team", label: "Department", type: "text", required: false, state: "unmapped" },
+  { path: "profile.team", label: "Department responsible for international purchase and sales orders", type: "text", required: false, state: "unmapped" },
   { path: "profile.created", label: "Created date", type: "date", required: true, state: "auto" },
 ];
 const edits = history<MapEdge[]>({ limit: 100, groupMs: 1000 });

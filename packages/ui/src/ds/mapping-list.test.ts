@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { act, createElement as h } from "react";
+import { createPortal } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import { MappingList, type MappingListProps } from "./mapping-list";
@@ -46,6 +47,20 @@ it("removes only the selected mapping and leaves text editing alone", async () =
   expect(props.onRemove).toHaveBeenCalledExactlyOnceWith("name");
   button("Remove mapping for Name").click();
   expect(props.onRemove).toHaveBeenCalledTimes(2);
+});
+
+it("leaves Delete inside the source editor portal and removes from a focused target in the list", async () => {
+  await mount({ renderSourceEditor: target => target.path === "name" && createPortal(
+    h("button", { "aria-label": "Choose source in dialog" }, "Choose source"), document.body,
+  ) });
+  const editor = button("Choose source in dialog");
+  editor.focus();
+  expect(del(editor)).toBe(true);
+  expect(props.onRemove).not.toHaveBeenCalled();
+  const target = button("Select Name");
+  target.focus();
+  expect(del(target)).toBe(false);
+  expect(props.onRemove).toHaveBeenCalledExactlyOnceWith("name");
 });
 
 it("keeps the focused target mounted when labels, order or selection change", async () => {

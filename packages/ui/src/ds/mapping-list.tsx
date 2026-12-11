@@ -21,8 +21,8 @@ export function MappingList({ graph, selected, onSelect, onConnect, onRemove, re
           if (commands.connect(key, target.path)) onSelect(target.path);
         }
         return <li key={target.path} className="grid min-w-0 gap-2 rounded-md border border-line bg-card p-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <Button type="button" variant="secondary" aria-label={`Select ${target.label}`} aria-pressed={selected === target.path}
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <Button type="button" variant="secondary" className="h-auto min-h-8 max-w-full py-1 text-left wrap-anywhere whitespace-normal" aria-label={`Select ${target.label}`} aria-pressed={selected === target.path}
               onClick={() => onSelect(target.path)}>{target.label}</Button>
             <span className="text-caption text-fg-2">{target.type} · {target.state}{target.required && " · Required"}{selected === target.path && " · Selected"}</span>
           </div>

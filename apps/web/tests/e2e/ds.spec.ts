@@ -76,6 +76,28 @@ for (const colorScheme of ["light", "dark"] as const) {
   });
 }
 
+test("a long mapping target fits its row at the 360 px phone minimum", async ({ page, isMobile }) => {
+  test.skip(!isMobile, "phone width");
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto("/ds/forms#ds-compositions");
+  const list = page.getByRole("list", { name: "Field mappings" });
+  const label = "Department responsible for international purchase and sales orders";
+  const target = list.getByRole("button", { name: `Select ${label}` });
+  await expect(target).toBeVisible();
+  const layout = await target.evaluate(button => {
+    const row = button.closest("li")!.getBoundingClientRect();
+    const box = button.getBoundingClientRect();
+    return {
+      fitsRow: box.left >= row.left && box.right <= row.right,
+      fullTextVisible: button.scrollWidth <= button.clientWidth && button.scrollHeight <= button.clientHeight,
+    };
+  });
+  expect(layout).toEqual({ fitsRow: true, fullTextVisible: true });
+  await target.tap();
+  await expect(target).toHaveAttribute("aria-pressed", "true");
+  await expectNoHorizontalScroll(page);
+});
+
 test("no horizontal scroll at the 1280 px desktop minimum", async ({ page, isMobile }) => {
   test.skip(isMobile, "desktop width");
   test.setTimeout(180_000);
