@@ -30,7 +30,13 @@ export function TableNode({ id, data }: NodeProps<Table>) {
       </button>
       {row.handle && <Handle type={data.side} position={source ? Position.Right : Position.Left} id={flowId(row.key)}
         isConnectable={!data.readOnly} isConnectableStart={source} isConnectableEnd={!source}
-        aria-label={`${source ? "Source" : "Target"} handle for ${row.label}`} />}
+        role="button" tabIndex={-1} aria-disabled={data.readOnly}
+        aria-label={`${source ? "Source" : "Target"} handle for ${row.label}`}
+        onKeyDown={event => {
+          if (data.readOnly || (event.key !== "Enter" && event.key !== " ")) return;
+          event.preventDefault();
+          event.currentTarget.click();
+        }} />}
     </div>)}
   </section>;
 }

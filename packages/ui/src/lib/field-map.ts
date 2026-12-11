@@ -49,10 +49,11 @@ export function mappingCommands({ graph, onConnect, onRemove, readOnly }: Pick<F
 
 /** Delete belongs to the map only while focus is inside it and outside a text editor. */
 export function deleteMapping(event: { key: string; repeat: boolean; defaultPrevented: boolean; currentTarget: Element; target: EventTarget; preventDefault(): void },
-  selected: string | null, commands: ReturnType<typeof mappingCommands>) {
+  selected: string | null, commands: ReturnType<typeof mappingCommands>, beforeRemove?: (target: Element, path: string) => void) {
   if (event.key !== "Delete" || event.repeat || event.defaultPrevented || selected === null || !commands.canRemove(selected)) return;
   if (!(event.target instanceof Element) || !event.currentTarget.contains(event.target)) return;
   if (event.target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]')) return;
   event.preventDefault();
+  beforeRemove?.(event.target, selected);
   commands.remove(selected);
 }

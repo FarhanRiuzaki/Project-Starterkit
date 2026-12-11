@@ -56,6 +56,17 @@ describe("design system pages", () => {
     expect(shown.filter((c) => !on(c.api, SECTION_PAGE[c.section])).map((c) => `${c.name}: ${sectionHref(c.section)}`)).toEqual([]);
   });
 
+
+  it("links editor primitives and the draft recovery example from their existing pages", () => {
+    const hrefOf = (name: string) => {
+      const entry = COMPONENT_INVENTORY.find(item => item.name === name);
+      return entry && sectionHref(entry.section);
+    };
+    expect(hrefOf("Draft saving and recovery")).toBe("/ds/forms#ds-compositions");
+    expect(hrefOf("Field mapping canvas")).toBe("/ds/forms#ds-compositions");
+    expect(hrefOf("Editor layout")).toBe("/ds/data#ds-data");
+  });
+
   it("each of the five affectUI groups is rendered by exactly one page, the one AFFECT_PAGE names", () => {
     expect(Object.keys(AFFECT_PAGE)).toEqual(["actions", "inputs", "feedback", "content", "visuals"]);
     for (const [group, page] of Object.entries(AFFECT_PAGE)) {

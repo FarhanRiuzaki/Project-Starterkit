@@ -1,7 +1,7 @@
 "use client";
 
 import { Background, ReactFlow, ReactFlowProvider, type Connection, type Edge, type XYPosition } from "@xyflow/react";
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { deleteMapping, editableTarget, mappingCommands, type FieldMapProps } from "../lib/field-map";
 import { CanvasControls, initialViewport, maximumZoom, useMinimumZoom } from "./flow-parts";
 import { mapEdges } from "./map-edge";
@@ -13,6 +13,7 @@ const nodeTypes = { table: TableNode };
 const tableWidth = 224;
 
 function Canvas({ graph, selected, onSelect, onConnect, onRemove, readOnly }: FieldMapProps) {
+  const instanceId = useId();
   const minZoom = useMinimumZoom();
   const [moved, setMoved] = useState(() => new Map<string, XYPosition>());
   const [sourceKey, setSourceKey] = useState<string | null>(null);
@@ -52,7 +53,7 @@ function Canvas({ graph, selected, onSelect, onConnect, onRemove, readOnly }: Fi
     <CanvasControls minZoom={minZoom} onReset={() => setMoved(new Map())} />
     {!readOnly && <p role="status" className="text-body-sm text-fg-2">{active ? `Choose a target for ${active.label}.` : "Choose a source, then a target, or drag between their handles."}</p>}
     <div className="field-map h-96 min-w-0 overflow-hidden rounded-lg border border-line bg-inset">
-      <ReactFlow<Table> nodes={nodes} edges={edges} nodeTypes={nodeTypes} defaultViewport={initialViewport} minZoom={minZoom} maxZoom={maximumZoom}
+      <ReactFlow<Table> id={instanceId} nodes={nodes} edges={edges} nodeTypes={nodeTypes} defaultViewport={initialViewport} minZoom={minZoom} maxZoom={maximumZoom}
         onNodesChange={changes => {
           const positions = changes.getByType("position");
           if (positions.length) setMoved(previous => {

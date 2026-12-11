@@ -86,3 +86,34 @@ it("keeps dragged table positions on graph redraw and resets the view without ed
     host.remove();
   }
 });
+
+it("keeps equivalent handles and backgrounds in separate scopes across rerenders", async () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const props: FieldMapProps = {
+    selected: null, onSelect: vi.fn(), onConnect: vi.fn(), onRemove: vi.fn(),
+    graph: {
+      sources: [{ id: "staff", label: "Staff", fields: [{ key: "first", label: "First name", type: "text" }] }],
+      targets: [], edges: [],
+    },
+  };
+  const render = async (selected: string | null) => act(async () => root.render(h("div", null,
+    h(Canvas, { ...props, selected }), h(Canvas, { ...props, readOnly: true }))));
+  const scope = (selector: string, attr: string) => [...host.querySelectorAll(selector)].map(node => node.getAttribute(attr));
+  try {
+    await render(null);
+    const backgrounds = scope("pattern", "id");
+    const handles = scope(".react-flow__handle", "data-id");
+    expect(backgrounds).toHaveLength(2);
+    expect(handles).toHaveLength(2);
+    expect(new Set(backgrounds).size).toBe(2);
+    expect(new Set(handles).size).toBe(2);
+    await render("title");
+    expect(scope("pattern", "id")).toEqual(backgrounds);
+    expect(scope(".react-flow__handle", "data-id")).toEqual(handles);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});

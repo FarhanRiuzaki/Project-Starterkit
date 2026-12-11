@@ -1011,6 +1011,38 @@ set up, in named groups, with the progress as a count and a bar. Written for the
   a `--line-strong` edge. Escape asks the caller, which keeps it open while there are unsaved edits. Header padding is
   equal top and bottom; the safe-area inset is added on a phone only.
 
+#### Shared editor examples
+
+- **Arrange sample columns** on `/ds/data#ds-data` combines `FullScreenEditor` with `EditorLayout`, `FieldList`,
+  `SortableList` and `ColumnFormatFields` from `@starterkit/ui/ds`. Supply the catalog, canvas and inspector as slots and
+  keep selection and field values in the caller. At 1280 px the three panes are visible. At narrower widths, Data and
+  Settings open the shared dialog or phone sheet and return focus to their trigger. Keep the canvas and preview in
+  shrinkable containers and confine any overflow to the surface that needs it. With `readOnly`, `EditorLayout` shows
+  the supplied canvas by itself.
+- **Ordered columns** use stable, unique row keys. `SortableList` emits the ordered keys through `onReorder` for pointer
+  drops, keyboard drops and the explicit move buttons. Space or Enter lifts and drops, the arrows move the drop marker,
+  and Escape cancels. Its pointer adapter loads separately and keeps the same row DOM. Share
+  `formatColumnValue` from `@starterkit/ui/lib/column-format` between the inspector preview and rendered values.
+- **Field mapping** on `/ds/forms#ds-compositions` starts with `MappingList` from `@starterkit/ui/ds`. Its Canvas switch
+  loads `FieldMap` from `@starterkit/ui/flow`. Give both the same graph, selected target path and select, connect and
+  remove callbacks. Begin with stable source keys and target paths. The caller owns selection, permissions and the
+  mapping document. The canvas owns viewport and table positions for its mount and scopes handles and background IDs
+  per instance. Choose a source then a target to connect by keyboard or tap, or drag between handles. Delete removes
+  the selected mapping while focus is in the view and outside editable controls. If the focused Remove button
+  disappears, focus goes to its target. Keep the List switch visible, including on touch where the canvas pans at a
+  minimum of 100% zoom. A failed canvas chunk exposes an editable list with the same callbacks. In read-only mode
+  retain target selection and suppress mapping edits. Keep React Flow and pointer sorting in their deferred components.
+- **Draft saving and recovery** on the same Forms page uses immutable snapshots from `@starterkit/shared/editor-history`
+  with up to 100 undo entries and a 1,000 ms grouping window for edits to the same field. Undo and Redo also produce
+  snapshots. Push each edit immediately to one `createDraftSaver` per loaded draft, debounce `flush()` by 800 ms,
+  and refresh the labelled `JsonView` separately after 400 ms. Keep the view and focused controls mounted as preview
+  results change. Redact sensitive values before handing them to `JsonView`.
+- Pass the saver’s revision to the conditional write and show a draft as saved after acknowledgment. Await `flush()`
+  before executing a preview or publishing. When saving fails, keep local edits and offer Retry. It sends the latest
+  queued snapshot at the acknowledged revision. A conflict preserves the latest local snapshot for Copy and offers
+  Reload to get the saved document and revision. On reload, draft changes or unmount, clear the caller’s timer and
+  dispose the old saver. A pending request can still reach the server, so conditional writes remain essential.
+
 ### 5.19 Page zones, editor rows, comparisons and action cards
 
 - **PageZone** (`ds/page-zone.tsx`; /ds/components): one part of a page (Summary, Act, History) under an `eyebrow`

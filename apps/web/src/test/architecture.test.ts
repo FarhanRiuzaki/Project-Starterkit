@@ -159,14 +159,24 @@ function focusRingViolations(fs: F[]): string[] {
  * files reach that file only through import() (a type-only import is erased).
  */
 const LAZY_LIBS = [{ lib: "three", home: `${WEB}features/auth/daybreak-field.ts`, file: "daybreak-field" }] as const;
-function flowViolations(fs: F[]) {
+function editorRuntimeViolations(fs: F[]) {
   const flow = `${UI}flow/`;
-  const runtimeFiles = new Set(["field-map-canvas", "flow-parts", "table-node", "map-edge"].map(name => flow + name));
-  return fs.filter(({ r, src, imp }) => {
-    if (runtimeFiles.has(r.replace(/\.tsx?$/, ""))) return false;
-    if (imp.some(spec => spec === "@xyflow/react" || spec.startsWith("@xyflow/react/"))) return true;
-    const staticImports = importsIn(strip(src).replace(/\bimport\s*\(/g, "load("));
-    return staticImports.some(spec => runtimeFiles.has(resolveSpec(r, spec) ?? ""));
+  const pointerAdapter = `${UI}ds/sortable-list-impl`;
+  const graphFiles = new Set(["field-map-canvas", "flow-parts", "table-node", "map-edge"].map(name => flow + name));
+  const runtimeFiles = new Set([...graphFiles, pointerAdapter]);
+  return fs.filter(({ r, src }) => {
+    const valueSource = strip(src).replace(/\b(?:import|export)\s+type\s+[^'"]+?\s+from\s+["'][^"']+["'];?/g, "");
+    const imp = importsIn(valueSource);
+    const file = r.replace(/\.tsx?$/, "");
+    if (!graphFiles.has(file) && imp.some(spec => spec === "@xyflow/react" || spec.startsWith("@xyflow/react/"))) return true;
+    if (file !== pointerAdapter && imp.some(spec => spec.startsWith("@dnd-kit/"))) return true;
+    if (r.startsWith(`${WEB}components/shell/`) && imp.some(spec => {
+      const resolved = resolveSpec(r, spec)?.replace(/\.tsx?$/, "");
+      return resolved === flow.slice(0, -1) || resolved?.startsWith(flow) || resolved === pointerAdapter;
+    })) return true;
+    if (runtimeFiles.has(file)) return false;
+    const staticImports = importsIn(valueSource.replace(/\bimport\s*\(/g, "load("));
+    return staticImports.some(spec => runtimeFiles.has(resolveSpec(r, spec)?.replace(/\.tsx?$/, "") ?? ""));
   }).map(file => file.r);
 }
 
@@ -558,17 +568,27 @@ describe("architecture", () => {
       && /<DialogFooter\b/.test(src) && !/<DialogBody\b/.test(src)).map(({ r }) => r);
     expect(bare).toEqual([]);
   });
-  it("keeps React Flow behind the deferred canvas and inside the flow layer", () => {
+
+  it("keeps editor runtimes behind deferred entries and out of the shell", () => {
     const f = (r: string, src: string): F => ({ r, src, imp: importsIn(src) });
-    expect(flowViolations(files)).toEqual([]);
-    expect(flowViolations([
+    expect(editorRuntimeViolations(files)).toEqual([]);
+    expect(editorRuntimeViolations([
       f(`${WEB}components/shell/top-bar.tsx`, 'import { ReactFlow } from "@xyflow/react";'),
       f(`${UI}ds/mapping-list.tsx`, 'import "@xyflow/react/base.css";'),
       f(`${UI}flow/index.ts`, 'export { default as Canvas } from "./field-map-canvas";'),
       f(`${UI}flow/field-map.tsx`, 'import { TableNode } from "./table-node";'),
       f(`${UI}flow/field-map.tsx`, 'const Canvas = lazy(() => import("./field-map-canvas"));'),
       f(`${UI}flow/table-node.tsx`, 'import { Handle } from "@xyflow/react";'),
-    ])).toEqual([`${WEB}components/shell/top-bar.tsx`, `${UI}ds/mapping-list.tsx`, `${UI}flow/index.ts`, `${UI}flow/field-map.tsx`]);
+      f(`${WEB}components/shell/sidebar.tsx`, 'import { FieldMap } from "@starterkit/ui/flow";'),
+      f(`${WEB}components/shell/top-bar.tsx`, 'import("@starterkit/ui/flow/field-map");'),
+      f(`${UI}ds/sortable-list.tsx`, 'import { DndContext } from "@dnd-kit/core";'),
+      f(`${UI}ds/sortable-list.tsx`, 'import("./sortable-list-impl");'),
+      f(`${UI}ds/sortable-list.tsx`, 'import type { DragEndEvent } from "@dnd-kit/core";'),
+      f(`${UI}ds/sortable-list-impl.tsx`, 'import { DndContext } from "@dnd-kit/core";'),
+    ])).toEqual([
+      `${WEB}components/shell/top-bar.tsx`, `${UI}ds/mapping-list.tsx`, `${UI}flow/index.ts`, `${UI}flow/field-map.tsx`,
+      `${WEB}components/shell/sidebar.tsx`, `${WEB}components/shell/top-bar.tsx`, `${UI}ds/sortable-list.tsx`,
+    ]);
   });
 
   it("only charts imports recharts", () => {

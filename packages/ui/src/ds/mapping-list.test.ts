@@ -105,3 +105,15 @@ it("selects the field edited from the list and transfers focus when its remove a
   } })));
   expect(document.activeElement).toBe(button("Select Name"));
 });
+
+it("moves focus to the surviving target when Delete removes the focused Remove button", async () => {
+  await mount();
+  const remove = button("Remove mapping for Name");
+  remove.focus();
+  await act(async () => del(remove));
+  expect(props.onRemove).toHaveBeenCalledExactlyOnceWith("name");
+  await act(async () => root.render(h(MappingList, { ...props, graph: {
+    ...props.graph, targets: props.graph.targets.map(target => ({ ...target, state: "unmapped" as const })), edges: [],
+  } })));
+  expect(document.activeElement).toBe(button("Select Name"));
+});

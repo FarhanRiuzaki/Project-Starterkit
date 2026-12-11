@@ -1737,3 +1737,20 @@ Targeted UI tests **51 passed**, lint passed, and **14 browser cases passed**, i
 The owner clarified that the preceding flat split surface did not match the intended Panel/card example. The shared launcher now uses the starterkit tray background with a 4 px inset white icon card, line border and existing radii. The black count badge and vertical Filters label share the grey tray below that card. The overlay shadow was removed; the compact 44 px control remains available.
 
 Targeted FilterLayout tests passed **9/9**, targeted lint passed, and **7 browser cases passed**, covering 390/834/1440 px in light/dark plus notice anchoring and compact-height behavior. Logs: `.superpowers/scratch/filter-card-unit.log`, `filter-card-e2e.log`. The web image was rebuilt and deployed to OrbStack port 3000. Deployed verification confirmed tray/card token colours, inset padding, grouped count/label, black expanded-header badge and compact geometry. Reviewed `orbstack/filter-card-light.png` and `filter-card-compact.png`; verification is recorded in `orbstack/filter-card-verify.log`. These are implementation checks, not independent visual approval.
+
+## Shared editor foundations
+
+The Forms gallery demonstrates mapping in List and Canvas, Undo and Redo, an independent read-only comparison, a
+400 ms JSON preview, and an 800 ms draft save debounce. The draft simulation exercises a failed write with a newer edit
+queued, a retry at the acknowledged revision, and conflict recovery through Copy local draft and Reload saved draft.
+The Data gallery demonstrates adding and reordering columns, the responsive Data and Settings panes, and the formatter.
+
+`editor-foundations.spec.ts` passed 31 browser cases across the 1440, 834 and 390 px projects, including a 360 px
+touch path. The phone-only gesture was skipped in the desktop and tablet projects. Tests cover keyboard edits, selection
+across views, focus after Delete and preview refresh, scoped simultaneous canvases, a real failed canvas asset, light and
+dark axe scans, page width and reduced-motion travel. Overview, Forms and Data full-page captures cover both themes and
+desktop and phone sizes in Darwin and Linux.
+
+`bun run check` passed all four typechecks, lint and 2,666 tests. The production bundle passed all 39 route budgets.
+The graph and pointer sorting chunks were absent from all 41 first-load manifests. Evidence is under
+`.superpowers/scratch/shared-builders/b4/`.

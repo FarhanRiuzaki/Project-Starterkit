@@ -1,6 +1,7 @@
 /** Figma masters audited on 2026-11-08. Components without a master link to their example. */
 export const COMPONENT_INVENTORY = [
   { id: null, name: "Field mapping canvas", api: "FieldMap", source: "flow/field-map", section: "compositions", kind: "Composition" },
+  { id: null, name: "Draft saving and recovery", api: "createDraftSaver / JsonView", source: "apps/web/src/lib/client/draft-saver", section: "compositions", kind: "Composition" },
   { id: null, name: "Mapping list", api: "MappingList", source: "ds/mapping-list", section: "compositions", kind: "Component" },
   { id: null, name: "Editor layout", api: "EditorLayout", source: "ds/editor-layout", section: "data", kind: "Composition" },
   { id: null, name: "Column format fields", api: "ColumnFormatFields", source: "ds/column-format-fields", section: "compositions", kind: "Component" },
