@@ -1,0 +1,36 @@
+.field-map .react-flow {
+  --xy-background-color: var(--inset);
+  --xy-background-pattern-dots-color: var(--line-strong);
+  --xy-edge-stroke: var(--control-border);
+  --xy-edge-stroke-selected: var(--primary);
+  --xy-edge-stroke-width: 2;
+  --xy-connectionline-stroke: var(--primary);
+  --xy-connectionline-stroke-width: 2;
+  --xy-handle-background-color: var(--primary);
+}
+
+/* Flow measures this box to anchor the edge. Only the invisible target grows for touch. */
+.field-map .react-flow__handle {
+  width: .75rem;
+  height: .75rem;
+  border-radius: var(--radius-full);
+  border: 2px solid var(--card);
+  box-shadow: 0 0 0 1px var(--control-border);
+}
+
+.field-map .react-flow__handle::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 1.75rem;
+  height: 1.75rem;
+  transform: translate(-50%, -50%);
+}
+
+@media (pointer: coarse) {
+  .field-map .react-flow__handle::before {
+    width: var(--touch-min);
+    height: var(--touch-min);
+  }
+}

@@ -15,10 +15,10 @@ const SHARED = "packages/shared/src/";
 const files: F[] = scan([WEB_SRC, UI_SRC, SHARED_SRC]).map((f) => ({ r: repoRel(f), src: read(f), imp: importsOf(f) }));
 const cssFiles: F[] = scan([WEB_SRC, UI_SRC], /\.css$/).map((f) => ({ r: repoRel(f), src: read(f), imp: [] }));
 
-/** ui/motion/lib = primitives (0) → ds (1) → charts (2) → shell (3) → features (4). */
+/** ui/motion/lib = primitives (0) → ds (1) → charts/flow (2) → shell (3) → features (4). */
 const layer = (r: string) =>
   [`${UI}ui/`, `${UI}motion/`, `${UI}lib/`].some((p) => r.startsWith(p)) ? 0 : r.startsWith(`${UI}ds/`) ? 1
-    : r.startsWith(`${UI}charts/`) ? 2 : r.startsWith(`${WEB}components/shell/`) ? 3 : r.startsWith(`${WEB}features/`) ? 4 : null;
+    : [`${UI}charts/`, `${UI}flow/`].some(p => r.startsWith(p)) ? 2 : r.startsWith(`${WEB}components/shell/`) ? 3 : r.startsWith(`${WEB}features/`) ? 4 : null;
 /** Import specifier → repo-relative path ("@/x", "@starterkit/ui/x", "./x" all resolve); other packages → null. */
 const resolveSpec = (fromRel: string, spec: string): string | null =>
   spec.startsWith("@/") ? WEB + spec.slice(2)
@@ -159,6 +159,17 @@ function focusRingViolations(fs: F[]): string[] {
  * files reach that file only through import() (a type-only import is erased).
  */
 const LAZY_LIBS = [{ lib: "three", home: `${WEB}features/auth/daybreak-field.ts`, file: "daybreak-field" }] as const;
+function flowViolations(fs: F[]) {
+  const flow = `${UI}flow/`;
+  const runtimeFiles = new Set(["field-map-canvas", "flow-parts", "table-node", "map-edge"].map(name => flow + name));
+  return fs.filter(({ r, src, imp }) => {
+    if (runtimeFiles.has(r.replace(/\.tsx?$/, ""))) return false;
+    if (imp.some(spec => spec === "@xyflow/react" || spec.startsWith("@xyflow/react/"))) return true;
+    const staticImports = importsIn(strip(src).replace(/\bimport\s*\(/g, "load("));
+    return staticImports.some(spec => runtimeFiles.has(resolveSpec(r, spec) ?? ""));
+  }).map(file => file.r);
+}
+
 function lazyLibViolations(fs: F[]): string[] {
   return LAZY_LIBS.flatMap(({ lib, home, file }) => {
     const valueImport = new RegExp(`\\bimport\\s+(?!type\\b)[^;]*?from\\s+["'][^"']*/${file}["']`);
@@ -547,6 +558,19 @@ describe("architecture", () => {
       && /<DialogFooter\b/.test(src) && !/<DialogBody\b/.test(src)).map(({ r }) => r);
     expect(bare).toEqual([]);
   });
+  it("keeps React Flow behind the deferred canvas and inside the flow layer", () => {
+    const f = (r: string, src: string): F => ({ r, src, imp: importsIn(src) });
+    expect(flowViolations(files)).toEqual([]);
+    expect(flowViolations([
+      f(`${WEB}components/shell/top-bar.tsx`, 'import { ReactFlow } from "@xyflow/react";'),
+      f(`${UI}ds/mapping-list.tsx`, 'import "@xyflow/react/base.css";'),
+      f(`${UI}flow/index.ts`, 'export { default as Canvas } from "./field-map-canvas";'),
+      f(`${UI}flow/field-map.tsx`, 'import { TableNode } from "./table-node";'),
+      f(`${UI}flow/field-map.tsx`, 'const Canvas = lazy(() => import("./field-map-canvas"));'),
+      f(`${UI}flow/table-node.tsx`, 'import { Handle } from "@xyflow/react";'),
+    ])).toEqual([`${WEB}components/shell/top-bar.tsx`, `${UI}ds/mapping-list.tsx`, `${UI}flow/index.ts`, `${UI}flow/field-map.tsx`]);
+  });
+
   it("only charts imports recharts", () => {
     expect(files.filter(({ r, imp }) => imp.includes("recharts") && !r.startsWith(`${UI}charts/`)).map((f) => f.r)).toEqual([]);
   });

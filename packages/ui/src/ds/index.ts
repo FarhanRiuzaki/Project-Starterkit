@@ -89,3 +89,4 @@ export { Inspector, InspectorSection, SwitchRow } from "./inspector";
 export { EditorLayout, type EditorLayoutProps } from "./editor-layout";
 export { ColumnFormatFields, type ColumnFormatFieldsProps } from "./column-format-fields";
 export { SortableList, type SortableListProps } from "./sortable-list";
+export { MappingList, type MappingListProps } from "./mapping-list";

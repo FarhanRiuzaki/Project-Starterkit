@@ -9,6 +9,7 @@ import { Input } from "@starterkit/ui/ui/input";
 import { PasswordInput } from "@starterkit/ui/ui/password-input";
 import { useState } from "react";
 import { AffectGroup } from "../affect/gallery";
+import { FieldMappingExample } from "../field-mapping-example";
 import { FormSectionGallery } from "../form-section";
 import { FormsSection } from "../forms-section";
 import { PackSection } from "../pack-section";
@@ -45,6 +46,7 @@ export function FormsSections() {
         <Panel title="Column format" description="Change how a sample value appears.">
           <ColumnFormatFields value={columnFormat} onChange={setColumnFormat} />
         </Panel>
+        <Panel title="Field mapping"><FieldMappingExample /></Panel>
       </section>
 
       <SectionTitle>Forms and flows</SectionTitle>
