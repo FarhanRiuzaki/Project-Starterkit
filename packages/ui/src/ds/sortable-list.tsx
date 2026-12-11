@@ -6,32 +6,15 @@ import { formatNumber } from "../lib/format";
 import { Button } from "../ui/button";
 import { Icon } from "../ui/icon";
 import { ArrowDownIcon, ArrowUpIcon, DragHandleIcon } from "../ui/icons";
-import type { DragHandle } from "./sortable-list-impl";
+import type { DragListeners } from "./sortable-list-impl";
 
 type DragModule = typeof import("./sortable-list-impl");
 type Lift = { id: string; target: string };
 type MoveControl = "handle" | "up" | "down";
 
 const ROW = "grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-md border border-line bg-card p-2";
-const TARGET_STYLE = "relative before:pointer-events-none before:absolute before:inset-x-2 before:h-0.5 before:rounded-full before:bg-primary not-data-[drop]:before:hidden data-[drop=before]:before:top-0 data-[drop=after]:before:bottom-0";
+const TARGET_STYLE = "relative before:pointer-events-none before:absolute before:inset-x-2 before:h-0.5 before:rounded-full before:bg-primary not-data-[drop]:not-data-[pointer-drop]:before:hidden data-[drop=before]:before:top-0 data-[drop=after]:before:bottom-0 data-[pointer-drop=before]:before:top-0 data-[pointer-drop=after]:before:bottom-0";
 const CONTROL_STYLE = "pointer-coarse:size-(--touch-min) aria-disabled:cursor-default aria-disabled:opacity-40";
-
-function rememberFocus(list: HTMLOListElement | null) {
-  const focused = document.activeElement;
-  if (!(focused instanceof HTMLElement) || !list?.contains(focused)) return null;
-  const path: number[] = [];
-  for (let node: Element = focused; node !== list; node = node.parentElement!) {
-    path.unshift(Array.from(node.parentElement!.children).indexOf(node));
-  }
-  const caret = focused instanceof HTMLInputElement || focused instanceof HTMLTextAreaElement
-    ? [focused.selectionStart, focused.selectionEnd] as const : null;
-  return (next: HTMLOListElement | null) => {
-    const node = path.reduce<Element | null>((parent, index) => parent?.children[index] ?? null, next);
-    if (!(node instanceof HTMLElement)) return;
-    node.focus();
-    if (caret?.[0] != null && (node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement)) node.setSelectionRange(...caret);
-  };
-}
 
 export type SortableListProps<T> = {
   items: readonly T[];
@@ -48,7 +31,7 @@ export function SortableList<T>({ items, getKey, onReorder, renderItem, disabled
   const [lift, setLift] = useState<Lift | null>(null);
   const [said, setSaid] = useState("");
   const list = useRef<HTMLOListElement>(null);
-  const restore = useRef<ReturnType<typeof rememberFocus>>(null);
+  const activators = useRef(new Map<string, DragListeners>());
   const moved = useRef<{ id: string; at: number; control: MoveControl } | null>(null);
   const hint = useId();
   const ids = items.map(getKey);
@@ -63,9 +46,7 @@ export function SortableList<T>({ items, getKey, onReorder, renderItem, disabled
     let current = true;
     // Rows and button/keyboard moves stay usable while the pointer chunk loads or if it fails.
     import("./sortable-list-impl").then(module => {
-      if (!current) return;
-      restore.current = rememberFocus(list.current);
-      setDrag(module);
+      if (current) setDrag(module);
     }, () => undefined);
     return () => { current = false; };
   }, [canMove, drag]);
@@ -84,10 +65,6 @@ export function SortableList<T>({ items, getKey, onReorder, renderItem, disabled
     window.addEventListener("keydown", cancel, true);
     return () => window.removeEventListener("keydown", cancel, true);
   }, [liftedId]);
-  useLayoutEffect(() => {
-    restore.current?.(list.current);
-    restore.current = null;
-  }, [drag]);
   useLayoutEffect(() => {
     const pending = moved.current;
     if (!pending || ids[pending.at] !== pending.id) return;
@@ -146,13 +123,15 @@ export function SortableList<T>({ items, getKey, onReorder, renderItem, disabled
         const id = ids[index]!;
         const target = active?.target === id && activeIndex !== index ? (index < activeIndex ? "before" : "after") : undefined;
         const number = formatNumber(index + 1);
-        const rowClass = cn(ROW, TARGET_STYLE, active?.id === id && "bg-primary-soft");
-        const content = (handle?: DragHandle) => (
-          <>
+        const rowClass = cn(ROW, TARGET_STYLE, "data-[pointer-dragging]:z-10 data-[pointer-dragging]:shadow-overlay", active?.id === id && "bg-primary-soft");
+        return (
+          <li key={id} data-drop={target} className={rowClass}>
             <div className="min-w-0">{renderItem(item)}</div>
             {canMove && (
               <div className="flex items-center gap-1">
-                <Button ref={handle?.setActivatorNodeRef} {...handle?.listeners} type="button" variant="ghost" size="icon-sm"
+                <Button type="button" variant="ghost" size="icon-sm"
+                  onMouseDown={event => activators.current.get(id)?.onMouseDown?.(event)}
+                  onTouchStart={event => activators.current.get(id)?.onTouchStart?.(event)}
                   data-sort-control="handle" aria-label={`Reorder item ${number}`} aria-describedby={hint} aria-pressed={active?.id === id}
                   className={cn(CONTROL_STYLE, "cursor-grab active:cursor-grabbing")} onKeyDown={event => onKey(event, id)}
                   onBlur={() => setLift(held => held?.id === id ? null : held)}
@@ -169,11 +148,8 @@ export function SortableList<T>({ items, getKey, onReorder, renderItem, disabled
                 </Button>
               </div>
             )}
-          </>
+          </li>
         );
-        return drag
-          ? <drag.DragRow key={id} id={id} disabled={!canMove} target={target} className={rowClass}>{content}</drag.DragRow>
-          : <li key={id} data-drop={target} className={rowClass}>{content()}</li>;
       })}
     </ol>
   );
@@ -181,7 +157,8 @@ export function SortableList<T>({ items, getKey, onReorder, renderItem, disabled
   return (
     <div className="min-w-0">
       {canMove && <span id={hint} hidden>Press Space or Enter to pick up an item, Up or Down to move it, Space or Enter to drop it, or Escape to cancel.</span>}
-      {drag ? <drag.DragList ids={ids} onStart={() => setLift(null)} onMove={move}>{rows}</drag.DragList> : rows}
+      {rows}
+      {drag && <drag.DragList ids={ids} list={list} activators={activators} disabled={!canMove} onStart={() => setLift(null)} onMove={move} />}
       <span data-slot="sortable-status" role="status" className="sr-only">{said}</span>
     </div>
   );

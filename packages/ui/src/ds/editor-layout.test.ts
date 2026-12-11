@@ -6,6 +6,7 @@ import { EditorLayout } from "./editor-layout";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let root: Root | undefined;
+let media: EventTarget & { matches: boolean };
 const slots = {
   catalog: h("button", {}, "Add amount"),
   canvas: h("p", {}, "Sample results"),
@@ -14,11 +15,19 @@ const slots = {
 };
 
 async function render(desktop: boolean, readOnly = false) {
-  vi.spyOn(window, "matchMedia").mockReturnValue(Object.assign(new EventTarget(), { matches: desktop }) as MediaQueryList);
+  media = Object.assign(new EventTarget(), { matches: desktop });
+  vi.spyOn(window, "matchMedia").mockReturnValue(media as MediaQueryList);
   const host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
   await act(async () => root!.render(h(EditorLayout, { ...slots, readOnly })));
+}
+
+async function resize(desktop: boolean) {
+  await act(async () => {
+    media.matches = desktop;
+    media.dispatchEvent(new Event("change"));
+  });
 }
 
 function trigger(name: string) {
@@ -63,6 +72,24 @@ it("opens each narrow pane only through its own named dialog", async () => {
   expect(document.getElementById(data.getAttribute("aria-labelledby")!)?.textContent).toBe("Data");
   expect(data.textContent).toContain("Add amount");
   expect(document.querySelector("input")).toBeNull();
+});
+
+it("hands focus from the desktop inspector to the Settings trigger on a narrower viewport", async () => {
+  await render(true);
+  document.querySelector("input")!.focus();
+  await resize(false);
+  expect(document.activeElement).toBe(trigger("Settings"));
+  expect(document.querySelector("input")).toBeNull();
+});
+
+it("hands focus from an open Settings dialog to the desktop inspector", async () => {
+  await render(false);
+  await act(async () => trigger("Settings").click());
+  document.querySelector("input")!.focus();
+  await resize(true);
+  const settings = document.querySelector('[role="region"][aria-label="Settings"]');
+  expect(document.activeElement).toBe(settings);
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
 });
 
 it.each([false, true])("read-only shows just the canvas at desktop=%s", async desktop => {
