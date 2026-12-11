@@ -58,6 +58,29 @@ describe("seedSystem", () => {
     expect((await db.select({ p: rolePermissions.permission }).from(rolePermissions).where(eq(rolePermissions.roleId, maker!.id))).map((r) => r.p)).toEqual(["user.view"]);
   });
 
+  it("skips configured default accounts whose presets were renamed or deleted", async () => {
+    await seedSystem(db, OWNER);
+    await db.update(roles).set({ name: "Release maker" }).where(eq(roles.name, "Maker"));
+    await db.delete(roles).where(eq(roles.name, "Approver"));
+    const before = await snapshot();
+    const env = { NODE_ENV: "production", SEED_MAKER_PASSWORD: "Maker-Password-1!", SEED_APPROVER_PASSWORD: "Approver-Password-1!" };
+    const warn = spyOn(log, "warn");
+    try {
+      await seedSystem(db, env);
+      expect(await snapshot()).toEqual(before);
+      await seedSystem(db, env);
+      expect(await snapshot()).toEqual(before);
+      expect(warn.mock.calls).toEqual([
+        ["Default maker skipped because the Maker role is unavailable."],
+        ["Default approver skipped because the Approver role is unavailable."],
+        ["Default maker skipped because the Maker role is unavailable."],
+        ["Default approver skipped because the Approver role is unavailable."],
+      ]);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it("system seed twice changes nothing", async () => {
     await seedSystem(db, OWNER);
     const first = await snapshot();

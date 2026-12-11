@@ -52,27 +52,33 @@ function peopleOf(env: Record<string, string | undefined>) {
  *   keys are skipped (one info line); a user with that email already there is left as it is; another user holding that
  *   username is an error.
  * - the default maker and approver (DEFAULT_PEOPLE) whose password key is set: a username already there is left as it
- *   is (its password and roles too), so a second run changes nothing.
+ *   is (its password and roles too). Skip provisioning when its preset is unavailable.
  * Passwords are read from env only and stored as hashes; nothing is logged but the step.
  */
 export async function seedUsers(tx: InTx, env: Record<string, string | undefined>): Promise<void> {
   const owner = ownerOf(env);
   const people = peopleOf(env);
-  const roleId = async (name: string) => (await tx.select({ id: roles.id }).from(roles).where(eq(roles.name, name)))[0]!.id;
+  const roleId = async (name: string) =>
+    (await tx.select({ id: roles.id }).from(roles).where(eq(roles.name, name)).limit(1).for("share"))[0]?.id;
   const taken = (column: AnyPgColumn, value: string) =>
     tx.select({ id: users.id }).from(users).where(eq(sql`lower(${column})`, sql`lower(${value})`)).limit(1);
   await bootstrapSuperadmin(tx, owner, taken, roleId);
   for (const p of people) {
     if ((await taken(users.username, p.username)).length || (await taken(users.email, p.email)).length) continue;
+    const presetId = await roleId(p.role);
+    if (!presetId) {
+      log.warn(`Default ${p.username} skipped because the ${p.role} role is unavailable.`);
+      continue;
+    }
     const id = Bun.randomUUIDv7();
     await tx.insert(users).values({ id, name: p.name, username: p.username, email: p.email, passwordHash: await hashPassword(p.password) });
-    await tx.insert(userRoles).values({ userId: id, roleId: await roleId(p.role) });
+    await tx.insert(userRoles).values({ userId: id, roleId: presetId });
     log.info(`default ${p.username} created`);
   }
 }
 
 /** The first Superadmin from SEED_SUPERADMIN_* (see seedUsers). */
-async function bootstrapSuperadmin(tx: InTx, owner: ReturnType<typeof ownerOf>, taken: (c: AnyPgColumn, v: string) => Promise<{ id: string }[]>, roleId: (n: string) => Promise<string>) {
+async function bootstrapSuperadmin(tx: InTx, owner: ReturnType<typeof ownerOf>, taken: (c: AnyPgColumn, v: string) => Promise<{ id: string }[]>, roleId: (n: string) => Promise<string | undefined>) {
   if (!owner) return;
   const superadmin = tx.select({ id: users.id }).from(users).innerJoin(userRoles, eq(userRoles.userId, users.id))
     .innerJoin(roles, eq(roles.id, userRoles.roleId)).where(and(eq(roles.name, SUPERADMIN_ROLE), eq(users.isActive, true))).limit(1);
@@ -84,7 +90,9 @@ async function bootstrapSuperadmin(tx: InTx, owner: ReturnType<typeof ownerOf>, 
   if ((await taken(users.username, owner.username)).length) {
     throw new Error("SEED_SUPERADMIN_USERNAME is already the username of another user (with another email). Choose another username.");
   }
+  const superadminId = await roleId(SUPERADMIN_ROLE);
+  if (!superadminId) throw new Error("The Superadmin role is required to provision the first Superadmin.");
   const id = Bun.randomUUIDv7();
   await tx.insert(users).values({ id, name: owner.name, username: owner.username, email: owner.email, passwordHash: await hashPassword(owner.password) });
-  await tx.insert(userRoles).values({ userId: id, roleId: await roleId(SUPERADMIN_ROLE) });
+  await tx.insert(userRoles).values({ userId: id, roleId: superadminId });
 }
