@@ -37,8 +37,22 @@ export function fieldValue(f: DataField, values: Values, path: string) {
   return typedValue(f.type, values[f.key], path);
 }
 type Filter = ReportSpec["filters"][number];
+const dateInstant = (value: string) => value.length === 10 ? appDayStart(value) : Date.parse(value);
 const comparable = (type: DataField["type"], value: DataValue) =>
-  type === "date" && typeof value === "string" ? (value.length === 10 ? appDayStart(value) : Date.parse(value)) : value;
+  type === "date" && typeof value === "string" ? dateInstant(value) : value;
+
+export function groupKeyOf(field: DataField, values: Values, path: string): string {
+  const value = fieldValue(field, values, path);
+  if (field.type !== "date" || typeof value !== "string") return JSON.stringify(value);
+  const instant = dateInstant(value);
+  const utc = new Date(instant).toISOString();
+  if (/^\d{4}-/.test(utc)) return JSON.stringify(utc);
+  // At either end of the four-digit input range, UTC can fall in year -1 or 10000.
+  // Represent those instants with a fixed legal offset so the date formatter can still read the key.
+  const offsetMs = (23 * 60 + 59) * 60_000;
+  const local = new Date(instant + (instant < 0 ? offsetMs : -offsetMs)).toISOString().slice(0, -1);
+  return JSON.stringify(local + (instant < 0 ? "+23:59" : "-23:59"));
+}
 
 export function filterOf(filter: Filter, field: DataField, path: string) {
   const { op, values } = filter;

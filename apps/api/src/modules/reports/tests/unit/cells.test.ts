@@ -57,3 +57,14 @@ it("charges all 100 columns to one 10,000-step budget per row", () => {
   expect(() => c.renderRow({ secret: "a".repeat(60) })).toThrow(/row budget/);
   expect(c.renderRow({ secret: "b" }).cells[99]).toBe(1);
 });
+
+it("rejects impossible column formats using declared field and inferred formula types", () => {
+  const spec = specOf();
+  spec.columns[0]!.format = { kind: "date", pattern: "yyyy-MM-dd" };
+  spec.columns[1]!.content = { kind: "formula", expression: "row.amount > 0.0" };
+  spec.columns[1]!.format = spec.columns[0]!.format;
+  spec.columns[2]!.format = specOf().columns[0]!.format;
+  const result = compileReport(spec, fields);
+  if (result.ok) throw new Error("Unexpectedly accepted incompatible column formats");
+  expect(result.problems.map(p => p.path)).toEqual(["columns.0.format", "columns.1.format", "columns.2.format"]);
+});

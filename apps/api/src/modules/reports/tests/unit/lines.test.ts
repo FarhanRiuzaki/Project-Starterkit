@@ -65,3 +65,35 @@ it("closes only the changed group levels and keeps each subtotal scoped to its m
   ]);
   expect(lines.at(-1)).toMatchObject({ kind: "total", values: [4, null, null] });
 });
+
+it("groups calendar days and equivalent instants at application midnight with one subtotal", () => {
+  const fields = [{ key: "when", label: "Day", type: "date", sensitive: false }] as const;
+  const spec = defaultReportSpec({ key: "days", version: 1, fields });
+  spec.groups = ["when"];
+  spec.filters = [{ field: "when", op: "is", values: ["2026-12-12"] }];
+  spec.columns[0]!.total = "count";
+  spec.totals.subtotals = true;
+  const c = compileReport(spec, fields);
+  if (!c.ok) throw new Error(JSON.stringify(c.problems));
+  const engine = reportLines(c, { name: "Day", date: "2026-12-12", parameters: {}, sample: false });
+  const raw = ["2026-12-12", "2026-12-11T17:00:00Z", "2026-12-12T00:00:00+07:00", "2026-12-12T00:00:01+07:00"];
+  const matching = raw.map(when => ({ when })).filter(c.matches);
+  expect(matching).toHaveLength(3);
+  const result = [...matching.flatMap(v => engine.row(c.renderRow(v))), ...engine.finish()];
+  expect(result.filter(l => l.kind === "group").map(l => l.cells)).toEqual([["12 Dec 2026"]]);
+  expect(result.filter(l => l.kind === "subtotal").map(l => l.values)).toEqual([[3]]);
+  expect(c.renderRow({ when: raw[3]! }).groupKey).not.toEqual(c.renderRow(matching[0]!).groupKey);
+});
+
+it("keeps date group keys displayable when app midnight falls before UTC year zero", () => {
+  const fields = [{ key: "day", label: "Day", type: "date", sensitive: false }] as const;
+  const spec = defaultReportSpec({ key: "dates", version: 1, fields });
+  spec.groups = ["day"];
+  spec.columns[0]!.format = { kind: "date", pattern: "yyyy-MM-dd" };
+  const c = compileReport(spec, fields);
+  if (!c.ok) throw new Error(JSON.stringify(c.problems));
+  const midnight = c.renderRow({ day: "0000-01-01" });
+  expect(midnight.groupKey).toEqual(c.renderRow({ day: "0000-01-01T00:00:00+07:00" }).groupKey);
+  const engine = reportLines(c, { name: "", date: "2026-12-11", parameters: {}, sample: false });
+  expect(engine.row(midnight)[0]?.cells).toEqual(["0000-01-01"]);
+});

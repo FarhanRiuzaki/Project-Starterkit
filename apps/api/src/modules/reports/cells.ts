@@ -3,7 +3,7 @@ import type { DataField, DataValue } from "@starterkit/shared/data-fields";
 import type { ReportSpec } from "@starterkit/shared/report-spec";
 import { REPORT_LIMITS as L } from "@starterkit/shared/reports";
 import { formatColumnValue, type ColumnFormat } from "@starterkit/ui/lib/column-format";
-import { fieldValue, filterOf, ReportProblem, typedValue, type Problem, type Values } from "./fields";
+import { fieldValue, filterOf, groupKeyOf, ReportProblem, typedValue, type Problem, type Values } from "./fields";
 import { compileFormula } from "./formula";
 
 export type RenderedRow = { cells: DataValue[]; masked: boolean[]; groupKey: string[] };
@@ -74,7 +74,7 @@ export function compileReport(spec: ReportSpec, fields: readonly DataField[]): C
     if (!col.header.trim()) problem(path + ".header", "Enter a column heading.");
     if (ids.has(col.id)) problem(path + ".id", "Choose a unique column ID.");
     ids.add(col.id);
-    let read: Read = () => null, sensitive = false, type: string = "null";
+    let read: Read = () => null, sensitive = false, type: DataField["type"] | "null" = "null";
     switch (content.kind) {
       case "text": type = "text"; read = () => content.value; break;
       case "rownum": type = "number"; read = (_, ordinal) => ordinal; break;
@@ -102,6 +102,9 @@ export function compileReport(spec: ReportSpec, fields: readonly DataField[]): C
         };
       }
     }
+    const format = col.format.kind;
+    const compatible = format === "text" || type === "null" || type === "text" || type === format;
+    if (!compatible) problem(path + ".format", `Select a display format for ${type} content.`);
     if (["avg", "sum", "min", "max"].includes(col.total) && type !== "number") problem(path + ".total", "Select a numeric column for this total.");
     const hide = sensitive && spec.output.masking === "masked";
     masked.push(hide);
@@ -111,6 +114,6 @@ export function compileReport(spec: ReportSpec, fields: readonly DataField[]): C
   return { ok: true, spec, refs, masked, matches: values => predicates.every(p => p(values)), renderRow(values, ordinal = 1) {
     const budget = { remaining: Number(L.stepsPerRow) };
     return { cells: readers.map(read => read(values, ordinal, budget)), masked: [...masked],
-      groupKey: groups.map((f, i) => JSON.stringify(fieldValue(f, values, "groups." + i))) };
+      groupKey: groups.map((f, i) => groupKeyOf(f, values, "groups." + i)) };
   } };
 }
