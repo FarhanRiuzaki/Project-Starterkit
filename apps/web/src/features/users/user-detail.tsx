@@ -63,7 +63,7 @@ type Dialog = { end: SessionDto } | null;
 
 
 export function UserDetail({ id }: { id: string }) {
-  const { user: me, perms, can } = useAuth();
+  const { user: me, grantablePermissions, can } = useAuth();
   const qc = useQueryClient();
   const router = useRouter();
   /** Set once this page deleted the user: stop fetching them (no 404 flash), drop them from the cache when the page goes away. */
@@ -84,8 +84,8 @@ export function UserDetail({ id }: { id: string }) {
 
   /** Every users query but this user's own detail once it's deleted (it would answer 404). */
   const refresh = () => qc.invalidateQueries({ queryKey: USERS_KEY, predicate: (x) => !(deleted && x.queryKey[2] === id) });
-  const rank = rankBlock(u, perms);
-  const block = protection(u, me.id, perms, lastSuperId);
+  const rank = rankBlock(u, grantablePermissions);
+  const block = protection(u, me.id, grantablePermissions, lastSuperId);
   const resetBlock = u.id === me.id ? "Use Security in your account to change your own password." : rank ?? (u.isLdap ? "This user signs in with a directory password. Change it in your directory." : null);
   const granted = new Set<string>(u.permissions);
 

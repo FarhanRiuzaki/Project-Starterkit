@@ -17,11 +17,10 @@ import type { SpaceDto, SpaceMemberDto } from "@starterkit/shared/contracts/spac
 import { spaceMore } from "./space-settings";
 import { useAuth } from "@/lib/client/auth-context";
 import { useTableQuery } from "@/lib/client/use-table-query";
-import { mayDo, LAST_SPACE_ADMIN } from "@starterkit/shared/spaces";
+import { SPACE_ACTION, LAST_SPACE_ADMIN } from "@starterkit/shared/spaces";
 import { activityInvestigationHref } from "@/lib/shared/activity-links";
 import { SPACE_MEMBERS } from "@/lib/shared/queries";
 import { MEMBER_COLUMNS } from "./member-columns";
-import { RoleMatrix } from "./role-matrix";
 import { SPACES_KEY, useSpace } from "./use-spaces";
 import { statusTone } from "@/lib/shared/categories";
 
@@ -38,8 +37,7 @@ const FILTER_FIELDS = [{ key: "q", label: "Search" }] as const;
 const LEGEND = [{ health: statusTone("active"), label: "Active", description: "Can sign in." }, { health: statusTone("inactive"), label: "Inactive", description: HEALTH.stopped.description }];
 
 /**
- * A space's members (page.tsx has checked the viewer may open the space and prefetched it with the first page) and
- * the read-only role matrix. A space admin of this space (SPACE_ACTION.manageMembers), or a holder of space.manage, also
+ * The page prefetches this space and its first page of members. A holder of member.manage here or global space.manage
  * sees Add member, the row actions Change roles and Remove from space, and the space's ⋯ actions (settings, archive).
  */
 export function MembersPage({ id }: { id: string }) {
@@ -48,7 +46,7 @@ export function MembersPage({ id }: { id: string }) {
   const space = useSpace(id).data;
   const t = useTableQuery<SpaceMemberDto, { q: string }>(SPACE_MEMBERS(id));
   const name = space?.name ?? "";
-  const manage = can("space.manage") || mayDo(space?.roles ?? [], "manageMembers");
+  const manage = can("space.manage") || (space?.can.includes(SPACE_ACTION.manageMembers) ?? false);
   type Open = { kind: "add" } | { kind: "roles" | "remove"; member: SpaceMemberDto };
   const [dialog, setDialog] = useState<Open | null>(null);
   const [settings, setSettings] = useState(false);
@@ -127,7 +125,6 @@ export function MembersPage({ id }: { id: string }) {
           } : undefined} />
       </Panel>}
       </FilterLayout>
-      <RoleMatrix />{/* in the surface: the same column as the list, ending at the Filters rail */}
       </FilterSurface>
       {space && dialog?.kind === "add" && <AddMemberDialog space={space} onClose={close} returnFocus={returnFocus} />}
       {space && dialog?.kind === "roles" && (

@@ -53,13 +53,15 @@ Dashboard and both audit GET endpoints accept either an inclusive calendar pair 
   [UserDto](schemas/UserDto.json)) gets 403 `password_change_required` on every route but GET `/api/auth/context`, GET
   `/api/me`, GET `/api/spaces`, POST `/api/me/password` and sign-out, after the 401 and before any permission check,
   until they set their own (POST `/api/me/password`, or a reset link). Their sign-in answers `next` = `/me/security`.
-- A Superadmin holds every space role in every space that exists (a space that doesn't is 403 as for anyone) and lists
-  every space with every role.
-- Spaces: a route under `/api/spaces/{spaceId}` checks the caller's roles in that space on every request (a removed
+- The [auth context](schemas/AuthContextDto.json) returns app actions in `permissions`. Its `grantablePermissions`
+  includes the grants carried by global assignments for rank and delegation checks. Space memberships contribute
+  only scoped capabilities in their own space.
+- A Superadmin holds every assignable role and every scoped catalog capability in each existing space.
+- A route under `/api/spaces/{spaceId}` checks the caller's membership and capabilities on every request (a removed
   member is 403 on the next one) and lets a non-member in only where its row names a global permission (`space.view`
   to read the space and its members, `space.manage` to change them): that gives no access to the space's data. A
   `spaceId` that is not a UUID is 404 before the roles are read, after the 401. In an archived space a change on a data
-  route (one whose row names no global permission) is 409 `space_archived` after the 403; reads and the space's own
+  route (including one that requires both a scoped and an app permission) is 409 `space_archived` after the 403; reads and the space's own
   management rows (`PATCH /api/spaces/{spaceId}`, members) still work, so a space admin can reactivate it. `PUT
   …/members/{userId}` and `DELETE` re-read the caller's right to manage members inside the change, and refuse to leave a
   space without an active `space_admin` (409 `last_space_admin`, also for a PUT that drops the role; an inactive
@@ -400,11 +402,11 @@ endpoint adds to the guard's 401/403 and the 400 for an invalid body or query.
 | GET | `/api/spaces` | Signed in (every space with `space.view`, else the caller's own; a Superadmin every space with every role) | [SpaceListQuery](schemas/SpaceListQuery.json) | [SpacePage](schemas/SpacePage.json) (rows are [SpaceRowDto](schemas/SpaceRowDto.json): the space plus the caller's role keys, aligned `roleNames`, and effective `can`) | none |
 | POST | `/api/spaces` | `space.manage` | [CreateSpaceBody](schemas/CreateSpaceBody.json) (no members yet) | 201 [SpaceDto](schemas/SpaceDto.json) | `duplicate` (a space of that code, any case) |
 | GET | `/api/spaces/{spaceId}` | any role in the space, or `space.view` | none | [SpaceRowDto](schemas/SpaceRowDto.json) (role keys, aligned `roleNames`, and effective `can`; role keys are empty for a non-member) | `not_found` |
-| PATCH | `/api/spaces/{spaceId}` | `space_admin` in the space, or `space.manage` | [UpdateSpaceBody](schemas/UpdateSpaceBody.json) (nothing to change = no entry) | [SpaceDto](schemas/SpaceDto.json) | `not_found` |
+| PATCH | `/api/spaces/{spaceId}` | `member.manage` in the space, or global `space.manage` | [UpdateSpaceBody](schemas/UpdateSpaceBody.json) (nothing to change = no entry) | [SpaceDto](schemas/SpaceDto.json) | `not_found` |
 | GET | `/api/spaces/{spaceId}/members` | any role in the space, or `space.view` | [SpaceMemberListQuery](schemas/SpaceMemberListQuery.json) | [SpaceMemberPage](schemas/SpaceMemberPage.json) | `not_found` |
-| GET | `/api/spaces/{spaceId}/candidates` | `space_admin` in the space, or `space.manage` | [SpaceCandidateListQuery](schemas/SpaceCandidateListQuery.json) (`q` matches name or username) | [SpaceCandidatePage](schemas/SpaceCandidatePage.json) (every user of the app; `member` = already in the space) | `not_found` |
-| PUT | `/api/spaces/{spaceId}/members/{userId}` | `space_admin` in the space, or `space.manage` | [SetSpaceMemberBody](schemas/SetSpaceMemberBody.json) (replaces the user's roles in the space; accepts `space_admin`, `maker`, `checker`, and `viewer`; the same set writes no activity) | [SpaceMemberDto](schemas/SpaceMemberDto.json) | `bad_request` (unsupported role key), `not_found` (space or user), `last_space_admin` |
-| DELETE | `/api/spaces/{spaceId}/members/{userId}` | `space_admin` in the space, or `space.manage` | none | [OkDto](schemas/OkDto.json) | `not_found` (space, user or not a member), `last_space_admin` |
+| GET | `/api/spaces/{spaceId}/candidates` | `member.manage` in the space, or global `space.manage` | [SpaceCandidateListQuery](schemas/SpaceCandidateListQuery.json) (`q` matches name or username) | [SpaceCandidatePage](schemas/SpaceCandidatePage.json) (every user of the app; `member` = already in the space) | `not_found` |
+| PUT | `/api/spaces/{spaceId}/members/{userId}` | `member.manage` in the space, or global `space.manage` | [SetSpaceMemberBody](schemas/SetSpaceMemberBody.json) (replaces the user's roles in the space; accepts `space_admin`, `maker`, `checker`, and `viewer`; the same set writes no activity) | [SpaceMemberDto](schemas/SpaceMemberDto.json) | `bad_request` (unsupported role key), `not_found` (space or user), `last_space_admin` |
+| DELETE | `/api/spaces/{spaceId}/members/{userId}` | `member.manage` in the space, or global `space.manage` | none | [OkDto](schemas/OkDto.json) | `not_found` (space, user or not a member), `last_space_admin` |
 | GET | `/api/roles` | `role.view` | [RoleListQuery](schemas/RoleListQuery.json) | [RolePage](schemas/RolePage.json) (immutable keys, global user counts, space membership counts, and distinct space counts) | none |
 | POST | `/api/roles` | `role.create` | [CreateRoleBody](schemas/CreateRoleBody.json) | 201 [RoleDto](schemas/RoleDto.json) | `forbidden` (escalation), `duplicate` |
 | GET | `/api/roles/{id}` | `role.view` | none | [RoleDetailDto](schemas/RoleDetailDto.json) (the role plus the whole catalog, for its matrix) | `not_found` |

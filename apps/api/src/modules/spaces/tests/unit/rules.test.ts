@@ -1,19 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { SPACE_ROLES } from "@starterkit/shared/spaces";
-import { canManageMembers, isSpaceRole } from "../../rules";
-
-describe("canManageMembers", () => {
-  it("a space_admin of the space, or anyone with space.manage", () => {
-    expect(canManageMembers(["space_admin"], false)).toBe(true);
-    expect(canManageMembers(["maker", "space_admin"], false)).toBe(true);
-    expect(canManageMembers([], true)).toBe(true);
-  });
-
-  it("no other role manages members", () => {
-    expect(canManageMembers([], false)).toBe(false);
-    expect(canManageMembers(SPACE_ROLES.filter((r) => r !== "space_admin"), false)).toBe(false);
-  });
-});
+import { isSpaceRole } from "../../rules";
 
 describe("isSpaceRole", () => {
   it("the four roles, nothing else", () => {

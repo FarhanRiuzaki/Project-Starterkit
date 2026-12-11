@@ -3,7 +3,7 @@
 // editing rows, since the database clock decides.
 import { beforeEach, describe, expect, it, spyOn } from "bun:test";
 import { and, desc, eq, gt, isNull, like, sql } from "drizzle-orm";
-import { PERMISSIONS } from "@starterkit/shared/permissions";
+import { isSpacePermission, PERMISSIONS } from "@starterkit/shared/permissions";
 import { call, resetData, signIn } from "../../../../../test/helpers/app";
 import { holdTx, lockWaiters, rows, sqlColumns } from "../../../../../test/helpers/db";
 import { LDAP_PASSWORD, SEED_PASSWORD, TOTP_SECRET } from "../../../../db/seed/demo";
@@ -22,7 +22,7 @@ import { findUser, reauth } from "../../service";
 const UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36";
 
 /** Answer bodies of these routes, loosely typed for assertions. */
-type Answer = { next: string; token: string; challenge: string; ok: true; error: { code: string; message: string }; user: Record<string, unknown>; permissions: string[] };
+type Answer = { next: string; token: string; challenge: string; ok: true; error: { code: string; message: string }; user: Record<string, unknown>; permissions: string[]; grantablePermissions: string[] };
 type Res = Omit<Response, "json"> & { json(): Promise<Answer> };
 
 const post = (path: string, body: unknown, o: { token?: string; challenge?: string; headers?: Record<string, string> } = {}) =>
@@ -683,7 +683,8 @@ describe("GET /v1/auth/context", () => {
     const r = await context(await signIn("superadmin"));
     expect(r.status).toBe(200);
     const body = await r.json();
-    expect(body.permissions).toEqual([...PERMISSIONS]);
+    expect(body.permissions).toEqual(PERMISSIONS.filter((p) => !isSpacePermission(p)));
+    expect(body.grantablePermissions).toEqual([...PERMISSIONS]);
     expect(body.user).toMatchObject({ username: "superadmin", roles: ["Superadmin"], twoFactorEnabled: false });
     expect(Object.keys(body.user)).not.toContain("passwordHash");
     expect((await (await context(await signIn("viewer"))).json()).permissions).toEqual(["user.view", "audit.view"]);

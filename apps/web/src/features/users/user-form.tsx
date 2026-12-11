@@ -60,7 +60,7 @@ const LABELS = { name: "Name", username: "Username", email: "Email", password: "
 function UserForm({ user }: { user?: UserDetailDto }) {
   const router = useRouter();
   const qc = useQueryClient();
-  const { user: me, perms } = useAuth();
+  const { user: me, grantablePermissions } = useAuth();
   const [roleText, setRoleText] = useState("");
   const roleTerm = useDebounced(roleText.trim());
   const roleNames = useRoleNames(roleTerm);
@@ -75,7 +75,7 @@ function UserForm({ user }: { user?: UserDetailDto }) {
   const self = !!user && user.id === me.id;
   const { method } = f.values;
   // Same rank rule as the list and detail: fields stay readable, nothing can be changed or saved.
-  const blocked = user ? rankBlock(user, perms) : null;
+  const blocked = user ? rankBlock(user, grantablePermissions) : null;
   // More roles than one page: type to search; the roles already picked stay listed first.
   const searchable = roleNames.more || roleTerm !== "";
   const shownRoles = searchable ? [...new Set([...roles, ...roleNames.names])] : roleNames.names;

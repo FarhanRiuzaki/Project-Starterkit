@@ -7,19 +7,9 @@ export type RoleKey = string;
 export const SPACE_ROLES = ["space_admin", "maker", "checker", "viewer"] as const;
 export type SpaceRole = (typeof SPACE_ROLES)[number];
 
-/**
- * Who may do each space action: the API's `{ space }` guards name these lists (or SPACE_ROLES, any member), so a screen
- * that offers an action reads the same list as the route it calls (`apps/api/test/architecture/space-guards.test.ts`:
- * every list guards a route).
- */
-export const SPACE_ACTION = {
-  /** The space's name and status, its members and their roles (with `or: "space.manage"`). */
-  manageMembers: ["space_admin"],
-} as const satisfies Record<string, readonly SpaceRole[]>;
-export type SpaceAction = keyof typeof SPACE_ACTION;
-/** Whether one of `roles` (the caller's in a space) may do `action`: exactly the roles its API guard lets in. */
-export const mayDo = (roles: readonly string[], action: SpaceAction): boolean =>
-  roles.some((r) => (SPACE_ACTION[action] as readonly string[]).includes(r));
+/** Space guard actions use catalog permission names; any membership suffices for a membership read. */
+export const SPACE_ACTION = { manageMembers: "member.manage" } as const;
+export const ANY_MEMBER = "any_member" as const;
 
 export const SPACE_STATUSES = ["active", "archived"] as const;
 export type SpaceStatus = (typeof SPACE_STATUSES)[number];

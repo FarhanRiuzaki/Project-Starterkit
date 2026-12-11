@@ -20,7 +20,7 @@ const { seedSystem } = await import("../../src/db/seed/system");
 const { roles, userRoles } = await import("../../src/modules/rbac");
 const { users } = await import("../../src/modules/users");
 const { activity, authLog } = await import("../../src/modules/audit");
-const { createSession, hashPassword, sessions, permsOf, rolesOf, providersOf, toUserRow } = await import("../../src/modules/auth");
+const { createSession, hashPassword, sessions, permsOf, rolesOf, providersOf, sessionPermissions, toUserRow } = await import("../../src/modules/auth");
 const { projects, projectTriggers, updateProject } = await import("../../src/modules/projects");
 const { registerTriggers, createWorkflow, submitWorkflowDraft, reviewWorkflowDraft, saveBinding, submitBinding, reviewBinding,
   approveRequest, approvalRequests, approvalDecisions, workflows, workflowVersions, approvalBindings, approvalBindingVersions } = await import("../../src/modules/approvals");
@@ -56,7 +56,7 @@ try {
     const [u] = await db.select({ ...getTableColumns(users), roles: rolesOf(users.id), connected: providersOf(users.id), perms: permsOf(users.id) })
       .from(users).where(eq(users.id, userId));
     if (!u || !u.perms.includes("workflow.manage") || !u.perms.includes("project.edit")) throw new Error("Capture approver permissions missing.");
-    actors.push({ user: toUserRow(u), perms: new Set(u.perms), sid: "", reauthFresh: false, client: { ip: "unknown", ua: "product-capture" }, requestId: Bun.randomUUIDv7() });
+    actors.push({ user: toUserRow(u), ...sessionPermissions(u.perms), sid: "", reauthFresh: false, client: { ip: "unknown", ua: "product-capture" }, requestId: Bun.randomUUIDv7() });
   }
   const [maker, checker] = actors as [Ctx, Ctx];
   registerTriggers(projectTriggers());

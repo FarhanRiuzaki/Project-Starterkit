@@ -84,11 +84,18 @@
       "items": {
         "type": "string"
       }
+    },
+    "grantablePermissions": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
     }
   },
   "required": [
     "user",
-    "permissions"
+    "permissions",
+    "grantablePermissions"
   ],
   "additionalProperties": false
 }

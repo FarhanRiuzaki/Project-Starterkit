@@ -60,7 +60,7 @@ test("admin: a Superadmin's edit page is read-only with the blocked Save", async
   const reason = "This user has permissions your role doesn't hold. Ask an administrator who has all of them.";
   await expect(save).toHaveAccessibleDescription(reason);
   await expect(page.getByText(reason, { exact: true }).first()).toBeVisible();
-  await expect(page.getByRole("checkbox", { name: "Viewer" })).toBeDisabled();
+  await expect(page.getByRole("checkbox", { name: "Viewer", exact: true })).toBeDisabled();
   // Clicking the blocked Save sends nothing and stays on the page.
   const writes: string[] = [];
   page.on("request", (r) => { if (r.method() !== "GET") writes.push(`${r.method()} ${r.url()}`); });

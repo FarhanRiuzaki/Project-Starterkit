@@ -1,3 +1,4 @@
+import type { AuthContextDto } from "@starterkit/shared/contracts/auth";
 import { beforeEach, describe, expect, it } from "bun:test";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { seedSystem } from "../../../../db/seed/system";
@@ -11,10 +12,10 @@ beforeEach(resetData);
 const roleId = async (name: string) => (await db.select({ id: roles.id }).from(roles).where(eq(roles.name, name)))[0]!.id;
 const grants = async (name: string) => (await db.select({ permission: rolePermissions.permission }).from(rolePermissions)
   .where(eq(rolePermissions.roleId, await roleId(name))).orderBy(asc(rolePermissions.permission))).map(row => row.permission);
-const context = async (token: string): Promise<string[]> => {
+const context = async (token: string, field: "permissions" | "grantablePermissions" = "permissions"): Promise<string[]> => {
   const response = await call("GET", "/v1/auth/context", { token });
   expect(response.status).toBe(200);
-  return ((await response.json()) as { permissions: string[] }).permissions.sort();
+  return ((await response.json()) as AuthContextDto)[field].sort();
 };
 const add = (token: string, names: string[]) => call("POST", "/v1/permissions", { token, body: { names } });
 
@@ -35,7 +36,7 @@ describe("automatic Superadmin catalog grants", () => {
     expect(await context(secondSa)).toEqual([...beforeSa, ...names].sort());
     expect(await context(admin)).toEqual(beforeAdmin);
     expect(await context(viewer)).toEqual(beforeViewer);
-    expect(await grants("Admin")).toEqual(beforeAdmin);
+    expect(await grants("Admin")).toEqual(await context(admin, "grantablePermissions"));
     expect(await grants("Viewer")).toEqual(beforeViewer);
     const repeated = await add(sa, names);
     expect(repeated.status).toBe(200);
@@ -76,7 +77,8 @@ describe("automatic Superadmin catalog grants", () => {
     const catalog = (await db.select({ name: permissions.name }).from(permissions)).map(row => row.name).sort();
     await seedSystem(db, {});
     expect(await grants("Superadmin")).toEqual(catalog);
-    expect(await context(sa)).toEqual(catalog);
+    expect(await context(sa)).toEqual(catalog.filter((p) => p !== "member.manage"));
+    expect(await context(sa, "grantablePermissions")).toEqual(catalog);
     expect(await grants("Admin")).toEqual(admin);
     expect(await grants("Viewer")).toEqual(viewer);
     const count = await db.$count(rolePermissions);

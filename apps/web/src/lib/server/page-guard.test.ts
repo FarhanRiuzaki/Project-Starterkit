@@ -22,7 +22,7 @@ import { guardedTitle, openSpace, requirePagePermission, spaceIdOf } from "./pag
 const user = { id: "0199f0a0-0000-7000-8000-000000000001", name: "Viewer User", username: "viewer", email: "viewer@example.com" };
 /** The API's /v1/auth/context: `perms` for TEST_TOKEN, 401 for any other bearer. */
 const contextApi = (perms: PermissionName[], u: Record<string, unknown> = user) => fakeApi((r) => (r.headers.get("authorization") === `Bearer ${TEST_TOKEN}`
-  ? Response.json({ user: u, permissions: perms })
+  ? Response.json({ user: u, permissions: perms, grantablePermissions: [...perms, "member.manage"] })
   : Response.json({ error: { code: "unauthenticated", message: "Sign in to continue." } }, { status: 401 })));
 
 beforeEach(() => {
@@ -64,12 +64,13 @@ describe("requirePagePermission", () => {
     contextApi(["user.view", "audit.view"]);
     await sealCookie(jar);
     await expect(requirePagePermission("role.create")).rejects.toThrow("not-found");
+    await expect(requirePagePermission("member.manage")).rejects.toThrow("not-found");
   });
 
   it("allowed: the API's user and permissions, the cookie's csrf token; one context call with the session token", async () => {
     const seen = contextApi(["user.view", "audit.view"]);
     await sealCookie(jar);
-    expect(await requirePagePermission("user.view")).toEqual({ user, perms: ["user.view", "audit.view"], csrf: TEST_CSRF });
+    expect(await requirePagePermission("user.view")).toEqual({ user, perms: ["user.view", "audit.view"], grantablePermissions: ["user.view", "audit.view", "member.manage"], csrf: TEST_CSRF });
     expect(seen.map(pathOf)).toEqual(["/v1/auth/context"]);
   });
 });

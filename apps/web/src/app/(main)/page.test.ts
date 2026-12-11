@@ -26,7 +26,7 @@ describe("Home (/) page guard", () => {
     expect(prefetch.reads.dashboard).not.toHaveBeenCalled();
   });
   it("a session it lets through reads the dashboard and Waiting for me, once each", async () => {
-    guard.requirePagePermission.mockResolvedValue({ user: {}, perms: [], csrf: "c" });
+    guard.requirePagePermission.mockResolvedValue({ user: {}, perms: [], grantablePermissions: [], csrf: "c" });
     await expect(open()).resolves.toBeTruthy();
     expect(guard.requirePagePermission).toHaveBeenCalledWith(null);
     expect(prefetch.reads.waitingForMe).toHaveBeenCalledTimes(1);

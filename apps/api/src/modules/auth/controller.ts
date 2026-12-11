@@ -5,7 +5,7 @@ import { Elysia } from "elysia";
 import {
   AuthContextDto, DeviceLoginBody, ForgetDeviceBody, ForgotPasswordBody, LoginBody, ResetPasswordBody, TrustedAccountsBody, TwoFactorBody,
 } from "@starterkit/shared/contracts/auth";
-import { PERMISSIONS } from "@starterkit/shared/permissions";
+import { inCatalogOrder } from "../rbac";
 import { body } from "../../kernel/parse";
 import { bearer, guard } from "./guard";
 import { forgetDevice, trustedAccounts } from "./devices";
@@ -42,5 +42,7 @@ export const authController = () =>
       await reset(await body(c, ResetPasswordBody), c.client);
       return { ok: true };
     })
-    /** The signed-in user and their permissions in catalog order (API-internal: the web's page guards). */
-    .get("/v1/auth/context", ({ ctx }) => AuthContextDto.parse({ user: ctx.user, permissions: [...PERMISSIONS.filter((p) => ctx.perms.has(p)), ...[...ctx.perms].filter((p) => !(PERMISSIONS as readonly string[]).includes(p)).sort()] }), { guard: null });
+    /** The action and delegation context used by the web. */
+    .get("/v1/auth/context", ({ ctx }) => AuthContextDto.parse({
+      user: ctx.user, permissions: inCatalogOrder([...ctx.perms]), grantablePermissions: inCatalogOrder([...ctx.grantablePermissions]),
+    }), { guard: null });

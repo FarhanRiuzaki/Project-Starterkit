@@ -2,7 +2,7 @@ import { and, eq, getTableColumns, gt, gte, lt, ne, type SQL, sql, type SQLWrapp
 import type { AuthMethod } from "@starterkit/shared/contracts/auth";
 import type { Page } from "@starterkit/shared/contracts/common";
 import type { SessionDto, SessionListQuery } from "@starterkit/shared/contracts/me";
-import type { PermissionName } from "@starterkit/shared/permissions";
+import { isSpacePermission, type PermissionName } from "@starterkit/shared/permissions";
 import { config } from "../../kernel/config";
 import { hashToken, randomToken } from "../../kernel/crypto";
 import { db, type Tx } from "../../kernel/db";
@@ -24,10 +24,18 @@ export type UserRow = {
  * The signed-in user of one request, read fresh from the database. `reauthFresh`: the session proved the user (sign-in
  * or POST /v1/me/reauth) within REAUTH_MINUTES; linking Google or Apple needs it.
  */
-export type AuthUser = { user: UserRow; sid: string; perms: Set<PermissionName>; reauthFresh: boolean };
+export type AuthUser = { user: UserRow; sid: string; perms: Set<PermissionName>; grantablePermissions: Set<string>; reauthFresh: boolean };
 
 /** How long a sign-in or a re-authentication counts as recent proof of the user. */
 export const REAUTH_MINUTES = 10;
+
+/** Grants a global assignment activates for app actions, including notification visibility. */
+export const appPermissions = (grants: PermissionName[]): Set<PermissionName> => new Set(grants.filter((p) => !isSpacePermission(p)));
+
+/** Only global assignments confer delegation authority. Their scoped grants do not authorize app actions. */
+export function sessionPermissions(grants: PermissionName[]): Pick<AuthUser, "perms" | "grantablePermissions"> {
+  return { perms: appPermissions(grants), grantablePermissions: new Set(grants) };
+}
 
 /** A `users` row plus its `roles` and `connected` arrays → UserRow. */
 export function toUserRow(r: typeof users.$inferSelect & { roles: string[]; connected: UserRow["connected"] }): UserRow {
@@ -111,7 +119,7 @@ export async function resolveSession(token: string): Promise<AuthUser | null> {
   }
   if (!r.isActive) return null;
   if (r.stale) await db.update(sessions).set({ lastSeenAt: sql`now()` }).where(and(eq(sessions.id, r.sid), lt(sessions.lastSeenAt, MINUTE_AGO)));
-  return { user: toUserRow(r), sid: r.sid, perms: new Set(r.perms), reauthFresh: r.reauthFresh };
+  return { user: toUserRow(r), sid: r.sid, ...sessionPermissions(r.perms), reauthFresh: r.reauthFresh };
 }
 
 /** The session proved the user just now (POST /v1/me/reauth). */

@@ -1,6 +1,7 @@
+import type { AuthContextDto } from "@starterkit/shared/contracts/auth";
 import { beforeAll, describe, expect, it } from "bun:test";
 import { and, eq, SQL, sql } from "drizzle-orm";
-import { resetData, signIn } from "../../../../../test/helpers/app";
+import { call, resetData, signIn } from "../../../../../test/helpers/app";
 import { hashToken } from "../../../../kernel/crypto";
 import { db } from "../../../../kernel/db";
 import { userIdentities } from "../../../oauth";
@@ -38,6 +39,14 @@ describe("sessions", () => {
     expect(row).toMatchObject({ device: "Unknown device", ip: "127.0.0.1", method: "password" });
     expect(row.expiresAt.getTime() - row.createdAt.getTime()).toBe(12 * 3_600_000); // SESSION_TTL_HOURS
     expect(await resolveSession("not-a-token")).toBeNull();
+  });
+
+  it("keeps scoped grants from a global role for delegation only", async () => {
+    const token = await signIn("admin");
+    const { permissions, grantablePermissions } = await (await call("GET", "/v1/auth/context", { token })).json() as AuthContextDto;
+    expect(permissions).not.toContain("member.manage");
+    expect(grantablePermissions).toContain("member.manage");
+    expect(grantablePermissions).toContain("user.edit");
   });
 
   it("a role change applies on the next resolve", async () => {

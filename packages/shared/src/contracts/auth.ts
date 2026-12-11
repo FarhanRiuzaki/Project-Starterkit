@@ -56,7 +56,12 @@ export { Password };
 export const ResetPasswordBody = z.object({ token: z.string().min(1).max(256), password: Password });
 export type ResetPasswordBody = z.infer<typeof ResetPasswordBody>;
 
-/** GET /v1/auth/context (API-internal, for the web's page guards): the signed-in user and their permissions in catalog order. */
-/** `permissions`: every catalog name the user holds (the app's in catalog order, then added ones A–Z). */
-export const AuthContextDto = z.object({ user: UserDto, permissions: z.array(z.string()) });
+/** GET /v1/auth/context (API-internal). Both permission lists are in catalog order. */
+export const AuthContextDto = z.object({
+  user: UserDto,
+  /** App actions enabled by this user's global assignments. */
+  permissions: z.array(z.string()),
+  /** All grants on those assignments, used for delegation and actor-rank checks. */
+  grantablePermissions: z.array(z.string()),
+});
 export type AuthContextDto = z.infer<typeof AuthContextDto>;

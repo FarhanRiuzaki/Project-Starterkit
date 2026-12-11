@@ -45,7 +45,7 @@ export async function getSession() {
  * cookies can be written). Any other answer throws, so a down API shows the error page, not the sign-in page.
  * Memoized per request (React.cache): the layout, the page guard and the title share one call.
  */
-export const authContext = cache(async (): Promise<{ user: UserDto; perms: PermissionName[] } | null> => {
+export const authContext = cache(async (): Promise<{ user: UserDto; perms: PermissionName[]; grantablePermissions: string[] } | null> => {
   const s = await getSession();
   if (!s.token || !s.csrf) return null;
   const { status, data } = await backendJson<AuthContextDto>("/v1/auth/context", { token: s.token, req: { headers: await headers() } });
@@ -58,8 +58,8 @@ export const authContext = cache(async (): Promise<{ user: UserDto; perms: Permi
     return null;
   }
   if (!data) throw new Error(`auth context answered ${status}`);
-  // Names added to the catalog come along (role pages need them to tell what the viewer may grant); code checks only its own.
-  return { user: data.user, perms: data.permissions as PermissionName[] };
+  // The API classifies custom catalog names alongside the built-in actions.
+  return { user: data.user, perms: data.permissions as PermissionName[], grantablePermissions: data.grantablePermissions };
 });
 
 /**

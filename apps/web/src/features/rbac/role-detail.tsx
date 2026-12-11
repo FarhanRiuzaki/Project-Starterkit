@@ -40,7 +40,7 @@ const preloadDialog = () => void loadDialog();
 const list = (ps: readonly string[]) => ps.join(", ");
 
 export function RoleDetail({ id }: { id: string }) {
-  const { can, perms } = useAuth();
+  const { can, grantablePermissions } = useAuth();
   const router = useRouter();
   const qc = useQueryClient();
   /** Set once this page deleted the role: stop fetching it, drop it from the cache when the page goes away. */
@@ -118,8 +118,8 @@ export function RoleDetail({ id }: { id: string }) {
             <Button size="sm" disabled={!dirty} onClick={() => setDialog("save")}>Save permissions</Button>
           </div>
         )}>
-        <PermissionMatrix label={`Permissions of ${r.name}`} value={value} allowed={perms} catalog={r.catalog}
-          onChange={readOnly ? undefined : (edit) => setDraft((d) => mx.applyEdit(saved, d, edit, perms))} />
+        <PermissionMatrix label={`Permissions of ${r.name}`} value={value} allowed={grantablePermissions} catalog={r.catalog}
+          onChange={readOnly ? undefined : (edit) => setDraft((d) => mx.applyEdit(saved, d, edit, grantablePermissions))} />
       </Panel>
 
       {dialog === "save" && (

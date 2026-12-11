@@ -136,3 +136,15 @@ it("space notifications enforce RLS as the application role and skip recipients 
     await asAppRole(tx); return tx.select().from(items).where(eq(items.eventId, published.id));
   })).toHaveLength(1);
 });
+
+it("uses app actions for worker visibility checks even when global roles carry scoped delegation grants", async () => {
+  const actor = (await resolveSession(await signIn("admin")))!;
+  expect(actor.grantablePermissions.has("member.manage")).toBe(true);
+  const ctx: Ctx = { ...actor, client: { ip: "unknown", ua: "test" }, requestId: Bun.randomUUIDv7() };
+  registerNotifications([{ type: "test.delegation", version: 1, module: "test", category: "activity", email: false,
+    schema: z.object({}), audience: async () => [actor.user.id], visible: who => sql`${who.perms.has("member.manage")}`,
+    render: () => ({ title: "Update", body: "Changed", href: null }) }]);
+  const event = await db.transaction(tx => notify(tx, ctx, { type: "test.delegation", eventKey: "delegation", subjectId: actor.user.id, payload: {} }));
+  await fanoutNotification(db, { eventId: event.id, spaceId: null });
+  expect(await db.select().from(items).where(eq(items.eventId, event.id))).toHaveLength(0);
+});

@@ -26,12 +26,12 @@ export const OWN_PASSWORD_PAGE = "/me/security";
  */
 export async function requirePagePermission(
   perm: PermissionName | null,
-): Promise<{ user: UserDto; perms: PermissionName[]; csrf: string }> {
+): Promise<{ user: UserDto; perms: PermissionName[]; grantablePermissions: string[]; csrf: string }> {
   const ctx = await authContext();
   if (!ctx) redirect(signInHref((await headers()).get("x-pathname")));
   if (ctx.user.mustChangePassword && ((await headers()).get("x-pathname") ?? "/").split("?")[0] !== OWN_PASSWORD_PAGE) redirect(OWN_PASSWORD_PAGE);
   if (perm && !ctx.perms.includes(perm)) notFound();
-  return { user: ctx.user, perms: ctx.perms, csrf: (await getSession()).csrf! };
+  return { ...ctx, csrf: (await getSession()).csrf! };
 }
 
 /**

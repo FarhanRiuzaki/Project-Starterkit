@@ -3,7 +3,7 @@ import { z } from "zod";
 import { decryptSecret } from "../../kernel/crypto";
 import type { Tx } from "../../kernel/db";
 import { type JobHandler, QUEUES } from "../../kernel/jobs";
-import { permsOf, rolesOf } from "../auth";
+import { appPermissions, permsOf, rolesOf } from "../auth";
 import { memberships, withSpace } from "../spaces";
 import { users } from "../users";
 import { notificationAad } from "./publish";
@@ -35,7 +35,7 @@ export async function fanoutNotification(on: Tx, input: unknown): Promise<void> 
     const people = audience.length ? await tx.select({ id: users.id, roles: rolesOf(users.id), perms: permsOf(users.id) }).from(users)
       .where(and(inArray(users.id, audience), eq(users.isActive, true))).orderBy(users.id) : [];
     for (const user of people) {
-      const who = { user, perms: new Set(user.perms) };
+      const who = { user: { id: user.id, roles: user.roles }, perms: appPermissions(user.perms) };
       if (event.spaceId && !(await memberships(tx, user)).has(event.spaceId)) continue;
       const [allowed] = await tx.select({ ok: def.visible(who, sql`${event.subjectId}::uuid`, sql`${event.spaceId}::uuid`) }).from(users).where(eq(users.id, user.id));
       if (!allowed?.ok || (def.eligible && !(await def.eligible(tx, who, subject)))) continue;

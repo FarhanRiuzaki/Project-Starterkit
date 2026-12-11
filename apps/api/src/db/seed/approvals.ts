@@ -12,7 +12,7 @@ import {
   approvalBindingVersions, approvalRequests, approveRequest, createWorkflow, registerTriggers, rejectRequest, reviewBinding, reviewWorkflowDraft, saveBinding,
   submitBinding, submitWorkflowDraft, triggerList, workflowDetail, workflows,
 } from "../../modules/approvals";
-import { type Ctx, permsOf, providersOf, rolesOf, toUserRow } from "../../modules/auth";
+import { type Ctx, permsOf, providersOf, rolesOf, sessionPermissions, toUserRow } from "../../modules/auth";
 import { projects, projectTriggers, updateProject } from "../../modules/projects";
 import { users } from "../../modules/users";
 
@@ -35,10 +35,10 @@ async function actor(username: string, needs: readonly PermissionName[]): Promis
   const [r] = await db.select({ ...getTableColumns(users), roles: rolesOf(users.id), connected: providersOf(users.id), perms: permsOf(users.id) })
     .from(users).where(and(eq(users.username, username), eq(users.isActive, true)));
   if (!r) throw new Error(`The approval demo needs the active demo user ${username}; run the demo seed first.`);
-  const perms = new Set(r.perms);
-  const missing = needs.filter((p) => !perms.has(p));
+  const access = sessionPermissions(r.perms);
+  const missing = needs.filter((p) => !access.perms.has(p));
   if (missing.length) throw new Error(`The approval demo needs ${missing.join(", ")} for ${username}.`);
-  return { user: toUserRow(r), sid: "", perms, reauthFresh: false, client: { ip: "unknown", ua: "db:seed:demo" }, requestId: Bun.randomUUIDv7() };
+  return { user: toUserRow(r), sid: "", ...access, reauthFresh: false, client: { ip: "unknown", ua: "db:seed:demo" }, requestId: Bun.randomUUIDv7() };
 }
 
 /**

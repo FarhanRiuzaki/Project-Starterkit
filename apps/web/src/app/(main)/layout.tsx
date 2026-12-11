@@ -26,7 +26,7 @@ export default async function MainLayout({ children }: { children: React.ReactNo
   const path = h.get("x-pathname") ?? "/";
   // The catalog while the deployment hides it: the unknown page's 404 for everyone, so before the sign-in redirect.
   if (catalogHidden(path)) notFound();
-  const { user, perms, csrf } = await requirePagePermission(null);
+  const { user, perms, grantablePermissions, csrf } = await requirePagePermission(null);
   // Document loads only: a client navigation or router.refresh (an RSC request) keeps the shell and lets the page's own
   // guard render "Page not found" inside it.
   const need = pagePerm(path);
@@ -38,7 +38,7 @@ export default async function MainLayout({ children }: { children: React.ReactNo
   if (spaceId && h.get("rsc") !== "1" && !(await openSpace(spaceId))) notFound();
   const prefs = parsePrefs((await cookies()).get(PREFS_COOKIE)?.value);
   return (
-    <AuthProvider user={user} perms={perms} csrf={csrf} showcase={config().DESIGN_SYSTEM_PAGES}>
+    <AuthProvider user={user} perms={perms} grantablePermissions={grantablePermissions} csrf={csrf} showcase={config().DESIGN_SYSTEM_PAGES}>
       <PrefsProvider initial={prefs} secure={process.env.COOKIE_SECURE === "true"}>
         <QueryProvider>
           <Prefetch reads={[reads.spaceOptions(), ...(!user.mustChangePassword ? [reads.notificationSummary(), reads.notificationPreferences()] : [])]}>

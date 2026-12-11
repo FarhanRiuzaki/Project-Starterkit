@@ -1,26 +1,27 @@
 import { Elysia } from "elysia";
-import { isSuperadmin, type PermissionName } from "@starterkit/shared/permissions";
-import { SPACE_ROLES, type SpaceRole } from "@starterkit/shared/spaces";
+import { isSuperadmin, type PermissionName, type SpacePermission } from "@starterkit/shared/permissions";
+import { ANY_MEMBER } from "@starterkit/shared/spaces";
 import { db } from "../../kernel/db";
 import { ApiError } from "../../kernel/errors";
 import { idParam } from "../../kernel/parse";
 import { type Client, context } from "../../kernel/plugins/context";
-import { isSpaceArchived, spaceExists, spaceRolesOf } from "../spaces";
+import { fullSpaceAccess, isSpaceArchived, spaceAccessOf, spaceExists, type SpaceAccess } from "../spaces";
 import { type AuthUser, resolveSession } from "./sessions";
 
 /**
- * A route of `/v1/spaces/:spaceId/…`: the user holds one of `space` in that space, or, when `or` is given, that global
+ * A route of `/v1/spaces/:spaceId/…`: the user holds the scoped capability (or any membership for ANY_MEMBER), or, when `or` is given, that global
  * permission. Only a route that names `or` lets a non-member in (a global permission gives no access to a space's data), so a
  * route with `or` is space management and never reads data through withSpace (conformance.test.ts). In an archived
  * space every other route answers a change (not GET/HEAD) 409 `space_archived`; reads and management still work.
  */
-export type SpaceGuard = { space: readonly SpaceRole[]; or?: PermissionName };
+export type SpaceGuard = { space: SpacePermission | typeof ANY_MEMBER } &
+  ({ or?: PermissionName; requireApp?: never } | { requireApp: PermissionName; or?: never });
 
 /**
  * What a guarded handler knows about its request: the user, session, permissions, client and request id; with a
  * SpaceGuard also the space and the user's roles in it ([] when let in through `or`).
  */
-export type Ctx = AuthUser & { client: Client; requestId: string; space?: { id: string; roles: SpaceRole[] } };
+export type Ctx = AuthUser & { client: Client; requestId: string; space?: { id: string } & SpaceAccess };
 
 /** The session token of an `Authorization: Bearer <token>` header value, if any. */
 export const bearer = (header: string | null | undefined): string | undefined => /^Bearer (\S+)$/i.exec(header ?? "")?.[1];
@@ -49,17 +50,23 @@ const READS = new Set(["GET", "HEAD"]);
 
 /**
  * 401 without a live session; `params.spaceId` not a UUID → 404 before any space query; then 403 unless the user holds
- * one of `g.space` in that space or `g.or`; then, for a change on a route without `or`, 409 when the space is archived.
+ * the scoped capability (and any required app permission) or the metadata permission `g.or`; then, for a change on a route without `or`, 409 when the space is archived.
  * The roles are read per request, so a removed member is out on the next one. A Superadmin holds every space role in
  * every space that exists (isSuperadmin); a space that doesn't is 403 as for anyone.
  */
 async function authenticateInSpace(token: string | undefined, g: SpaceGuard, spaceId: string | undefined, method: string, route: string): Promise<Pick<Ctx, keyof AuthUser | "space">> {
   const auth = await authenticate(token, null, route);
   const id = idParam(spaceId, "space");
-  const roles = isSuperadmin(auth.user.roles) ? (await spaceExists(db, id) ? [...SPACE_ROLES] : []) : await spaceRolesOf(db, auth.user.id, id);
-  if (!roles.some((r) => g.space.includes(r)) && !(g.or && auth.perms.has(g.or))) throw new ApiError("forbidden");
+  const access = isSuperadmin(auth.user.roles)
+    ? (await spaceExists(db, id) ? await fullSpaceAccess(db) : { roles: [], can: new Set<string>() })
+    : await spaceAccessOf(db, auth.user.id, id);
+  const scoped = g.space === ANY_MEMBER ? access.roles.length > 0 : access.can.has(g.space);
+  const allowed = g.requireApp
+    ? scoped && auth.perms.has(g.requireApp)
+    : scoped || (g.or && auth.perms.has(g.or));
+  if (!allowed) throw new ApiError("forbidden");
   if (!g.or && !READS.has(method) && await isSpaceArchived(db, id)) throw new ApiError("space_archived");
-  return { ...auth, space: { id, roles } };
+  return { ...auth, space: { id, ...access } };
 }
 
 /**

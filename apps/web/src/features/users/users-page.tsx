@@ -47,7 +47,7 @@ const UsersFilters = dynamic(() => import("./users-filters").then(m => m.UsersFi
 });
 
 export function UsersPage() {
-  const { user: me, perms, can } = useAuth();
+  const { user: me, grantablePermissions, can } = useAuth();
   const qc = useQueryClient();
   const router = useRouter();
   const t = useTableQuery<UserRowDto, UserFilters>(USERS);
@@ -148,8 +148,8 @@ export function UsersPage() {
             ? { icon: UsersIcon, title: "No users match", description: "Change the search or filters, or clear them to see every user." }
             : { icon: UsersIcon, title: "No users yet", description: "Users appear here after you create them." }}
           rowActions={(u) => {
-            const block = protection(u, me.id, perms, lastSuperId);
-            const rank = rankBlock(u, perms);
+            const block = protection(u, me.id, grantablePermissions, lastSuperId);
+            const rank = rankBlock(u, grantablePermissions);
             // Every row action is an item of the row's ⋯ menu, each with its reason when blocked (ui-standard §5b).
             const busy = changing === u.id;
             // While the change runs the row already shows its new status (optimistic): the item keeps naming the action in flight.

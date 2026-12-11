@@ -1,8 +1,12 @@
 import { beforeAll, describe, expect, it } from "bun:test";
 import { z } from "zod";
-import { api, request, resetData, signIn } from "../../../../../test/helpers/app";
+import { api, platformAdmin, request, resetData, signIn } from "../../../../../test/helpers/app";
 import { notFound } from "../../../../kernel/errors";
 import { body, idParam } from "../../../../kernel/parse";
+import { eq } from "drizzle-orm";
+import { db } from "../../../../kernel/db";
+import { spaces, spaceMembers } from "../../../spaces";
+import { users } from "../../../users";
 import { guard } from "../../guard";
 
 beforeAll(resetData);
@@ -29,6 +33,26 @@ describe("guard", () => {
     expect(await code(res)).toBe("unauthenticated");
     expect((await g.get({ Authorization: "Basic abc" })).status).toBe(401);
     expect(g.state.ran).toBe(false);
+  });
+
+  it("requires both scoped capability and app authority before invoking the handler", async () => {
+    const id = Bun.randomUUIDv7();
+    await db.insert(spaces).values({ id, code: "guard-test", name: "Guard Test" });
+    let runs = 0;
+    const app = api().use(guard).post("/v1/spaces/:spaceId/both", () => ++runs, { guard: { space: "member.manage", requireApp: "user.edit" } });
+    const go = (token: string) => request(app, `/v1/spaces/${id}/both`, { method: "POST", headers: { "X-Internal-Token": process.env.INTERNAL_API_TOKEN!, Authorization: `Bearer ${token}` } });
+    const admin = await platformAdmin();
+    expect((await go(admin)).status).toBe(403);
+    const manager = async (name: string) => {
+      const [u] = await db.select({ id: users.id }).from(users).where(eq(users.username, name));
+      await db.insert(spaceMembers).values({ spaceId: id, userId: u!.id, role: "space_admin" });
+    };
+    await manager("viewer");
+    expect((await go(await signIn("viewer"))).status).toBe(403);
+    expect(runs).toBe(0);
+    await manager("platform");
+    expect((await go(admin)).status).toBe(200);
+    expect(runs).toBe(1);
   });
 
   it("unknown token 401", async () => {

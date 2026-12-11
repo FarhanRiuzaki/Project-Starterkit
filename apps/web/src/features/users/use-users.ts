@@ -3,7 +3,6 @@ import { api, isNotFound, retryUnlessNotFound } from "@/lib/client/api";
 import type { Page } from "@starterkit/shared/contracts/common";
 import type { RoleOption } from "@starterkit/shared/contracts/rbac";
 import type { UserDetailDto, UserDto, UserRowDto } from "@starterkit/shared/contracts/users";
-import type { PermissionName } from "@starterkit/shared/permissions";
 import { roleOptions, SUPERADMINS, userDetail, USERS_KEY } from "@/lib/shared/queries";
 
 export { USERS_KEY };
@@ -68,7 +67,7 @@ export function rankBlock(u: Pick<UserRowDto, "permissions">, perms: ReadonlySet
 }
 
 /** Reason a user can't be deactivated or deleted, or null. `lastSuperId` from useLastSuperadminId. */
-export function protection(u: UserRowDto, meId: string, perms: ReadonlySet<PermissionName>, lastSuperId: string | null): string | null {
+export function protection(u: UserRowDto, meId: string, perms: ReadonlySet<string>, lastSuperId: string | null): string | null {
   if (u.id === meId) return "You can't do this to your own account. Ask another administrator.";
   return rankBlock(u, perms) ?? (u.id === lastSuperId ? "This is the last active Superadmin. Make another user Superadmin first." : null);
 }

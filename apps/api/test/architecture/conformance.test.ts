@@ -154,7 +154,7 @@ function graphOf(files: File[]) {
 type Call = { name: string; id: string | null; pos: number };
 type Handler = {
   file: string; method: string; path: string; inline: boolean; calls: Call[]; csv: boolean; options: string[];
-  guard: "missing" | "null" | "perm" | "space"; spaceOr: boolean; readsQuery: boolean;
+  guard: "missing" | "null" | "perm" | "space"; spaceOr: boolean; requireApp: boolean; readsQuery: boolean;
 };
 const ROUTE_METHODS = ["get", "post", "patch", "put", "delete"];
 /** What a controller's `new Elysia()` chain may call: plugins and routes. A lifecycle hook (derive, resolve, onBeforeHandle…) would run code the scan can't order against the guard. */
@@ -190,13 +190,14 @@ function handlersOf(file: string, g: ReturnType<typeof graphOf>, useOk: string[]
       if (ROUTE_METHODS.includes(method) && p && ts.isStringLiteral(p)) {
         const options = hook && ts.isObjectLiteralExpression(hook) ? [...hook.properties] : [];
         const guardOpt = options.find((o) => o.name?.getText(sf) === "guard");
+        const guardKeys = guardOpt && ts.isPropertyAssignment(guardOpt) && ts.isObjectLiteralExpression(guardOpt.initializer)
+          ? guardOpt.initializer.properties.map((p) => p.name?.getText(sf)) : [];
         const h: Handler = {
           file, method: method.toUpperCase(), path: p.text, inline: !!fn && (ts.isArrowFunction(fn) || ts.isFunctionExpression(fn)), calls: [], csv: false,
           options: options.map((o) => o.name?.getText(sf) ?? "?"),
           guard: !guardOpt ? "missing" : !ts.isPropertyAssignment(guardOpt) ? "perm"
             : guardOpt.initializer.kind === ts.SyntaxKind.NullKeyword ? "null" : ts.isObjectLiteralExpression(guardOpt.initializer) ? "space" : "perm",
-          spaceOr: !!guardOpt && ts.isPropertyAssignment(guardOpt) && ts.isObjectLiteralExpression(guardOpt.initializer)
-            && guardOpt.initializer.properties.some((p) => p.name?.getText(sf) === "or"),
+          spaceOr: guardKeys.includes("or"), requireApp: guardKeys.includes("requireApp"),
           readsQuery: false,
         };
         if (fn && (ts.isArrowFunction(fn) || ts.isFunctionExpression(fn))) {
@@ -316,6 +317,7 @@ function routeViolations(files: File[], allow: Allow = REAL_ALLOW): string[] {
       const inSpace = SPACE_PATH.test(h.path);
       if (h.guard === "space" && !inSpace) out.push(`${id}: a { space } guard needs :spaceId in the path`);
       if (inSpace && (h.guard === "perm" || h.guard === "null")) out.push(`${id}: a route under :spaceId needs the { space } guard`);
+      if (h.spaceOr && h.requireApp) out.push(`${id}: a space guard cannot combine or and requireApp`);
       if (h.spaceOr && reaches(spaceData)) {
         orWithSpace.add(key);
         if (!(key in (allow.orWithSpace ?? {}))) out.push(`${id}: reaches withSpace with \`or\` in its guard; a global permission gives no data access (allowlist a management route with its reason)`);
@@ -475,19 +477,19 @@ export const xController = () => new Elysia().use(guard)${code};` });
   });
 
   it("fixture (b): guard object option runs before the handler; it needs :spaceId in the path, and a :spaceId path needs it", () => {
-    expect(run(`.patch("/v1/spaces/:spaceId", async (c) => save(c.ctx, await body(c, B)), { guard: { space: ["space_admin"], or: "space.manage" } })
-  .get("/v1/spaces/:spaceId/items", ({ query }) => thingPage(query), { query: Q, guard: { space: SPACE_ROLES } })`)).toEqual([]);
-    expect(run(`.get("/v1/x", () => thingPage({}), { guard: { space: ["viewer"] } })`)).toEqual([`${X} GET /v1/x: a { space } guard needs :spaceId in the path`]);
+    expect(run(`.patch("/v1/spaces/:spaceId", async (c) => save(c.ctx, await body(c, B)), { guard: { space: SPACE_ACTION.manageMembers, or: "space.manage" } })
+  .get("/v1/spaces/:spaceId/items", ({ query }) => thingPage(query), { query: Q, guard: { space: ANY_MEMBER } })`)).toEqual([]);
+    expect(run(`.get("/v1/x", () => thingPage({}), { guard: { space: ANY_MEMBER } })`)).toEqual([`${X} GET /v1/x: a { space } guard needs :spaceId in the path`]);
     // and the other way round: a path under :spaceId takes only the object form
     expect(run(`.get("/v1/spaces/:spaceId/x", () => thingPage({}), { guard: "x.view" })
   .delete("/v1/spaces/:spaceId/x/:id", ({ ctx }) => save(ctx), { guard: null })`)).toEqual([
       `${X} DELETE /v1/spaces/:spaceId/x/:id: a route under :spaceId needs the { space } guard`, // the scan meets the chain's last call first
       `${X} GET /v1/spaces/:spaceId/x: a route under :spaceId needs the { space } guard`,
     ]);
-    expect(run(`.get("/v1/spaces/:spaceId/x", () => thingPage({}), { guard: { space: ["viewer"], or: "x.view" } })`)).toEqual([]);
+    expect(run(`.get("/v1/spaces/:spaceId/x", () => thingPage({}), { guard: { space: ANY_MEMBER, or: "x.view" } })`)).toEqual([]);
     expect(run(`.get("/v1/spaces/:spaceIdx/x", () => thingPage({}), { guard: "x.view" })`)).toEqual([]); // another parameter
     // the object form is still a guard option: the other rules apply to the handler behind it
-    expect(run(`.post("/v1/spaces/:spaceId/x", async (c) => { await lookup(1); return save(c.ctx, await body(c, B)); }, { guard: { space: ["viewer"] } })`))
+    expect(run(`.post("/v1/spaces/:spaceId/x", async (c) => { await lookup(1); return save(c.ctx, await body(c, B)); }, { guard: { space: ANY_MEMBER } })`))
       .toEqual([`${X} POST /v1/spaces/:spaceId/x: answers 404 or reads data before the request body (400)`]);
   });
 
@@ -496,14 +498,17 @@ export const xController = () => new Elysia().use(guard)${code};` });
     const data: File = { file: "modules/x/data.ts", src: `import { withSpace } from "../spaces/service"; export const items = (ctx) => withSpace({ spaceIds: [ctx.space.id] }, (tx) => tx.select());` };
     const files = (code: string) => [...KERNEL, SERVICE, spaces, data, { ...controller(code), src: `import { items } from "./data";\n${controller(code).src}` }];
     const route = (guardOpt: string) => `.get("/v1/spaces/:spaceId/items/:id", ({ ctx }) => items(ctx), { guard: ${guardOpt} })`;
-    expect(routeViolations(files(route(`{ space: ["viewer"] }`)), NONE)).toEqual([]);
-    expect(routeViolations(files(route(`{ space: ["viewer"], or: "space.view" }`)), NONE))
+    expect(routeViolations(files(route(`{ space: ANY_MEMBER }`)), NONE)).toEqual([]);
+    expect(routeViolations(files(route(`{ space: ANY_MEMBER, or: "space.view" }`)), NONE))
       .toEqual([`${X} GET /v1/spaces/:spaceId/items/:id: reaches withSpace with \`or\` in its guard; a global permission gives no data access (allowlist a management route with its reason)`]);
+    expect(routeViolations(files(`.post("/v1/spaces/:spaceId/items", async ({ ctx }) => save(ctx, await items(ctx)), { guard: { space: SPACE_ACTION.manageMembers, requireApp: "user.edit" } })`), NONE)).toEqual([]);
+    expect(routeViolations(files(route(`{ space: ANY_MEMBER, requireApp: "user.edit", or: "space.view" }`)), NONE))
+      .toContain(`${X} GET /v1/spaces/:spaceId/items/:id: a space guard cannot combine or and requireApp`);
     const ok: Allow = { ...NONE, orWithSpace: { "GET /v1/spaces/:spaceId/items/:id": "management: reason" } };
-    expect(routeViolations(files(route(`{ space: ["viewer"], or: "space.view" }`)), ok)).toEqual([]);
+    expect(routeViolations(files(route(`{ space: ANY_MEMBER, or: "space.view" }`)), ok)).toEqual([]);
     // a management route with `or` that never reaches withSpace needs no entry, and an entry for it is stale
-    expect(routeViolations(files(`.get("/v1/spaces/:spaceId/x/:id", () => pure(1), { guard: { space: ["viewer"], or: "space.view" } })`), NONE)).toEqual([]);
-    expect(routeViolations(files(route(`{ space: ["viewer"] }`)), ok))
+    expect(routeViolations(files(`.get("/v1/spaces/:spaceId/x/:id", () => pure(1), { guard: { space: ANY_MEMBER, or: "space.view" } })`), NONE)).toEqual([]);
+    expect(routeViolations(files(route(`{ space: ANY_MEMBER }`)), ok))
       .toEqual(["GET /v1/spaces/:spaceId/items/:id: allowlisted to reach withSpace with `or` but has no such handler"]);
   });
 
