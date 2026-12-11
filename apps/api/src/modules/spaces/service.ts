@@ -6,7 +6,7 @@ import type {
   SpaceRowDto, SpaceStatus, UpdateSpaceBody, UserSpaceDto, UserSpaceListQuery,
 } from "@starterkit/shared/contracts/spaces";
 import { SPACE_ROLES, type SpaceRole } from "@starterkit/shared/spaces";
-import { isSuperadmin } from "@starterkit/shared/permissions";
+import { isSuperadmin, type SpacePermission } from "@starterkit/shared/permissions";
 import { and, eq, exists, ilike, inArray, isNotNull, ne, or, sql } from "drizzle-orm";
 import { db, type InTx, type Tx } from "../../kernel/db";
 import { ApiError, isUniqueViolation, notFound } from "../../kernel/errors";
@@ -15,6 +15,7 @@ import { likeEscape, one, pageQuery, sortSql } from "../../kernel/pagination";
 import { isUuid } from "../../kernel/parse";
 import { recordActivity } from "../audit";
 import { actorPermissions, type Ctx } from "../auth";
+import { roles as roleTable } from "../rbac";
 import { users } from "../users";
 import { canManageMembers } from "./rules";
 import { spaceMembers, spaces } from "./schema";
@@ -74,12 +75,29 @@ const dto = (r: Row): SpaceDto => ({
 /** Role names from the database in SPACE_ROLES order. */
 const inOrder = (roles: readonly string[] | null): SpaceRole[] => SPACE_ROLES.filter((r) => roles?.includes(r));
 
+/** Current preset names, read once per list and paired with the keys in each row. */
+async function legacyRoleNames(tx: Tx): Promise<Map<string, string>> {
+  const rows = await tx.select({ key: roleTable.key, name: roleTable.name }).from(roleTable).where(inArray(roleTable.key, SPACE_ROLES));
+  return new Map(rows.map(({ key, name }) => [key, name]));
+}
+
+const roleFields = (roles: readonly string[] | null, names: ReadonlyMap<string, string>) => {
+  const keys = inOrder(roles);
+  return { roles: keys, roleNames: keys.map((key) => names.get(key)!) };
+};
+
+/** Compatibility with the current metadata and member guards while they still use the legacy role keys. */
+function legacySpaceCan(ctx: Ctx, roles: readonly SpaceRole[]): SpacePermission[] {
+  return canManageMembers(roles, ctx.perms.has("space.manage")) ? ["member.manage"] : [];
+}
+
 /**
  * One page of spaces (GET /v1/spaces) with the caller's roles in each: the spaces they are a member of, or every space
  * with `space.view` (a space without a role still gives no access to its data). A Superadmin sees every space with
  * every role (isSuperadmin). Name A–Z unless `sort` says otherwise.
  */
-export function spacePage(ctx: Ctx, q: SpaceListQuery): Promise<Page<SpaceRowDto>> {
+export async function spacePage(ctx: Ctx, q: SpaceListQuery): Promise<Page<SpaceRowDto>> {
+  const names = await legacyRoleNames(db);
   const mine = db.select({ spaceId: spaceMembers.spaceId, roles: sql<string[]>`array_agg(${spaceMembers.role})`.as("roles") })
     .from(spaceMembers).where(eq(spaceMembers.userId, ctx.user.id)).groupBy(spaceMembers.spaceId).as("mine");
   const like = q.q?.trim() ? `%${likeEscape(q.q.trim())}%` : null;
@@ -93,7 +111,10 @@ export function spacePage(ctx: Ctx, q: SpaceListQuery): Promise<Page<SpaceRowDto
     count: db.select(one).from(spaces).leftJoin(mine, eq(mine.spaceId, spaces.id)).where(where).$dynamic(),
     orderBy: sortSql(q.sort, { name: sql`lower(${spaces.name})`, createdAt: spaces.createdAt }, "name", spaces.id),
     query: q,
-    map: (r) => ({ ...dto(r.s), roles: all ? [...SPACE_ROLES] : inOrder(r.roles) }),
+    map: (r) => {
+      const fields = roleFields(all ? SPACE_ROLES : r.roles, names);
+      return { ...dto(r.s), ...fields, can: legacySpaceCan(ctx, fields.roles) };
+    },
   });
 }
 
@@ -141,8 +162,10 @@ export async function spaceExists(tx: Tx, spaceId: string): Promise<boolean> {
 }
 
 /** Space `id` with the caller's roles in it (GET /v1/spaces/:spaceId; [] when let in through `space.manage`); 404 when missing. */
-export async function spaceDetail(id: string, roles: SpaceRole[]): Promise<SpaceRowDto> {
-  return { ...dto(await spaceRow(db, id)), roles };
+export async function spaceDetail(ctx: Ctx): Promise<SpaceRowDto> {
+  const { id, roles } = ctx.space!;
+  const [row, names] = await Promise.all([spaceRow(db, id), legacyRoleNames(db)]);
+  return { ...dto(row), ...roleFields(roles, names), can: legacySpaceCan(ctx, roles) };
 }
 
 /** The member fields that come from the user's account, `lastSignInAt` = `last_login_at` (a function: `users` is another module's export). */
@@ -157,7 +180,7 @@ const nameOrUsername = (q: string | undefined) => {
 
 /** One page of a space's members (404 for no such space), each with every role they hold there; name A–Z. */
 export async function memberPage(spaceId: string, q: SpaceMemberListQuery): Promise<Page<SpaceMemberDto>> {
-  await spaceRow(db, spaceId);
+  const [, names] = await Promise.all([spaceRow(db, spaceId), legacyRoleNames(db)]);
   const where = and(eq(spaceMembers.spaceId, spaceId), nameOrUsername(q.q));
   return pageQuery({
     rows: db.select({ ...memberUser(), roles: sql<string[]>`array_agg(${spaceMembers.role})` })
@@ -165,7 +188,7 @@ export async function memberPage(spaceId: string, q: SpaceMemberListQuery): Prom
     count: db.select(one).from(spaceMembers).innerJoin(users, eq(users.id, spaceMembers.userId)).where(where).groupBy(users.id).$dynamic(),
     orderBy: sortSql(q.sort, { name: sql`lower(${users.name})` }, "name", users.id),
     query: q,
-    map: (r) => ({ ...r, roles: inOrder(r.roles), lastSignInAt: iso(r.lastSignInAt) }),
+    map: (r) => ({ ...r, ...roleFields(r.roles, names), lastSignInAt: iso(r.lastSignInAt) }),
   });
 }
 
@@ -188,6 +211,7 @@ export async function candidatePage(spaceId: string, q: SpaceCandidateListQuery)
 export async function userSpacePage(userId: string, q: UserSpaceListQuery): Promise<Page<UserSpaceDto>> {
   const [user] = await db.select({ id: users.id }).from(users).where(eq(users.id, userId));
   if (!user) throw notFound("user");
+  const names = await legacyRoleNames(db);
   const where = eq(spaceMembers.userId, userId);
   return pageQuery({
     rows: db.select({ spaceId: spaces.id, code: spaces.code, name: spaces.name, status: spaces.status, roles: sql<string[]>`array_agg(${spaceMembers.role})` })
@@ -195,7 +219,7 @@ export async function userSpacePage(userId: string, q: UserSpaceListQuery): Prom
     count: db.select(one).from(spaceMembers).innerJoin(spaces, eq(spaces.id, spaceMembers.spaceId)).where(where).groupBy(spaces.id).$dynamic(),
     orderBy: sortSql(q.sort, { name: sql`lower(${spaces.name})` }, "name", spaces.id),
     query: q,
-    map: (r) => ({ ...r, status: r.status as SpaceStatus, roles: inOrder(r.roles) }),
+    map: (r) => ({ ...r, status: r.status as SpaceStatus, ...roleFields(r.roles, names) }),
   });
 }
 
@@ -246,8 +270,9 @@ export async function assertNotLastSpaceAdmin(tx: Tx, userIds: string[]): Promis
 export async function setMember(ctx: Ctx, spaceId: string, userId: string, b: SetSpaceMemberBody): Promise<SpaceMemberDto> {
   return db.transaction(async (tx) => {
     const { space, user, roles: before } = await memberChange(tx, ctx, spaceId, userId);
-    const roles = inOrder(b.roles);
-    const member = { ...user, lastSignInAt: iso(user.lastSignInAt), roles };
+    const fields = roleFields(b.roles, await legacyRoleNames(tx));
+    const { roles } = fields;
+    const member = { ...user, lastSignInAt: iso(user.lastSignInAt), ...fields };
     if (roles.join() === before.join()) return member;
     if (user.active && before.includes("space_admin") && !roles.includes("space_admin")) await keepAnAdmin(tx, spaceId, userId);
     const of = and(eq(spaceMembers.spaceId, spaceId), eq(spaceMembers.userId, userId));

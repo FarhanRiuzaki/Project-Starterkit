@@ -27,7 +27,7 @@ const userCount = async () => (await db.select({ n: count() }).from(users))[0]!.
 const snapshot = async () => ({
   permissions: await db.select().from(permissions).orderBy(permissions.position),
   roles: await db.select({
-    name: roles.name, locked: roles.locked, createdAt: roles.createdAt,
+    id: roles.id, key: roles.key, name: roles.name, locked: roles.locked, createdAt: roles.createdAt,
     perms: sql<string[]>`array(${db.select({ p: rolePermissions.permission }).from(rolePermissions).where(eq(rolePermissions.roleId, roles.id)).orderBy(rolePermissions.permission)})`,
   }).from(roles).orderBy(roles.name),
   users: await usersWithRoles(),
@@ -38,7 +38,7 @@ beforeEach(truncateAll);
 describe("seedSystem", () => {
   it("the role seeder adds Admin, Viewer, Maker and Approver; the user seeder adds the default maker and approver only with their password keys, once", async () => {
     await seedSystem(db, {});
-    expect((await db.select({ name: roles.name }).from(roles).orderBy(roles.name)).map((r) => r.name)).toEqual(["Admin", "Approver", "Maker", "Superadmin", "Viewer"]);
+    expect((await db.select({ name: roles.name }).from(roles).orderBy(roles.name)).map((r) => r.name)).toEqual(["Admin", "Approver", "Maker", "Space admin", "Space checker", "Space maker", "Space viewer", "Superadmin", "Viewer"]);
     expect(await userCount()).toBe(0);
     const env = { SEED_MAKER_PASSWORD: "Maker-Password-1!", SEED_APPROVER_PASSWORD: "Approver-Password-1!" };
     await seedSystem(db, env);
@@ -66,8 +66,15 @@ describe("seedSystem", () => {
       ["Admin", false, PERMISSIONS.filter((p) => !p.startsWith("role.") && !p.startsWith("permission.") && p !== "integration.debug").sort()],
       ["Approver", false, ["audit.view", "project.view", "user.view"]],
       ["Maker", false, ["audit.view", "user.view"]],
+      ["Space admin", false, ["member.manage"]],
+      ["Space checker", false, []],
+      ["Space maker", false, []],
+      ["Space viewer", false, []],
       ["Superadmin", true, [...PERMISSIONS].sort()],
       ["Viewer", false, ["audit.view", "user.view"]],
+    ]);
+    expect(first.roles.filter((r) => r.key !== r.id).map((r) => [r.name, r.key])).toEqual([
+      ["Space admin", "space_admin"], ["Space checker", "checker"], ["Space maker", "maker"], ["Space viewer", "viewer"],
     ]);
     expect(first.users).toHaveLength(1);
     expect(first.users[0]).toMatchObject({ name: "Seed Owner", email: "Owner@Example.test", username: "owner", isActive: true, roles: ["Superadmin"] });

@@ -2,27 +2,34 @@ import { z } from "zod";
 import { filterSelection } from "./filter-selection";
 import { PERMISSION_SORTS, ROLE_OPTION_SORTS, ROLE_SORTS } from "../paging";
 import { MODULES, PERMISSION_KEY } from "../permissions";
+import { ROLE_KEY } from "../spaces";
 import { ListQuery, sortParam } from "./common";
 
 
 /** Most names the catalog may hold; a POST that would pass it is 400. */
 export const CATALOG_MAX = 500;
 
+export const RoleKey = z.string().regex(ROLE_KEY);
+export type RoleKey = z.infer<typeof RoleKey>;
+
 export const RoleDto = z.object({
   id: z.string(),
+  key: RoleKey,
   name: z.string(),
   locked: z.boolean(),
   /** Catalog names: the app's PermissionNames and any added through POST /api/permissions. */
   permissions: z.array(z.string()),
   userCount: z.number().int(),
+  memberCount: z.number().int(),
+  spaceCount: z.number().int(),
 });
 export type RoleDto = z.infer<typeof RoleDto>;
 
 /**
- * GET and PATCH /api/roles/{id}: the role plus the whole catalog (at most CATALOG_MAX names, the app's first, then
- * added ones in the order they were added), so its permission matrix has a cell for every name a role can hold.
+ * GET and PATCH /api/roles/{id}: the role plus the whole catalog, in catalog order. The membership migration adds
+ * one required permission even on installations whose catalog was already at its write limit.
  */
-export const RoleDetailDto = RoleDto.extend({ catalog: z.array(z.string()).max(CATALOG_MAX) });
+export const RoleDetailDto = RoleDto.extend({ catalog: z.array(z.string()).max(CATALOG_MAX + 1) });
 export type RoleDetailDto = z.infer<typeof RoleDetailDto>;
 
 /** Most role names one PermissionDto lists; `roleCount` is the full number. */

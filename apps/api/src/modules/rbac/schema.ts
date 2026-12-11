@@ -1,13 +1,18 @@
 import { sql } from "drizzle-orm";
-import { boolean, foreignKey, index, integer, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, foreignKey, index, integer, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { users } from "../users/schema";
 
 export const roles = pgTable("roles", {
   id: uuid("id").primaryKey(),
+  key: text("key").notNull(),
   name: text("name").notNull(),
   locked: boolean("locked").notNull().default(false),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-}, (t) => [uniqueIndex("roles_name_key").on(sql`lower(${t.name})`)]);
+}, (t) => [
+  uniqueIndex("roles_name_key").on(sql`lower(${t.name})`),
+  unique("roles_key_key").on(t.key),
+  check("roles_key_check", sql`${t.key} ~ '^[a-z0-9_-]{2,40}$'`),
+]);
 
 /** The permission catalog; `position` = catalog order. */
 export const permissions = pgTable("permissions", {

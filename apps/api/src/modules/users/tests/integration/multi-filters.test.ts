@@ -12,7 +12,7 @@ it("keeps PostgreSQL's legacy Unicode case comparison and treats JSON-looking sc
   const [viewer] = await db.select({ id: users.id }).from(users).where(eq(users.username, "viewer"));
   for (const name of ["İstanbul", '["Admin"]']) {
     const id = Bun.randomUUIDv7();
-    await db.insert(roles).values({ id, name });
+    await db.insert(roles).values({ id, key: id, name });
     await db.insert(userRoles).values({ roleId: id, userId: viewer!.id });
     const response = await call("GET", `/v1/users?${new URLSearchParams({ role: name, q: "viewer@example.com" })}`, { token });
     expect(response.status).toBe(200);

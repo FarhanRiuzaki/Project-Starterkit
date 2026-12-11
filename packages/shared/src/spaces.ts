@@ -1,5 +1,9 @@
 // Space roles: a user may hold several in one space. Zod-free for client code.
 
+/** Stable role identity, including the legacy space keys and UUIDs. */
+export const ROLE_KEY = /^[a-z0-9_-]{2,40}$/;
+export type RoleKey = string;
+
 export const SPACE_ROLES = ["space_admin", "maker", "checker", "viewer"] as const;
 export type SpaceRole = (typeof SPACE_ROLES)[number];
 

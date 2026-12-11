@@ -52,6 +52,31 @@ describe("GET /v1/spaces", () => {
     expect((await get("/v1/spaces")).status).toBe(401);
   });
 
+  it("aligns role names with keys and reports legacy member-management capability", async () => {
+    const viewer = await idOf("viewer");
+    await member(A, viewer, "viewer", "maker");
+    await member(B, viewer, "space_admin");
+    await db.update(roles).set({ name: "Production maker" }).where(eq(roles.name, "Space maker"));
+    const token = await signIn("viewer");
+    const first = { id: A, roles: ["maker", "viewer"], roleNames: ["Production maker", "Space viewer"], can: [] };
+    const second = { id: B, roles: ["space_admin"], roleNames: ["Space admin"], can: ["member.manage"] };
+    const list = await get("/v1/spaces", token);
+    expect((await list.json()) as Page<SpaceRowDto>).toMatchObject({ items: [first, second] });
+    expect(await (await get(`/v1/spaces/${A}`, token)).json()).toMatchObject(first);
+    expect(await (await get(`/v1/spaces/${B}`, token)).json()).toMatchObject(second);
+    expect(await (await get(`/v1/spaces/${A}`, sa)).json()).toMatchObject({ roles: [], roleNames: [], can: ["member.manage"] });
+    expect(await (await get(`/v1/spaces/${A}/members`, sa)).json()).toMatchObject({ items: [{ userId: viewer, roles: first.roles, roleNames: first.roleNames }] });
+    expect(await (await get(`/v1/users/${viewer}/spaces`, sa)).json()).toMatchObject({ items: [{ spaceId: A, roles: first.roles, roleNames: first.roleNames }, { spaceId: B, roles: second.roles, roleNames: second.roleNames }] });
+    expect(await (await put(A, viewer, { roles: ["maker", "viewer"] }, sa)).json()).toMatchObject({ roles: first.roles, roleNames: first.roleNames });
+  });
+
+  it("rejects custom assignment keys before looking up the target", async () => {
+    const custom = Bun.randomUUIDv7();
+    const response = await put(A, Bun.randomUUIDv7(), { roles: ["maker", custom] }, sa);
+    expect(response.status).toBe(400);
+    expect(await acts()).toEqual([]);
+  });
+
   it.each([["sort=code"], ["pageSize=10"], ["page=1001"]])("rejects %s with 400 before the guard", async (qs) => {
     expect((await get(`/v1/spaces?${qs}`)).status).toBe(400);
     expect((await get(`/v1/spaces/${A}/members?${qs}`)).status).toBe(400);
@@ -252,7 +277,7 @@ describe("space detail, member status, candidates", () => {
   it("space.view without a role in the space reads the space and its members; candidates, PUT and DELETE stay 403", async () => {
     const [google, viewer] = [await idOf("google"), await idOf("viewer")];
     const roleId = Bun.randomUUIDv7();
-    await db.insert(roles).values({ id: roleId, name: "Space reader" });
+    await db.insert(roles).values({ id: roleId, key: roleId, name: "Space reader" });
     await db.insert(rolePermissions).values({ roleId, permission: "space.view" });
     await db.insert(userRoles).values({ userId: google, roleId });
     await member(A, viewer, "space_admin");
@@ -277,7 +302,7 @@ describe("space detail, member status, candidates", () => {
     await db.update(users).set({ lastLoginAt: new Date("2026-01-02T08:00:00.000Z") }).where(eq(users.id, apple));
     expect(await page()).toEqual([["Apple User", true, "2026-01-02T08:00:00.000Z"], ["Viewer User", false, null]]);
     const set = (await (await put(A, viewer, { roles: ["maker"] }, sa)).json()) as SpaceMemberDto;
-    expect(set).toEqual({ userId: viewer, name: "Viewer User", username: "viewer", roles: ["maker"], active: false, lastSignInAt: null });
+    expect(set).toEqual({ userId: viewer, name: "Viewer User", username: "viewer", roles: ["maker"], roleNames: ["Space maker"], active: false, lastSignInAt: null });
   });
 
   it("candidates: space_admin sees app users with member flags; maker 403; q matches name and username", async () => {
@@ -341,7 +366,7 @@ describe("GET /v1/users/:id/spaces", () => {
     expect(r.status).toBe(200);
     expect(((await r.clone().json()) as Page<UserSpaceDto>).total).toBe(2);
     expect(await rows(r)).toEqual([["finance", "Finance", "active", ["maker", "viewer"]], ["sales", "Sales", "active", ["checker"]]]);
-    expect(((await (await spacesOf(viewer, sa)).json()) as Page<UserSpaceDto>).items[1]).toEqual({ spaceId: B, code: "sales", name: "Sales", status: "active", roles: ["checker"] });
+    expect(((await (await spacesOf(viewer, sa)).json()) as Page<UserSpaceDto>).items[1]).toEqual({ spaceId: B, code: "sales", name: "Sales", status: "active", roles: ["checker"], roleNames: ["Space checker"] });
     expect(await rows(await spacesOf(viewer, sa, "?sort=-name"))).toEqual([["sales", "Sales", "active", ["checker"]], ["finance", "Finance", "active", ["maker", "viewer"]]]);
     const none = (await (await spacesOf(google, sa)).json()) as Page<UserSpaceDto>;
     expect([none.items, none.total]).toEqual([[], 0]);

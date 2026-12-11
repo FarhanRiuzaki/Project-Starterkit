@@ -6,7 +6,7 @@ import { DEFAULT_PEOPLE } from "./users";
 
 /** The roles the first Superadmin gets in the local space (a Superadmin opens every space anyway; this lists them as its admin). */
 export const LOCAL_ROLES: readonly SpaceRole[] = ["space_admin"];
-/** The default maker's and approver's roles in the local space: a record made by one is approved by the other. */
+/** The default maker's and approver's stable membership keys, independent of the names shown on the Roles page. */
 export const PEOPLE_ROLES: Record<(typeof DEFAULT_PEOPLE)[number]["username"], readonly SpaceRole[]> = {
   maker: ["maker"],
   approver: ["checker"],

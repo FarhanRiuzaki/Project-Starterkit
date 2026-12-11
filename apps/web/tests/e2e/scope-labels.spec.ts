@@ -32,9 +32,12 @@ test("organization destinations keep their scope with zero or one accessible spa
       expect((await page.request.put(`/api/spaces/${space.id}/members/${viewer.id}`, { headers, data: { roles: ["viewer"] } })).ok()).toBe(true);
       await limited.goto(`/spaces/${space.id}/members`);
       await expect(limited.locator(scope)).toHaveText("Space: Only space");
+      await expect(limited.locator("main").getByText("Space viewer", { exact: true })).toBeVisible();
       expect((await (await limited.request.get("/api/spaces")).json()).total).toBe(1);
       if (test.info().project.name === "mobile") await limited.getByRole("button", { name: "Open navigation" }).click();
-      await expect(limited.getByRole("group", { name: "Space: Only space", exact: true })).toBeVisible();
+      const switcher = limited.getByRole("group", { name: "Space: Only space", exact: true });
+      await expect(switcher).toBeVisible();
+      await expect(switcher).toContainText("Space viewer");
       await expect(limited.getByRole("button", { name: /switch space/ })).toHaveCount(0);
       expect((await page.request.patch(`/api/spaces/${space.id}`, { headers, data: { name: LONG_SPACE_NAME } })).ok()).toBe(true);
       await limited.goto(`/spaces/${space.id}/members`);

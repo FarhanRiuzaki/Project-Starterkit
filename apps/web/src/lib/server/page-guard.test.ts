@@ -96,7 +96,7 @@ describe("openSpace and spaceIdOf", () => {
   });
   it("the space for a caller the API lets in; null for 403 and 404; another answer throws", async () => {
     await sealCookie(jar);
-    const seen = fakeApi(() => Response.json({ id, name: "Ops", roles: ["viewer"] }));
+    const seen = fakeApi(() => Response.json({ id, name: "Ops", roles: ["viewer"], roleNames: ["Space viewer"], can: [] }));
     expect(await openSpace(id)).toMatchObject({ id, roles: ["viewer"] });
     expect(seen.map(pathOf)).toEqual([`/v1/spaces/${id}`]);
     for (const status of [403, 404]) {

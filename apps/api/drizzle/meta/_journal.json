@@ -134,6 +134,13 @@
       "when": 1796491279913,
       "tag": "0018_notification_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1797006219888,
+      "tag": "0019_dynamic_space_roles",
+      "breakpoints": true
     }
   ]
 }

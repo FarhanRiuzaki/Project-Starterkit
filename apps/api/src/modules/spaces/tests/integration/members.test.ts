@@ -23,10 +23,10 @@ describe("spaces tables", () => {
     expect(errno(e)).toBe("23505");
   });
 
-  it("a member row takes each of the four roles and nothing else", async () => {
+  it("a member row requires an existing role key", async () => {
     await db.insert(spaceMembers).values(SPACE_ROLES.map((role) => ({ spaceId: S, userId: u1, role })));
     const e = await db.insert(spaceMembers).values({ spaceId: S, userId: u2, role: "admin" }).catch((e: unknown) => e);
-    expect(errno(e)).toBe("23514");
+    expect(errno(e)).toBe("23503");
   });
 });
 

@@ -4,7 +4,7 @@ import { SPACE_NAME_MAX } from "@starterkit/shared/spaces";
 import { CREATE_SPACE_SCHEMA } from "./create-space-dialog";
 import { archiveConfirm, renameBody, SPACE_SETTINGS_SCHEMA, spaceMore } from "./space-settings";
 
-const space = { id: "s1", code: "ops", name: "Ops", status: "active" as const, createdAt: "", updatedAt: "", roles: [] };
+const space = { id: "s1", code: "ops", name: "Ops", status: "active" as const, createdAt: "", updatedAt: "", roles: [], roleNames: [], can: [] };
 
 describe("Space settings: rename and archive (PATCH /api/spaces/:id)", () => {
   it("the name follows the same rule as Create space", () => {

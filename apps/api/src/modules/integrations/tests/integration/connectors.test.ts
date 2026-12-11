@@ -30,7 +30,7 @@ beforeEach(async () => {
   await db.delete(connectors);
   // a role with integration.view only, for "google"
   const rid = Bun.randomUUIDv7();
-  await db.insert(roles).values({ id: rid, name: "Open API reader" });
+  await db.insert(roles).values({ id: rid, key: rid, name: "Open API reader" });
   await db.insert(rolePermissions).values({ roleId: rid, permission: "integration.view" });
   const [g] = await db.select({ id: users.id }).from(users).where(eq(users.username, "google"));
   await db.insert(userRoles).values({ userId: g!.id, roleId: rid });

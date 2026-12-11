@@ -1,17 +1,18 @@
 export type Action = "view" | "create" | "edit" | "delete" | "manage" | "debug";
 
-export const MODULES: { key: "user" | "role" | "permission" | "audit" | "project" | "space" | "workflow" | "integration"; actions: Action[] }[] = [
-  { key: "user", actions: ["view", "create", "edit", "delete"] },
-  { key: "role", actions: ["view", "create", "edit", "delete"] },
-  { key: "permission", actions: ["view", "create"] },
-  { key: "audit", actions: ["view"] },
-  { key: "project", actions: ["view", "create", "edit", "delete"] },
+export const MODULES: { key: "user" | "role" | "permission" | "audit" | "project" | "space" | "workflow" | "integration" | "member"; scope: "app" | "space"; actions: Action[] }[] = [
+  { key: "user", scope: "app", actions: ["view", "create", "edit", "delete"] },
+  { key: "role", scope: "app", actions: ["view", "create", "edit", "delete"] },
+  { key: "permission", scope: "app", actions: ["view", "create"] },
+  { key: "audit", scope: "app", actions: ["view"] },
+  { key: "project", scope: "app", actions: ["view", "create", "edit", "delete"] },
   /** `space.view` lists every space and its members; `space.manage` creates spaces and manages any space's members (neither opens a space's data). */
-  { key: "space", actions: ["view", "manage"] },
+  { key: "space", scope: "app", actions: ["view", "manage"] },
   /** `workflow.view` reads the approval workflows and the triggers' bindings; `workflow.manage` edits them (another holder publishes a workflow). */
-  { key: "workflow", actions: ["view", "manage"] },
+  { key: "workflow", scope: "app", actions: ["view", "manage"] },
   /** `integration.view` reads the connectors and the call log (masked); `manage` edits, publishes another's version and replaces secrets; `debug` reads a call in full. */
-  { key: "integration", actions: ["view", "manage", "debug"] },
+  { key: "integration", scope: "app", actions: ["view", "manage", "debug"] },
+  { key: "member", scope: "space", actions: ["manage"] },
 ];
 
 export type PermissionName =
@@ -22,10 +23,20 @@ export type PermissionName =
   | "project.view" | "project.create" | "project.edit" | "project.delete"
   | "space.view" | "space.manage"
   | "workflow.view" | "workflow.manage"
-  | "integration.view" | "integration.manage" | "integration.debug";
+  | "integration.view" | "integration.manage" | "integration.debug"
+  | "member.manage";
+
+export type SpacePermission = string;
 
 /** A permission name: `<module>.<action>`, an action of lowercase letters, digits or underscores (the module is checked against MODULES separately). */
 export const PERMISSION_KEY = /^[a-z]+\.[a-z][a-z0-9_]{0,31}$/;
+
+/** A catalog-shaped permission belongs to the scope of its registered module. */
+export function isSpacePermission(name: string): boolean {
+  if (!PERMISSION_KEY.test(name)) return false;
+  const moduleKey = name.split(".")[0];
+  return MODULES.some((entry) => entry.key === moduleKey && entry.scope === "space");
+}
 
 /** UI label of a module key or an action: "user" → "User", "view" → "View". */
 export const permissionLabel = (part: string): string => part.charAt(0).toUpperCase() + part.slice(1);

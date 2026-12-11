@@ -5,7 +5,7 @@ import { TooltipProvider } from "@starterkit/ui/ui/tooltip";
 import type { SpaceMemberDto } from "@starterkit/shared/contracts/spaces";
 import { MEMBER_COLUMNS } from "./member-columns";
 
-const M: SpaceMemberDto = { userId: "u1", name: "Rina Hapsari", username: "rina.h", roles: ["maker", "checker"], active: true, lastSignInAt: null };
+const M: SpaceMemberDto = { userId: "u1", name: "Rina Hapsari", username: "rina.h", roles: ["maker", "checker"], roleNames: ["Production maker", "Space checker"], active: true, lastSignInAt: null };
 const cell = (key: string, m: SpaceMemberDto = M) =>
   renderToStaticMarkup(h(TooltipProvider, null, h(Fragment, null, MEMBER_COLUMNS.find((c) => c.key === key)!.cell(m))));
 
@@ -26,8 +26,8 @@ describe("members table columns: Member · Roles in this space · Status · Last
     // each space role in its own hue of the chip map (maker teal, checker pink)
     expect(roles).toContain("bg-cat-teal"); expect(roles).toContain("bg-cat-pink");
     expect(roles).not.toMatch(/bg-chart-\d/);
-    expect(roles).toContain("Maker");
-    expect(roles).toContain("Checker");
+    expect(roles).toContain("Production maker");
+    expect(roles).toContain("Space checker");
     expect(cell("status")).toContain("Active");
     expect(cell("status", { ...M, active: false })).toContain("Inactive");
     expect(cell("username")).toMatch(/class="[^"]*font-mono[^"]*"[^>]*>rina\.h</);

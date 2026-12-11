@@ -4,24 +4,21 @@ import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { migrate } from "../../src/db/migrate";
+import { migrationSchema } from "../helpers/migration-schema";
 
 const url = process.env.DATABASE_URL!;
 /** Every migration file, in the order the runner applies them (file name order). */
 const FILES = (await readdir(join(import.meta.dir, "../../drizzle"))).filter((f) => f.endsWith(".sql")).sort();
-const admin = new SQL(url, { max: 1 });
+let isolated: Awaited<ReturnType<typeof migrationSchema>>;
 let schema: string;
 let db: SQL;
 
 // Each test migrates a fresh schema (first on the search path) of the test database; `public` stays for pg_trgm.
 beforeEach(async () => {
-  schema = `mig_${Bun.randomUUIDv7().replaceAll("-", "")}`;
-  await admin.unsafe(`create schema ${schema}`);
-  db = new SQL(url, { max: 4, connection: { search_path: `${schema}, public` } });
+  isolated = await migrationSchema();
+  ({ db, schema } = isolated);
 });
-afterEach(async () => {
-  await db.close();
-  await admin.unsafe(`drop schema ${schema} cascade`);
-});
+afterEach(async () => isolated.close());
 
 describe("migrate", () => {
   it("applies every file once, in order; a second run applies nothing", async () => {

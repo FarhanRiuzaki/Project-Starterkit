@@ -6,6 +6,10 @@
     "id": {
       "type": "string"
     },
+    "key": {
+      "type": "string",
+      "pattern": "^[a-z0-9_-]{2,40}$"
+    },
     "name": {
       "type": "string"
     },
@@ -23,8 +27,18 @@
       "minimum": -9007199254740991,
       "maximum": 9007199254740991
     },
+    "memberCount": {
+      "type": "integer",
+      "minimum": -9007199254740991,
+      "maximum": 9007199254740991
+    },
+    "spaceCount": {
+      "type": "integer",
+      "minimum": -9007199254740991,
+      "maximum": 9007199254740991
+    },
     "catalog": {
-      "maxItems": 500,
+      "maxItems": 501,
       "type": "array",
       "items": {
         "type": "string"
@@ -33,10 +47,13 @@
   },
   "required": [
     "id",
+    "key",
     "name",
     "locked",
     "permissions",
     "userCount",
+    "memberCount",
+    "spaceCount",
     "catalog"
   ],
   "additionalProperties": false

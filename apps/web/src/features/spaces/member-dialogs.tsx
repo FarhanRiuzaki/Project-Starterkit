@@ -11,6 +11,7 @@ import { SpinnerIcon } from "@starterkit/ui/ui/icons";
 import { toast } from "@starterkit/ui/ui/toast";
 import type { Page } from "@starterkit/shared/contracts/common";
 import type { SpaceCandidateDto, SpaceMemberDto, SpaceRole } from "@starterkit/shared/contracts/spaces";
+import { SPACE_ROLES } from "@starterkit/shared/spaces";
 import { RoleChecklist } from "@/components/role-checklist";
 import { api, ApiError, errorText } from "@/lib/client/api";
 import { useAuth } from "@/lib/client/auth-context";
@@ -97,7 +98,7 @@ function useRun(onDone: () => void, name = "") {
 export function ChangeRolesDialog({ space, member, lockedSpaceAdmin, onClose, returnFocus }: {
   space: Space; member: SpaceMemberDto; lockedSpaceAdmin: boolean; onClose: () => void; returnFocus: () => void;
 }) {
-  const [roles, setRoles] = useState<SpaceRole[]>(member.roles);
+  const [roles, setRoles] = useState<SpaceRole[]>(SPACE_ROLES.filter((role) => member.roles.includes(role)));
   const setMember = useSetRoles(space);
   const { busy, error, run } = useRun(onClose, member.name);
   const none = roles.length === 0;

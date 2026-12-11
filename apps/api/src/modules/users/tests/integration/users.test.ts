@@ -55,7 +55,7 @@ async function setRoles(username: string, names: string[]) {
 /** A role "Custom" with exactly `perms`, the only role of `username`. */
 async function giveOnlyRole(username: string, perms: PermissionName[]) {
   const id = Bun.randomUUIDv7();
-  await db.insert(roles).values({ id, name: "Custom" });
+  await db.insert(roles).values({ id, key: id, name: "Custom" });
   await db.insert(rolePermissions).values(perms.map((permission) => ({ roleId: id, permission })));
   await setRoles(username, ["Custom"]);
   return id;
@@ -161,13 +161,14 @@ describe("GET /v1/users", () => {
 });
 
 describe("GET /v1/users/roles", () => {
+  const seededNames = ["Admin", "Approver", "Maker", "Space admin", "Space checker", "Space maker", "Space viewer", "Superadmin", "Viewer"];
   const options = (qs = "", token?: string) => call("GET", `/v1/users/roles?${qs}`, { token });
   it("pages role options { id, name } by name with user.view and needs a session", async () => {
     expect((await options()).status).toBe(401);
     const viewer = await signIn("viewer");
     expect(await (await options("", viewer)).json()).toEqual({
-      items: await Promise.all(["Admin", "Approver", "Maker", "Superadmin", "Viewer"].map(async (name) => ({ id: await roleIdOf(name), name }))),
-      total: 5, page: 1, pageSize: 15,
+      items: await Promise.all(seededNames.map(async (name) => ({ id: await roleIdOf(name), name }))),
+      total: seededNames.length, page: 1, pageSize: 15,
     });
     await setPerms("Viewer", []);
     expect((await options("", viewer)).status).toBe(403);
@@ -175,10 +176,13 @@ describe("GET /v1/users/roles", () => {
 
   it("searches the name, pages, sorts descending; never unbounded", async () => {
     const viewer = await signIn("viewer");
-    await db.insert(roles).values(Array.from({ length: 120 }, (_, i) => ({ id: Bun.randomUUIDv7(), name: `Team ${String(i).padStart(3, "0")}` })));
+    await db.insert(roles).values(Array.from({ length: 120 }, (_, i) => {
+      const id = Bun.randomUUIDv7();
+      return { id, key: id, name: `Team ${String(i).padStart(3, "0")}` };
+    }));
     const page = (await (await options("pageSize=100", viewer)).json()) as Page<{ name: string }>;
     expect(page.items).toHaveLength(100);
-    expect(page.total).toBe(125);
+    expect(page.total).toBe(120 + seededNames.length);
     expect(((await (await options("q=team 11", viewer)).json()) as Page<{ name: string }>).items.map((r) => r.name)).toEqual(Array.from({ length: 10 }, (_, i) => `Team 11${i}`));
     expect(((await (await options("sort=-name&pageSize=15", viewer)).json()) as Page<{ name: string }>).items[0]!.name).toBe("Viewer");
   });
@@ -190,7 +194,7 @@ describe("GET /v1/users/roles", () => {
   it("GET /v1/users/roles is role options, not a user 404", async () => {
     const r = await options("", await signIn("viewer"));
     expect(r.status).toBe(200);
-    expect(((await r.json()) as Page<{ name: string }>).items.map((x) => x.name)).toEqual(["Admin", "Approver", "Maker", "Superadmin", "Viewer"]);
+    expect(((await r.json()) as Page<{ name: string }>).items.map((x) => x.name)).toEqual(seededNames);
   });
 });
 
@@ -808,7 +812,7 @@ describe("role grants (no privilege escalation)", () => {
   it("a role deleted while the PATCH waits for it is an unknown role (400), not a 500", async () => {
     const sa = await signIn("superadmin");
     const temp = Bun.randomUUIDv7();
-    await db.insert(roles).values({ id: temp, name: "Temp" });
+    await db.insert(roles).values({ id: temp, key: temp, name: "Temp" });
     const v = await idOf("viewer");
     const holder = await holdTx((tx) => tx.delete(roles).where(eq(roles.id, temp))); // a role DELETE that hasn't committed yet
     try {
@@ -1005,7 +1009,10 @@ describe("bulk assignRole respects the 20-role cap", () => {
     const sa = await signIn("superadmin");
     const v = await idOf("viewer");
     const names = Array.from({ length: 19 }, (_, i) => `Team ${i}`);
-    await db.insert(roles).values(names.map((name) => ({ id: Bun.randomUUIDv7(), name })));
+    await db.insert(roles).values(names.map((name) => {
+      const id = Bun.randomUUIDv7();
+      return { id, key: id, name };
+    }));
     await setRoles("viewer", ["Viewer", ...names]);
     const apple = await idOf("apple");
     const r = await bulk({ action: "assignRole", ids: [v, apple], role: "Admin" }, sa);

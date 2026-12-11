@@ -1,7 +1,9 @@
 import { z } from "zod";
 import { SPACE_CANDIDATE_SORTS, SPACE_MEMBER_SORTS, SPACE_SORTS, USER_SPACE_SORTS } from "../paging";
-import { SPACE_CODE, SPACE_NAME_MAX, SPACE_ROLES, SPACE_STATUSES } from "../spaces";
+import { isSpacePermission } from "../permissions";
+import { SPACE_CODE, SPACE_NAME_MAX, SPACE_STATUSES } from "../spaces";
 import { ListQuery, sortParam } from "./common";
+import { RoleKey } from "./rbac";
 
 export { type SpaceRole, type SpaceStatus } from "../spaces";
 
@@ -15,8 +17,14 @@ export const SpaceDto = z.object({
 });
 export type SpaceDto = z.infer<typeof SpaceDto>;
 
-/** A row of GET /api/spaces: the space plus the caller's own roles in it ([] = listed through `space.view` only). */
-export const SpaceRowDto = SpaceDto.extend({ roles: z.array(z.enum(SPACE_ROLES)) });
+const spaceRoles = {
+  roles: z.array(RoleKey),
+  /** Display names in the same order as roles. */
+  roleNames: z.array(z.string()),
+};
+
+/** A row of GET /api/spaces with the caller's roles and effective capabilities in that space. */
+export const SpaceRowDto = SpaceDto.extend({ ...spaceRoles, can: z.array(z.string().refine(isSpacePermission)) });
 export type SpaceRowDto = z.infer<typeof SpaceRowDto>;
 
 export { SPACE_CANDIDATE_SORTS, SPACE_MEMBER_SORTS, SPACE_SORTS, USER_SPACE_SORTS };
@@ -39,7 +47,7 @@ export type UpdateSpaceBody = z.infer<typeof UpdateSpaceBody>;
  * their last full sign-in (ISO, the user's `last_login_at`; null when they never signed in).
  */
 export const SpaceMemberDto = z.object({
-  userId: z.string(), name: z.string(), username: z.string(), roles: z.array(z.enum(SPACE_ROLES)), active: z.boolean(), lastSignInAt: z.string().nullable(),
+  userId: z.string(), name: z.string(), username: z.string(), ...spaceRoles, active: z.boolean(), lastSignInAt: z.string().nullable(),
 });
 export type SpaceMemberDto = z.infer<typeof SpaceMemberDto>;
 
@@ -56,7 +64,7 @@ export const SpaceCandidateListQuery = ListQuery.extend({ sort: sortParam(SPACE_
 export type SpaceCandidateListQuery = z.infer<typeof SpaceCandidateListQuery>;
 
 /** A space a user is a member of, with every role they hold there (SPACE_ROLES order): a row of GET /api/users/{id}/spaces. */
-export const UserSpaceDto = z.object({ spaceId: z.string(), code: z.string(), name: z.string(), status: z.enum(SPACE_STATUSES), roles: z.array(z.enum(SPACE_ROLES)) });
+export const UserSpaceDto = z.object({ spaceId: z.string(), code: z.string(), name: z.string(), status: z.enum(SPACE_STATUSES), ...spaceRoles });
 export type UserSpaceDto = z.infer<typeof UserSpaceDto>;
 
 /** GET /api/users/{id}/spaces: name A–Z unless `sort` says otherwise; no search. */
@@ -65,6 +73,6 @@ export type UserSpaceListQuery = z.infer<typeof UserSpaceListQuery>;
 
 /** PUT /api/spaces/{spaceId}/members/{userId}: the user's whole role set in the space (at least one role, no repeats). */
 export const SetSpaceMemberBody = z.strictObject({
-  roles: z.array(z.enum(SPACE_ROLES)).min(1).max(SPACE_ROLES.length).refine((r) => new Set(r).size === r.length, "a role is repeated"),
+  roles: z.array(RoleKey).min(1).max(20).refine((r) => new Set(r).size === r.length, "a role is repeated"),
 });
 export type SetSpaceMemberBody = z.infer<typeof SetSpaceMemberBody>;

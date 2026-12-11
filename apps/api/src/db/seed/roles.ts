@@ -1,5 +1,6 @@
 import { eq } from "drizzle-orm";
 import { PERMISSIONS, type PermissionName, SUPERADMIN_ROLE } from "@starterkit/shared/permissions";
+import type { SpaceRole } from "@starterkit/shared/spaces";
 import type { InTx } from "../../kernel/db";
 import { permissions, rolePermissions, roles } from "../../modules/rbac";
 
@@ -21,19 +22,45 @@ export const ROLES: SeedRole[] = [
   { name: "Approver", locked: false, perms: ["user.view", "audit.view", "project.view"] },
 ];
 
-/** Each of `list` made when missing, with its permissions only then (later edits stay). */
+/** Explicit global presets, with permissions set only on insertion. */
 export async function ensureRoles(tx: InTx, list: readonly SeedRole[]): Promise<void> {
   for (const r of list) {
-    // The only possible conflict is the name (lower(name) index): the id is new.
-    const [made] = await tx.insert(roles).values({ id: Bun.randomUUIDv7(), name: r.name, locked: r.locked }).onConflictDoNothing().returning({ id: roles.id });
-    if (made) await tx.insert(rolePermissions).values(r.perms.map((permission) => ({ roleId: made.id, permission })));
+    const id = Bun.randomUUIDv7();
+    const [made] = await tx.insert(roles).values({ id, key: id, name: r.name, locked: r.locked }).onConflictDoNothing().returning({ id: roles.id });
+    if (made && r.perms.length) await tx.insert(rolePermissions).values(r.perms.map((permission) => ({ roleId: made.id, permission })));
   }
 }
 
-/** Role seeder (after seedPermissions): ROLES, and Superadmin always every permission in the catalog. Idempotent. */
+const SPACE_PRESETS = [
+  { key: "space_admin", name: "Space admin", perms: ["member.manage"] },
+  { key: "maker", name: "Space maker", perms: [] },
+  { key: "checker", name: "Space checker", perms: [] },
+  { key: "viewer", name: "Space viewer", perms: [] },
+] as const satisfies readonly { key: SpaceRole; name: string; perms: readonly PermissionName[] }[];
+
+/** The migration normally supplies these rows. Recreate missing keys in a freshly emptied database. */
+async function seedSpaceRoles(tx: InTx): Promise<void> {
+  for (const { key, name, perms } of SPACE_PRESETS) {
+    let label: string = name;
+    let suffix = 2;
+    while (!(await tx.select({ id: roles.id }).from(roles).where(eq(roles.key, key))).length) {
+      const id = Bun.randomUUIDv7();
+      const [made] = await tx.insert(roles).values({ id, key, name: label }).onConflictDoNothing().returning({ id: roles.id });
+      if (made) {
+        if (perms.length) await tx.insert(rolePermissions).values(perms.map((permission) => ({ roleId: id, permission })));
+        break;
+      }
+      label = `${name} (${suffix++})`;
+    }
+  }
+}
+
+/** An install with its locked role already seeded keeps editable presets as the owner left them. */
 export async function seedRoles(tx: InTx): Promise<void> {
-  await ensureRoles(tx, ROLES);
+  const [owner] = await tx.select({ id: roles.id }).from(roles).where(eq(roles.locked, true)).limit(1);
+  if (!owner) await ensureRoles(tx, ROLES);
+  await seedSpaceRoles(tx);
   await tx.insert(rolePermissions)
-    .select(tx.select({ roleId: roles.id, permission: permissions.name }).from(roles).crossJoin(permissions).where(eq(roles.name, SUPERADMIN_ROLE)))
+    .select(tx.select({ roleId: roles.id, permission: permissions.name }).from(roles).crossJoin(permissions).where(eq(roles.locked, true)))
     .onConflictDoNothing();
 }

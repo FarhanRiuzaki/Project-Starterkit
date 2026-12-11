@@ -63,6 +63,7 @@ export async function seedApprovalDemo(env: Record<string, string | undefined> =
   const mine = (v: { maker?: { id: string } | null; makerId?: string | null; spec: unknown } | null | undefined, spec: unknown) =>
     !!v && (v.maker?.id ?? v.makerId) === maker.user.id && specHash(v.spec) === specHash(spec);
 
+  // Unprefixed workflow selectors still match global role names. Dedicated space roles use their stable keys.
   const chain = CreateWorkflowBody.parse({ spec: { name: WORKFLOW, levels: [{ name: "Review", groups: [{ roles: ["Admin", "Approver"], users: [], need: { kind: "any" } }] }] } });
   const [found] = await db.select({ id: workflows.id }).from(workflows).where(eq(workflows.name, WORKFLOW));
   const workflowId = found?.id ?? (await createWorkflow(maker, chain)).id;

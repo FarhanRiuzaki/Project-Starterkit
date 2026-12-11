@@ -90,7 +90,9 @@ test("User detail: empty sections are one line with their action, and come back 
   await dialog.getByRole("button", { name: "Add to space", exact: true }).click();
   await expect(dialog).toHaveCount(0);
   // The row brings the table back in place, and focus returns to the action.
-  await expect(section(page, "Spaces").getByRole("table", { name: "Spaces" })).toContainText(spaceName);
+  const spaces = section(page, "Spaces").getByRole("table", { name: "Spaces" });
+  await expect(spaces).toContainText(spaceName);
+  await expect(spaces.getByText("Space viewer", { exact: true })).toBeVisible();
   await expect(add).toBeFocused();
 
   // A session: the section is the full table as soon as the user has one.

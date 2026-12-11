@@ -46,7 +46,7 @@ describe("automatic Superadmin catalog grants", () => {
 
   it("a non-Superadmin catalog creator does not auto-grant itself or other non-SA roles", async () => {
     const id = Bun.randomUUIDv7();
-    await db.insert(roles).values({ id, name: "Catalog writer" });
+    await db.insert(roles).values({ id, key: id, name: "Catalog writer" });
     await db.insert(rolePermissions).values(["user.view", "permission.view", "permission.create"].map(permission => ({ roleId: id, permission })));
     const actor = (await db.select({ id: users.id }).from(users).where(eq(users.username, "admin")))[0]!;
     await db.delete(userRoles).where(eq(userRoles.userId, actor.id));
