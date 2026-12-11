@@ -10,16 +10,17 @@ import type { Context } from "@starterkit/shared/conditions";
 import type { ApproveBody, DecisionDto, OverrideBody, RejectBody, RequestViewDto } from "@starterkit/shared/contracts/approvals";
 import type { BindingSpec, ChainSpec } from "@starterkit/shared/contracts/workflows";
 import { isSuperadmin, type PermissionName } from "@starterkit/shared/permissions";
-import { type Group, groupNeeds, type Level, levelLabel, needText, type RequestStatus, roleLabel, spaceRoleOf } from "@starterkit/shared/workflows";
+import { type Group, groupNeeds, type Level, levelLabel, needText, type RequestStatus, roleLabel } from "@starterkit/shared/workflows";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db, type InTx } from "../../kernel/db";
 import { ApiError, isUniqueViolation, notFound } from "../../kernel/errors";
 import { xactLock } from "../../kernel/locks";
 import { recordActivity } from "../audit";
-import type { Ctx } from "../auth";
-import { rolePermissions, roles, userRoles } from "../rbac";
-import { memberships, spaceMembers, withSpace } from "../spaces";
+import { currentMutationActor, rolesOf, type Ctx, type MutationSource } from "../auth";
+import { memberships, withSpace } from "../spaces";
 import { users } from "../users";
+import { belongsToSpace, holdsPermission, namedInGroup } from "./eligibility";
+import { enqueueApprovalRecipients, signalApprovalRecipients } from "./recipient-jobs";
 import { type ApprovalSubject, triggerOf } from "./registry";
 import { approvalBindings, approvalDecisions, approvalRequests, workflows, workflowVersions } from "./schema";
 import { pick } from "./rules";
@@ -34,7 +35,9 @@ export type Audience = { perm: PermissionName } | { spaceId: string };
 /** The audience of `rq` (null when its module is no longer installed). */
 const audienceOf = (rq: Pick<RequestRow, "module" | "kind" | "spaceId">): Audience | null => {
   const def = triggerOf(rq.module, rq.kind);
-  return !def ? null : rq.spaceId ? { spaceId: rq.spaceId } : def.viewPerm ? { perm: def.viewPerm } : null;
+  if (!def) return null;
+  if (def.scope === "space") return rq.spaceId ? { spaceId: rq.spaceId } : null;
+  return rq.spaceId ? null : { perm: def.viewPerm };
 };
 
 /**
@@ -42,21 +45,11 @@ const audienceOf = (rq: Pick<RequestRow, "module" | "kind" | "spaceId">): Audien
  * holding the space roles it names, `space:<role>`) who belong to `a`, before anyone is left out.
  */
 async function namedBy(tx: InTx, g: Group, a: Audience): Promise<Person[]> {
-  const ids = new Set<string>(g.users);
-  const global = g.roles.filter((r) => !spaceRoleOf(r)).map((r) => r.toLowerCase());
-  const inSpace = g.roles.map(spaceRoleOf).filter((r) => r !== null);
-  if (global.length) {
-    for (const r of await tx.select({ id: userRoles.userId }).from(userRoles).innerJoin(roles, eq(roles.id, userRoles.roleId)).where(inArray(sql`lower(${roles.name})`, global))) ids.add(r.id);
-  }
-  if ("spaceId" in a && inSpace.length) {
-    for (const r of await tx.select({ id: spaceMembers.userId }).from(spaceMembers).where(and(eq(spaceMembers.spaceId, a.spaceId), inArray(spaceMembers.role, inSpace)))) ids.add(r.id);
-  }
-  if (!ids.size) return [];
-  const belongs = "perm" in a
-    ? tx.select({ id: userRoles.userId }).from(userRoles).innerJoin(rolePermissions, eq(rolePermissions.roleId, userRoles.roleId)).where(eq(rolePermissions.permission, a.perm))
-    : tx.select({ id: spaceMembers.userId }).from(spaceMembers).where(eq(spaceMembers.spaceId, a.spaceId));
+  const space = sql`${"spaceId" in a ? a.spaceId : null}::uuid`;
+  const belongs = "perm" in a ? holdsPermission(a.perm) : belongsToSpace(space);
   return tx.select({ id: users.id, name: users.name }).from(users)
-    .where(and(inArray(users.id, [...ids]), inArray(users.id, belongs), eq(users.isActive, true))).orderBy(sql`lower(${users.name})`, users.id);
+    .where(and(eq(users.isActive, true), belongs, namedInGroup(sql`${g}::jsonb`, space)))
+    .orderBy(sql`lower(${users.name})`, users.id);
 }
 
 /**
@@ -67,7 +60,7 @@ export type Approvers = (g: Group, exclude: ReadonlySet<string>, a: Audience) =>
 export function approverLookup(tx: InTx): Approvers {
   const memo = new Map<string, Promise<Person[]>>();
   return async (g, exclude, a) => {
-    const key = JSON.stringify([[...g.roles].map((r) => r.toLowerCase()).sort(), [...g.users].sort(), a]);
+    const key = JSON.stringify([[...g.roles].sort(), [...g.users].sort(), a]);
     let p = memo.get(key);
     if (!p) memo.set(key, (p = namedBy(tx, g, a)));
     return (await p).filter((x) => !exclude.has(x.id));
@@ -131,6 +124,7 @@ export async function requestApproval(tx: InTx, ctx: Ctx, r: { module: string; k
     throw e;
   }
   await recordActivity(tx, ctx, { action: "approval.request", target: target({ id, label: r.label }), after: { trigger: `${r.module}.${r.kind}`, workflow: live.spec.name, rule: picked.rule } });
+  await enqueueApprovalRecipients(tx, { requestId: id, spaceId: r.spaceId });
   return { id };
 }
 
@@ -270,20 +264,31 @@ async function viewOf(tx: InTx, ctx: Ctx, rq: RequestRow): Promise<RequestViewDt
   };
 }
 
-/** The request `id`, locked, with its decisions; 404 when the caller can't see it. */
-async function locked(tx: InTx, ctx: Ctx, id: string, spaces: Spaces) {
-  const [rq] = await tx.select().from(approvalRequests).where(eq(approvalRequests.id, id)).for("update");
-  if (!rq || !canSee(ctx, rq, spaces)) throw notFound("request");
-  const decisions = await tx.select().from(approvalDecisions).where(eq(approvalDecisions.requestId, rq.id));
-  return { rq, decisions };
+/** Serialize the decision against access changes, then recheck its exact session after the request row wait. */
+function decide(actor: Ctx, id: string, source: MutationSource, fn: (tx: InTx, ctx: Ctx, rq: RequestRow, decisions: DecisionRow[]) => Promise<DecisionDto>) {
+  return db.transaction(async outer => {
+    await xactLock(outer, "spaceAdmins");
+    const [user] = await outer.select({ id: users.id, roles: rolesOf(users.id) }).from(users).where(eq(users.id, actor.user.id));
+    if (!user) throw new ApiError("unauthenticated");
+    const spaces = await memberships(outer, user);
+    return withSpace({ spaceIds: [...spaces.keys()], userId: user.id }, async tx => {
+      const [rq] = await tx.select().from(approvalRequests).where(eq(approvalRequests.id, id)).for("update");
+      const ctx = await currentMutationActor(tx, actor, null, source);
+      if (!rq || !canSee(ctx, rq, spaces)) throw notFound("request");
+      const decisions = await tx.select().from(approvalDecisions).where(eq(approvalDecisions.requestId, id));
+      return fn(tx, ctx, rq, decisions);
+    }, outer);
+  });
 }
 const target = (rq: { id: string; label: string }) => ({ type: "approval_request", id: rq.id, label: rq.label });
 const subjectOf = (rq: RequestRow): ApprovalSubject => ({ id: rq.id, subjectId: rq.subjectId, label: rq.label, note: rq.note, context: rq.context as Context, requestedBy: rq.requestedBy });
 const insertDecision = (tx: InTx, rq: RequestRow, d: { level: number; groupIndex: number | null; userId: string; decision: "approve" | "reject"; note?: string | null; override?: boolean }) =>
   tx.insert(approvalDecisions).values({ id: Bun.randomUUIDv7(), requestId: rq.id, spaceId: rq.spaceId, level: d.level, groupIndex: d.groupIndex, userId: d.userId, decision: d.decision, note: d.note ?? null, override: d.override ?? false });
 const refusal = (ctx: Ctx, rq: RequestRow) => (rq.requestedBy === ctx.user.id ? "self_approval" : rq.status !== "pending" ? "invalid_state" : "forbidden");
-const close = (tx: InTx, ctx: Ctx, rq: RequestRow, status: RequestStatus, note: string | null) =>
-  tx.update(approvalRequests).set({ status, decidedBy: ctx.user.id, decidedAt: sql`now()`, decisionNote: note }).where(eq(approvalRequests.id, rq.id));
+const close = async (tx: InTx, ctx: Ctx, rq: RequestRow, status: RequestStatus, note: string | null) => {
+  await signalApprovalRecipients(tx, rq.id);
+  await tx.update(approvalRequests).set({ status, decidedBy: ctx.user.id, decidedAt: sql`now()`, decisionNote: note }).where(eq(approvalRequests.id, rq.id));
+};
 
 /** The last level passed (or an override): the trigger makes the change now, as the decider; the request is approved. */
 async function finish(tx: InTx, ctx: Ctx, rq: RequestRow, note: string | null): Promise<Record<string, unknown>> {
@@ -295,9 +300,8 @@ async function finish(tx: InTx, ctx: Ctx, rq: RequestRow, note: string | null): 
 }
 
 /** POST /approval-requests/{id}/approve: an approval for the first group of the current level the caller is eligible for. */
-export function approveRequest(ctx: Ctx, id: string, b: ApproveBody): Promise<DecisionDto> {
-  return inScope(ctx, async (tx, spaces) => {
-    const { rq, decisions } = await locked(tx, ctx, id, spaces);
+export function approveRequest(actor: Ctx, id: string, b: ApproveBody, source: MutationSource = "request"): Promise<DecisionDto> {
+  return decide(actor, id, source, async (tx, ctx, rq, decisions) => {
     const look = approverLookup(tx);
     const why = await blockedFor(tx, ctx, rq, decisions, look);
     if (why) throw new ApiError(refusal(ctx, rq), why);
@@ -309,15 +313,18 @@ export function approveRequest(ctx: Ctx, id: string, b: ApproveBody): Promise<De
     let after: Record<string, unknown> = { level: rq.currentLevel + 1, of: (rq.chain as Level[]).length, ...(b.note ? { note: b.note } : {}) };
     if (last) after = { ...after, final: true, ...(await finish(tx, ctx, rq, b.note ?? null)) };
     else if (levelDone) await tx.update(approvalRequests).set({ currentLevel: rq.currentLevel + 1 }).where(eq(approvalRequests.id, rq.id));
+    if (!last) {
+      await signalApprovalRecipients(tx, rq.id);
+      await enqueueApprovalRecipients(tx, { requestId: rq.id, spaceId: rq.spaceId ?? undefined });
+    }
     await recordActivity(tx, ctx, { action: "approval.approve", target: target(rq), after });
     return { status: last ? "approved" : "pending" };
   });
 }
 
 /** POST /approval-requests/{id}/reject: someone eligible at the current level ends it, with why; the module drops its hold. */
-export function rejectRequest(ctx: Ctx, id: string, b: RejectBody): Promise<DecisionDto> {
-  return inScope(ctx, async (tx, spaces) => {
-    const { rq, decisions } = await locked(tx, ctx, id, spaces);
+export function rejectRequest(actor: Ctx, id: string, b: RejectBody, source: MutationSource = "request"): Promise<DecisionDto> {
+  return decide(actor, id, source, async (tx, ctx, rq, decisions) => {
     const why = await blockedFor(tx, ctx, rq, decisions);
     if (why) throw new ApiError(refusal(ctx, rq), why);
     await insertDecision(tx, rq, { level: rq.currentLevel, groupIndex: null, userId: ctx.user.id, decision: "reject", note: b.note });
@@ -329,10 +336,9 @@ export function rejectRequest(ctx: Ctx, id: string, b: RejectBody): Promise<Deci
 }
 
 /** POST /approval-requests/{id}/override: a Superadmin approves what is left, with a reason; never their own request. */
-export function overrideRequest(ctx: Ctx, id: string, b: OverrideBody): Promise<DecisionDto> {
-  return inScope(ctx, async (tx, spaces) => {
+export function overrideRequest(actor: Ctx, id: string, b: OverrideBody): Promise<DecisionDto> {
+  return decide(actor, id, "request", async (tx, ctx, rq, decisions) => {
     if (!isSuperadmin(ctx.user.roles)) throw new ApiError("forbidden", "Only a Superadmin overrides an approval chain.");
-    const { rq, decisions } = await locked(tx, ctx, id, spaces);
     if (rq.status !== "pending") throw new ApiError("invalid_state", `This request is ${rq.status}.`);
     if (rq.requestedBy === ctx.user.id) throw new ApiError("self_approval", "You asked for this. A Superadmin can't override their own request.");
     if (decisions.some((d) => d.userId === ctx.user.id)) throw new ApiError("invalid_state", "You decided this request already.");
@@ -344,9 +350,8 @@ export function overrideRequest(ctx: Ctx, id: string, b: OverrideBody): Promise<
 }
 
 /** POST /approval-requests/{id}/cancel: the one who asked withdraws it while it waits; the module drops its hold. */
-export function cancelRequest(ctx: Ctx, id: string): Promise<DecisionDto> {
-  return inScope(ctx, async (tx, spaces) => {
-    const { rq } = await locked(tx, ctx, id, spaces);
+export function cancelRequest(actor: Ctx, id: string): Promise<DecisionDto> {
+  return decide(actor, id, "request", async (tx, ctx, rq) => {
     if (rq.status !== "pending") throw new ApiError("invalid_state", `This request is ${rq.status}.`);
     if (rq.requestedBy !== ctx.user.id) throw new ApiError("forbidden", "Only whoever asked cancels a request.");
     await triggerOf(rq.module, rq.kind)?.onDropped?.(tx, ctx, subjectOf(rq), "cancelled");

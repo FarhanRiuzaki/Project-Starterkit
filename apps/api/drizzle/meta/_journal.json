@@ -141,6 +141,13 @@
       "when": 1797006219888,
       "tag": "0019_dynamic_space_roles",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1797014372163,
+      "tag": "0020_approval_recipient_notifications",
+      "breakpoints": true
     }
   ]
 }

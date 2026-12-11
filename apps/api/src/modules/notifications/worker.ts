@@ -37,7 +37,7 @@ export async function fanoutNotification(on: Tx, input: unknown): Promise<void> 
     for (const user of people) {
       const who = { user: { id: user.id, roles: user.roles }, perms: appPermissions(user.perms) };
       if (event.spaceId && !(await memberships(tx, user)).has(event.spaceId)) continue;
-      const [allowed] = await tx.select({ ok: def.visible(who, sql`${event.subjectId}::uuid`, sql`${event.spaceId}::uuid`) }).from(users).where(eq(users.id, user.id));
+      const [allowed] = await tx.select({ ok: def.visible(who, sql`${event.subjectId}::uuid`, sql`${event.spaceId}::uuid`, sql`${event.id}::uuid`) }).from(users).where(eq(users.id, user.id));
       if (!allowed?.ok || (def.eligible && !(await def.eligible(tx, who, subject)))) continue;
       await tx.insert(states).values({ userId: user.id }).onConflictDoNothing();
       const [state] = await tx.update(states).set({ lastSeq: sql`${states.lastSeq} + 1` }).where(eq(states.userId, user.id)).returning();

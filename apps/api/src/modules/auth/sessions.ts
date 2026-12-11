@@ -104,13 +104,13 @@ export async function mutationPermissions(tx: InTx, ctx: Pick<AuthUser, "user" |
 export type MutationSource = "request" | "demo-seed";
 
 /** Rebuild the actor used for maker-checker, scoped delegation and audit after business-lock waits. */
-export async function currentMutationActor(tx: InTx, ctx: Ctx, permission: PermissionName, source: MutationSource): Promise<Ctx> {
+export async function currentMutationActor(tx: InTx, ctx: Ctx, permission: PermissionName | null, source: MutationSource): Promise<Ctx> {
   if (source === "request") await requireMutationSession(tx, ctx.user.id, ctx.sid);
   const [actor] = await tx.select({ name: users.name, roles: rolesOf(users.id), grants: permsOf(users.id) }).from(users)
     .where(and(eq(users.id, ctx.user.id), eq(users.isActive, true))).for("share");
   if (!actor) throw new ApiError("unauthenticated");
   const permissions = sessionPermissions(actor.grants);
-  if (!permissions.perms.has(permission)) throw new ApiError("forbidden");
+  if (permission && !permissions.perms.has(permission)) throw new ApiError("forbidden");
   return { ...ctx, ...permissions, user: { ...ctx.user, name: actor.name, roles: actor.roles } };
 }
 

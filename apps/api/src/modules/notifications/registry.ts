@@ -11,8 +11,8 @@ export type NotificationSubject = { id: string; spaceId: string | null; payload:
 export type NotificationDefinition = {
   type: string; version: number; module: string; category: NotificationCategory; schema: z.ZodType;
   email: boolean;
-  audience: (tx: InTx, ctx: Ctx, event: NotificationSubject) => Promise<string[]>;
-  visible: (who: NotificationPrincipal, subjectId: SQLWrapper, spaceId: SQLWrapper) => SQL;
+  audience: (tx: InTx, ctx: Ctx | null, event: NotificationSubject) => Promise<string[]>;
+  visible: (who: NotificationPrincipal, subjectId: SQLWrapper, spaceId: SQLWrapper, eventId: SQLWrapper) => SQL;
   eligible?: (tx: InTx, who: NotificationPrincipal, event: NotificationSubject) => Promise<boolean>;
   render: (event: NotificationSubject) => { title: string; body: string; href: string | null };
 };
@@ -30,5 +30,5 @@ export function registerNotifications(defs: readonly NotificationDefinition[]): 
 export const notificationDefinition = (type: string, version = 1) => definitions.get(key(type, version));
 /** The same SQL predicate protects counts, lists, item changes, and worker delivery. Unknown types fail closed. */
 export function visibleNotification(who: NotificationPrincipal, columns: { eventId: SQLWrapper; type: SQLWrapper; subjectId: SQLWrapper; spaceId: SQLWrapper }): SQL {
-  return or(...[...definitions.values()].map((d) => and(eq(columns.type, d.type), exists(db.select({ id: notificationEvents.id }).from(notificationEvents).where(and(eq(notificationEvents.id, columns.eventId), eq(notificationEvents.schemaVersion, d.version)))), d.visible(who, columns.subjectId, columns.spaceId)))) ?? sql`false`;
+  return or(...[...definitions.values()].map((d) => and(eq(columns.type, d.type), exists(db.select({ id: notificationEvents.id }).from(notificationEvents).where(and(eq(notificationEvents.id, columns.eventId), eq(notificationEvents.schemaVersion, d.version)))), d.visible(who, columns.subjectId, columns.spaceId, columns.eventId)))) ?? sql`false`;
 }

@@ -1,5 +1,6 @@
 export { notificationsController } from "./controller";
-export { notify } from "./publish";
+export { inboxChanged } from "./realtime";
+export { notify, resumeSingleRecipient } from "./publish";
 export { registerNotifications, type NotificationDefinition } from "./registry";
 export { notificationHandlers, fanoutNotification } from "./worker";
 export { closeNotificationStreams } from "./stream";

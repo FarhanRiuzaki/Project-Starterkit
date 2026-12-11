@@ -19,6 +19,7 @@ import { xactLock } from "../../kernel/locks";
 import { sendMail } from "../../kernel/mailer";
 import { countN, facetOf, likeEscape, one, pageQuery, sortSql } from "../../kernel/pagination";
 import { isUuid } from "../../kernel/parse";
+import { enqueueApprovalRecipients, removeApprovalRecipient } from "../approvals";
 import { activity, recordActivity } from "../audit";
 import {
   actorPermissions, createInvite, type Ctx, deleteUserTokens, endSession, endUserSessions, revokeTrustedDevice, revokeTrustedDevices, hashPassword, mutationPermissions, permsOf, providersOf, rolesOf, sessionLive,
@@ -273,6 +274,7 @@ const statusRule = async (tx: InTx, ctx: Ctx, u: UserRowDto, active: boolean): P
 async function applyStatus(tx: InTx, ctx: Ctx, u: UserRowDto, active: boolean): Promise<void> {
   if (u.isActive === active) return;
   await updateUser(tx, u.id, { isActive: active });
+  await enqueueApprovalRecipients(tx, { userIds: [u.id] });
   if (!active) {
     await endUserSessions(tx, u.id);
     await deleteUserTokens(tx, u.id);
@@ -283,6 +285,7 @@ async function applyStatus(tx: InTx, ctx: Ctx, u: UserRowDto, active: boolean): 
 
 /** Deletes the user; sessions, identities, links and role grants go with the row (foreign keys). Activity keeps its names. */
 async function deleteUser(tx: InTx, ctx: Ctx, u: UserRowDto): Promise<void> {
+  await removeApprovalRecipient(tx, u.id);
   await tx.delete(users).where(eq(users.id, u.id));
   await recordActivity(tx, ctx, { action: "user.delete", target: { type: "user", id: u.id, label: u.name }, before: UserDto.parse(u) });
 }
@@ -307,6 +310,7 @@ export async function createUser(ctx: Ctx, b: CreateUserBody): Promise<UserDto> 
       .onConflictDoNothing().returning({ id: users.id });
     if (!made.length) throw DUPLICATE();
     await grantRoles(tx, id, rs.map((r) => r.id));
+    if (rs.length) await enqueueApprovalRecipients(tx, { userIds: [id] });
     // One live link per user, stored hashed; POST /v1/auth/reset spends it.
     if (token) await createInvite(tx, id, token);
     const dto = UserDto.parse((await usersByIds(tx, [id]))[0]);
@@ -369,6 +373,7 @@ export async function bulkUsers(ctx: Ctx, b: BulkUserBody): Promise<BulkResult> 
         if (action === "delete") return deleteUser(tx, ctx, u);
         if (u.roles.includes(role!.name)) return; // already held: nothing to change, no entry
         await grantRoles(tx, id, [role!.id]);
+        await enqueueApprovalRecipients(tx, { userIds: [id] });
         const [after] = await usersByIds(tx, [id]);
         await recordActivity(tx, ctx, { action: "user.assign_role", target: { type: "user", id, label: u.name }, before: { roles: u.roles }, after: { roles: after!.roles } });
       },
@@ -420,6 +425,7 @@ export async function editUser(ctx: Ctx, id: string, b: UpdateUserBody): Promise
     }
     await revokeRoles(tx, id, removed.map((r) => r.id));
     await grantRoles(tx, id, added.map((r) => r.id));
+    if (rolesChange) await enqueueApprovalRecipients(tx, { userIds: [id] });
     const [after] = await usersByIds(tx, [id]);
     const before = { ...u, roles: rs ? held.map((r) => r.name) : u.roles };
     const changed = FIELDS.filter((k) => (k === "roles" ? rolesChange : before[k] !== after![k]));

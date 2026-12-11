@@ -5,4 +5,4 @@ export { fullSpaceAccess, spaceAccessOf, type SpaceAccess } from "./access";
 export { isSpaceRole } from "./rules";
 export { spaceMembers, spaces } from "./schema";
 export { isSpaceArchived, memberships, spaceExists, spaceRolesOf, withSpace } from "./service";
-export { assertManagersRemain } from "./delegation";
+export { assertManagersRemain, spaceRoleOptions } from "./delegation";

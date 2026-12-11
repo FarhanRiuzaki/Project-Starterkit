@@ -1,6 +1,8 @@
 import { sql } from "drizzle-orm";
 import { boolean, check, index, integer, pgTable, primaryKey, smallint, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { jsonb } from "../../kernel/columns";
+import { notificationEvents } from "../notifications/schema";
+import { users } from "../users/schema";
 import { spaces } from "../spaces/schema";
 
 // The approval workflow engine (DEC-052, from the product fork): the library of workflows (named chains of levels,
@@ -136,3 +138,12 @@ export const approvalDecisions = pgTable("approval_decisions", {
   index("approval_decisions_request").on(t.requestId, t.level),
   check("approval_decisions_decision_check", sql`${t.decision} in ('approve', 'reject')`),
 ]);
+
+/** The approval level and intended recipient of each immutable action-required event. */
+export const approvalRecipientNotifications = pgTable("approval_recipient_notifications", {
+  requestId: uuid("request_id").notNull().references(() => approvalRequests.id, { onDelete: "restrict" }),
+  spaceId: uuid("space_id").references(() => spaces.id, { onDelete: "restrict" }),
+  level: smallint("level").notNull(),
+  recipientId: uuid("recipient_id").notNull().references(() => users.id, { onDelete: "restrict" }),
+  eventId: uuid("event_id").notNull().references(() => notificationEvents.id, { onDelete: "restrict" }),
+}, t => [primaryKey({ columns: [t.requestId, t.level, t.recipientId] }), uniqueIndex("approval_recipient_event").on(t.eventId)]);

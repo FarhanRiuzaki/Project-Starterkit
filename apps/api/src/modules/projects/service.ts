@@ -131,9 +131,11 @@ export const projectTriggers = (): TriggerDef[] => [{
 }];
 
 /** Deletes a project; its entry keeps what it was. A request waiting to archive it is cancelled (it has nothing left to change). */
-export async function deleteProject(ctx: Ctx, id: string): Promise<void> {
+export async function deleteProject(actor: Ctx, id: string): Promise<void> {
   await db.transaction(async (tx) => {
+    await xactLock(tx, "spaceAdmins");
     const p = dto(await lockProject(tx, id));
+    const ctx = await currentMutationActor(tx, actor, "project.delete", "request");
     await cancelPending(tx, ctx, "projects", id, "Its project was deleted.");
     await tx.delete(projects).where(eq(projects.id, id));
     await recordActivity(tx, ctx, { action: "project.delete", target: { type: "project", id, label: p.name }, before: p });

@@ -13,6 +13,7 @@ import { ApiError, isUniqueViolation, notFound } from "../../kernel/errors";
 import { xactLock } from "../../kernel/locks";
 import { likeEscape, one, pageQuery, sortSql } from "../../kernel/pagination";
 import { isUuid } from "../../kernel/parse";
+import { enqueueApprovalRecipients } from "../approvals";
 import { recordActivity } from "../audit";
 import { actorPermissions, type Ctx, requireMutationSession } from "../auth";
 import { inCatalogOrder, roles as roleTable } from "../rbac";
@@ -287,6 +288,7 @@ export async function setMember(ctx: Ctx, spaceId: string, userId: string, b: Se
     await tx.delete(spaceMembers).where(of);
     await tx.insert(spaceMembers).values(roles.map((role) => ({ spaceId, userId, role })));
     const who = { id: userId, name: user.name };
+    await enqueueApprovalRecipients(tx, { spaceId, userIds: [userId] });
     await recordActivity(tx, ctx, { action: "space.member_set", target: { type: "space", id: spaceId, label: space.name }, before: { user: who, ...roleFields(before, names) }, after: { user: who, ...fields } });
     return member;
   });
@@ -300,6 +302,7 @@ export async function removeMember(ctx: Ctx, spaceId: string, userId: string): P
     if (!roles.length) throw notFound("member");
     await assertMemberManagersRemain(tx, spaceId, userId, user.active, roles, []);
     await tx.delete(spaceMembers).where(and(eq(spaceMembers.spaceId, spaceId), eq(spaceMembers.userId, userId)));
+    await enqueueApprovalRecipients(tx, { spaceId, userIds: [userId] });
     await recordActivity(tx, ctx, { action: "space.member_remove", target: { type: "space", id: spaceId, label: space.name }, before: { user: { id: userId, name: user.name }, ...roleFields(roles, await roleNames(tx, roles)) } });
   });
 }

@@ -2,7 +2,7 @@ import { expect, type BrowserContext, type Locator, type Page, test } from "@pla
 import type { RequestViewDto } from "@starterkit/shared/contracts/approvals";
 import { NOTE_MAX } from "@starterkit/shared/workflows";
 import { AUTH_STATE } from "./global-setup";
-import { axeSerious, expectNoHorizontalScroll, settleAnimations, signIn, smallTouchTargets } from "./helpers";
+import { axeSerious, csrfOf, expectNoHorizontalScroll, settleAnimations, signIn, smallTouchTargets } from "./helpers";
 
 test.use({ storageState: AUTH_STATE, reducedMotion: "reduce" });
 let cookies: Awaited<ReturnType<BrowserContext["cookies"]>>;
@@ -199,4 +199,41 @@ for (const returnToNote of [false, true]) test(`completed decision focuses its v
   await expect(heading).toBeFocused();
   await expect(note).toHaveCount(0);
   await unobscured(heading);
+});
+
+test("a current approver opens the waiting demo request from the notification bell", async ({ page }) => {
+  await page.goto("/");
+  const bell = page.locator('[data-slot="notification-bell"]');
+  await bell.click();
+  const panel = page.getByRole("dialog", { name: "Notifications", exact: true });
+  const item = panel.getByRole("listitem").filter({ hasText: "Borobudur" });
+  await expect(item).toHaveCount(1, { timeout: 30_000 });
+  await item.getByRole("button", { name: "Open: Approval requested", exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/approvals/${request.id}$`));
+  await expect(page.getByRole("heading", { name: /Borobudur/ }).first()).toBeVisible();
+});
+
+test("a newly granted approver receives a live item and loses it when the grant is removed", async ({ browser, baseURL, page }) => {
+  const root = await browser.newContext({ baseURL, storageState: AUTH_STATE });
+  const admin = await root.newPage();
+  try {
+    await page.context().clearCookies();
+    await signIn(page, "viewer");
+    await page.waitForURL("/");
+    const profile = await (await page.request.get("/api/me")).json();
+    const headers = { "x-csrf-token": await csrfOf(admin) };
+    const setRoles = (roles: string[]) => admin.request.patch(`/api/users/${profile.id}`, { headers, data: { roles } });
+    await page.locator('[data-slot="notification-bell"]').click();
+    const item = page.getByRole("dialog", { name: "Notifications", exact: true }).getByRole("listitem").filter({ hasText: "Borobudur" });
+    await expect(item).toHaveCount(0);
+    try {
+      expect((await setRoles([...profile.roles, "Approver"])).ok()).toBe(true);
+      await expect(item).toHaveCount(1);
+      expect((await page.request.get(`/api/approval-requests/${request.id}`)).ok()).toBe(true);
+    } finally {
+      expect((await setRoles(profile.roles)).ok()).toBe(true);
+    }
+    await expect(item).toHaveCount(0);
+    expect((await page.request.get(`/api/approval-requests/${request.id}`)).status()).toBe(404);
+  } finally { await root.close(); }
 });

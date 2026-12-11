@@ -1,6 +1,6 @@
 // Only a published workflow or a pending request needs a live selector. Completed chains keep their snapshots.
 import { SPACE_ROLE_TOKENS, type Level, spaceRoleOf } from "@starterkit/shared/workflows";
-import { and, eq, exists, isNull, notInArray, sql, type SQL } from "drizzle-orm";
+import { and, eq, exists, inArray, isNull, notInArray, or, sql, type SQL } from "drizzle-orm";
 import type { InTx } from "../../kernel/db";
 import { ApiError } from "../../kernel/errors";
 import { roles } from "../rbac";
@@ -11,14 +11,17 @@ import { approvalRequests, workflows, workflowVersions } from "./schema";
 export async function assertWorkflowRoleReferences(tx: InTx, levels: Level[]): Promise<void> {
   const selectors = new Set(levels.flatMap(level => level.groups.flatMap(group => group.roles)));
   if (!selectors.size) return;
-  const catalog = await tx.select({ key: roles.key, name: roles.name, locked: roles.locked }).from(roles);
+  const entries = [...selectors];
+  const catalog = await tx.select({ key: roles.key, name: roles.name, locked: roles.locked }).from(roles)
+    .where(or(inArray(roles.key, entries.flatMap(s => spaceRoleOf(s) ?? [])), inArray(sql`lower(${roles.name})`, entries.map(s => s.toLowerCase()))))
+    .orderBy(roles.id).for("share");
   const keys = new Set(catalog.filter(role => !role.locked).map(role => role.key));
   const names = new Set(catalog.map(role => role.name.toLowerCase()));
   for (const selector of selectors) {
     // Exact legacy tokens remain reserved even if a preset is deleted. Other legacy global names may contain a colon.
-    const preset = spaceRoleOf(selector);
-    const exists = preset ? keys.has(preset) : names.has(selector.toLowerCase()) || (selector.startsWith("space:") && keys.has(selector.slice(6)));
-    if (!exists) throw new ApiError("invalid_state", `The role “${selector}” is unavailable. Update the workflow group before publishing.`);
+    const key = spaceRoleOf(selector);
+    const exists = (key !== null && keys.has(key)) || (!SPACE_ROLE_TOKENS.includes(selector) && names.has(selector.toLowerCase()));
+    if (!exists) throw new ApiError("invalid_state", `The role “${selector}” is unavailable. Update the workflow group to continue.`);
   }
 }
 

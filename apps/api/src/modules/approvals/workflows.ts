@@ -3,7 +3,6 @@
 // reason). A binding picks, per registered trigger, the workflow a change takes by rules on the trigger's fields, and
 // changes the same way (draft → another manager publishes); archiving a workflow a live binding picks is refused.
 import { conditionFields } from "@starterkit/shared/conditions";
-import { SPACE_ROLE_TOKENS } from "@starterkit/shared/workflows";
 import type { Page } from "@starterkit/shared/contracts/common";
 import {
   type BindingSpec, ChainSpec, type ChainVersionDto, type CreateWorkflowBody, type ReviewVersionBody, type SaveBindingBody, type SaveChainBody,
@@ -102,8 +101,9 @@ async function detail(tx: InTx, ctx: Ctx, id: string): Promise<WorkflowDetailDto
   const { published, open } = await versionsOf(tx, id);
   const named = [published, open].flatMap((r) => (r ? (r.spec as ChainSpec).levels.flatMap((l) => l.groups.flatMap((g) => g.users)) : []));
   const n = await userNames(tx, [...named, ...versionPeople(published), ...versionPeople(open)]);
-  // a group picks global roles and, for a space's request, space roles (SPACE_ROLE_TOKENS)
-  const roleNames = [...(await tx.select({ name: roles.name }).from(roles).orderBy(sql`lower(${roles.name})`)).map((r) => r.name), ...SPACE_ROLE_TOKENS];
+  // Keep the string options for existing clients while the paged picker supplies display names.
+  const catalog = await tx.select({ name: roles.name, key: roles.key, locked: roles.locked }).from(roles).orderBy(sql`lower(${roles.name})`);
+  const roleNames = [...new Set([...catalog.map(r => r.name), ...catalog.filter(r => !r.locked).map(r => "space:" + r.key)])];
   const { blocked, overrideOnly } = reviewRule(ctx, open as VersionRow | null, canEdit(ctx), EDITORS);
   return {
     id: w.id, name: w.name, archived: !!w.archivedAt, roles: roleNames,
@@ -116,15 +116,18 @@ async function detail(tx: InTx, ctx: Ctx, id: string): Promise<WorkflowDetailDto
 export const workflowDetail = (ctx: Ctx, id: string) => db.transaction((tx) => detail(tx, ctx, id));
 
 /** POST /workflows: a new workflow and its first draft (named, or a placeholder name until the draft has one). */
-export async function createWorkflow(ctx: Ctx, b: CreateWorkflowBody): Promise<WorkflowDetailDto> {
+export async function createWorkflow(actor: Ctx, b: CreateWorkflowBody, source: MutationSource = "request"): Promise<WorkflowDetailDto> {
   const id = Bun.randomUUIDv7();
   const name = b.spec.name || untitled(id);
   await named(db.transaction(async (tx) => {
+    await xactLock(tx, "spaceAdmins");
+    const ctx = await currentMutationActor(tx, actor, "workflow.manage", source);
+    await assertWorkflowRoleReferences(tx, b.spec.levels);
     await tx.insert(workflows).values({ id, name });
     const [version] = await tx.insert(workflowVersions).values({ id: Bun.randomUUIDv7(), workflowId: id, version: 1, status: "draft", spec: b.spec, makerId: ctx.user.id }).returning();
     await recordActivity(tx, ctx, { action: "workflow.create", target: target(id, name), after: await workflowSnapshot(tx, id, version!) });
   }));
-  return workflowDetail(ctx, id);
+  return workflowDetail(actor, id);
 }
 
 /** POST /workflows/{id}/draft: a new draft from the live version, unless one is open. */
@@ -151,12 +154,15 @@ async function draftOf(tx: InTx, id: string): Promise<Row> {
 const hasPublished = async (tx: InTx, id: string) => (await tx.select({ id: workflowVersions.id }).from(workflowVersions).where(and(eq(workflowVersions.workflowId, id), eq(workflowVersions.status, "published")))).length > 0;
 
 /** PATCH /workflows/{id}/draft (autosave); no entry when nothing changed. A never-published workflow takes the draft's name. */
-export async function saveWorkflowDraft(ctx: Ctx, id: string, b: SaveChainBody): Promise<WorkflowDetailDto> {
+export async function saveWorkflowDraft(actor: Ctx, id: string, b: SaveChainBody): Promise<WorkflowDetailDto> {
   await named(db.transaction(async (tx) => {
+    await xactLock(tx, "spaceAdmins");
     const w = await workflowOf(tx, id, true);
     const d = await draftOf(tx, id);
+    const ctx = await currentMutationActor(tx, actor, "workflow.manage", "request");
     if (d.status !== "draft") throw new ApiError("invalid_state", "This version waits for approval and can't change. Ask for it back to edit it.");
     await assertMaker(tx, ctx, d);
+    await assertWorkflowRoleReferences(tx, b.spec.levels);
     if (specHash(d.spec) === specHash(b.spec)) return;
     const before = await workflowSnapshot(tx, id, d);
     const [saved] = await tx.update(workflowVersions).set({ spec: b.spec, updatedAt: sql`now()`, reviewComment: null }).where(eq(workflowVersions.id, d.id)).returning();
@@ -164,14 +170,16 @@ export async function saveWorkflowDraft(ctx: Ctx, id: string, b: SaveChainBody):
     if (b.spec.name && !(await hasPublished(tx, id)) && w.name !== b.spec.name) await tx.update(workflows).set({ name: b.spec.name }).where(eq(workflows.id, id));
     await recordActivity(tx, ctx, { action: "workflow.save", target: target(id, b.spec.name || w.name), before, after: await workflowSnapshot(tx, id, saved!) });
   }));
-  return workflowDetail(ctx, id);
+  return workflowDetail(actor, id);
 }
 
 /** POST /workflows/{id}/draft/submit: the draft must be complete (named, every group naming someone). */
-export async function submitWorkflowDraft(ctx: Ctx, id: string): Promise<WorkflowDetailDto> {
+export async function submitWorkflowDraft(actor: Ctx, id: string, source: MutationSource = "request"): Promise<WorkflowDetailDto> {
   await db.transaction(async (tx) => {
+    await xactLock(tx, "spaceAdmins");
     const w = await workflowOf(tx, id, true);
     const d = await draftOf(tx, id);
+    const ctx = await currentMutationActor(tx, actor, "workflow.manage", source);
     if (d.status !== "draft") throw new ApiError("invalid_state", "This version waits for approval already.");
     const spec = d.spec as ChainSpec;
     if (!spec.name.trim()) throw new ApiError("invalid_state", "Name the workflow to send it for approval.");
@@ -180,12 +188,13 @@ export async function submitWorkflowDraft(ctx: Ctx, id: string): Promise<Workflo
       if (gi >= 0) throw new ApiError("invalid_state", `Pick who approves level ${li + 1}, group ${gi + 1} to send it for approval.`);
     }
     ChainSpec.parse(spec);
+    await assertWorkflowRoleReferences(tx, spec.levels);
     const before = await workflowSnapshot(tx, id, d);
     const [sent] = await tx.update(workflowVersions).set({ status: "in_review", submittedBy: ctx.user.id, submittedAt: sql`now()`, updatedAt: sql`now()` }).where(eq(workflowVersions.id, d.id)).returning();
     await notify(tx, ctx, { type: "workflow.submitted", eventKey: `${d.id}:submit:${sent!.submittedAt!.toISOString()}`, subjectId: id, payload: { name: spec.name, makerId: d.makerId, version: d.version } });
     await recordActivity(tx, ctx, { action: "workflow.submit", target: target(id, spec.name || w.name), before, after: await workflowSnapshot(tx, id, sent!) });
   });
-  return workflowDetail(ctx, id);
+  return workflowDetail(actor, id);
 }
 
 /** POST /workflows/{id}/draft/discard (its maker only): the draft goes; a workflow never published goes with it. Answers null then. */

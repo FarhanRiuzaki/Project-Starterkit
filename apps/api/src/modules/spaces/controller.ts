@@ -4,6 +4,8 @@
 // in service.ts).
 import { Elysia } from "elysia";
 import { CreateSpaceBody, SetSpaceMemberBody, SpaceCandidateListQuery, SpaceListQuery, SpaceMemberListQuery, UpdateSpaceBody, UserSpaceListQuery } from "@starterkit/shared/contracts/spaces";
+import { RoleOptionQuery } from "@starterkit/shared/contracts/rbac";
+import { spaceRoleOptions } from "./delegation";
 import { ANY_MEMBER, SPACE_ACTION } from "@starterkit/shared/spaces";
 import { body, idParam } from "../../kernel/parse";
 import { guard } from "../auth";
@@ -24,6 +26,7 @@ export const spacesController = () =>
     .get("/v1/spaces/:spaceId", ({ ctx }) => spaceDetail(ctx), { guard: { space: ANY_MEMBER, or: "space.view" } })
     .patch("/v1/spaces/:spaceId", async (c) => updateSpace(c.ctx, c.ctx.space!.id, await body(c, UpdateSpaceBody)), { guard: { space: SPACE_ACTION.manageMembers, or: "space.manage" } })
     /** Who is in the space: management data, readable by `space.view` (which lists the space anyway); no RLS data. */
+    .get("/v1/spaces/:spaceId/roles", ({ ctx, query }) => spaceRoleOptions(query, ctx), { query: RoleOptionQuery, guard: { space: ANY_MEMBER, or: "space.view" } })
     .get("/v1/spaces/:spaceId/members", ({ ctx, query }) => memberPage(ctx.space!.id, query), { query: SpaceMemberListQuery, guard: { space: ANY_MEMBER, or: "space.view" } })
     /** The app's users, each marked when already a member: who the Members screen can add. */
     .get("/v1/spaces/:spaceId/candidates", ({ ctx, query }) => candidatePage(ctx.space!.id, query), { query: SpaceCandidateListQuery, guard: { space: SPACE_ACTION.manageMembers, or: "space.manage" } })

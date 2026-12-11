@@ -4,7 +4,7 @@
 // the fields the trigger describes, conditions.ts). No space owns a workflow; a space's request counts only that
 // space's members (a group may name a space role, SPACE_ROLE_TOKENS).
 
-import { ROLE_LABEL, SPACE_ROLES, type SpaceRole } from "./spaces";
+import { ROLE_KEY, ROLE_LABEL, SPACE_ROLES, type SpaceRole } from "./spaces";
 
 export const LEVELS_MAX = 5;
 export const GROUPS_MAX = 4;
@@ -25,15 +25,15 @@ export type Chain = { name: string; levels: Level[] };
  * role in that space; in a global request, nobody. Any other entry is a global role's name.
  */
 export const SPACE_ROLE_TOKENS = SPACE_ROLES.map((r) => `space:${r}`);
-/** The space role a group entry names, or null for a global role. */
-export const spaceRoleOf = (entry: string): SpaceRole | null => {
+/** The syntactic space key. The API also checks the catalog for historical prefixed global names. */
+export const spaceRoleOf = (entry: string): string | null => {
   const r = entry.startsWith("space:") ? entry.slice(6) : null;
-  return r && (SPACE_ROLES as readonly string[]).includes(r) ? (r as SpaceRole) : null;
+  return r && ROLE_KEY.test(r) ? r : null;
 };
 /** A group entry in words: a global role's name, or "Checker in the space". */
 export const roleLabel = (entry: string): string => {
   const r = spaceRoleOf(entry);
-  return r ? `${ROLE_LABEL[r]} in the space` : entry;
+  return r && Object.hasOwn(ROLE_LABEL, r) ? `${ROLE_LABEL[r as SpaceRole]} in the space` : entry;
 };
 
 /** A trigger's key: `<module>.<kind>` ("projects.archive"). */

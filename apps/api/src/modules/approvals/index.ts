@@ -12,3 +12,4 @@ export { assertMaker, reviewCode, reviewRule, userNames, type VersionRow, versio
 
 export { workflowNotifications } from "./notifications";
 export { assertRoleUnreferenced, assertWorkflowRoleReferences } from "./role-references";
+export { approvalRecipientHandlers, enqueueApprovalRecipients, removeApprovalRecipient } from "./recipient-jobs";

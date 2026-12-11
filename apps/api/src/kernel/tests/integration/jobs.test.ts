@@ -62,6 +62,43 @@ describe("job kernel", () => {
     } finally { await stop(); }
   });
 
+  it("drains a burst of recipient events after one commit without waiting for the NOTIFY fallback", async () => {
+    const runs = new Set<string>();
+    const stop = await startWorker({ [QUEUES.notificationFanout]: async job => { runs.add(job.id); } }, { pollingSeconds: 30 });
+    try {
+      await Bun.sleep(300);
+      await db.transaction(async tx => {
+        for (let i = 0; i < 9; i++) await enqueue(QUEUES.notificationFanout, {}, { key: "recipients-" + i, tx });
+      });
+      await until(() => runs.size === 9, 2000);
+    } finally { await stop(); }
+  });
+
+  it("retries only the failed recipient job in a mixed batch", async () => {
+    const queue = QUEUES.notificationFanout;
+    await ensureQueues({ ...QUEUE_OPTIONS, [queue]: { ...QUEUE_OPTIONS[queue], retryDelay: 0, retryBackoff: false } });
+    const runs = new Map<string, number>();
+    let stop: (() => Promise<void>) | undefined;
+    try {
+      const a = await enqueue(queue, {}, { key: "first" });
+      const b = await enqueue(queue, {}, { key: "second" });
+      stop = await startWorker({ [queue]: async job => {
+        const calls = (runs.get(job.id) ?? 0) + 1;
+        runs.set(job.id, calls);
+        if (job.id === a && calls === 1) throw new Error("retry this job");
+      } }, { ...FAST, concurrency: { [queue]: 1 } });
+      await until(async () => (await stateOf(queue, a!))?.state === "completed", 5000);
+      expect((await stateOf(queue, b!))?.state).toBe("completed");
+      expect((await stateOf(queue, a!))?.retryCount).toBe(1);
+      expect((await stateOf(queue, b!))?.retryCount).toBe(0);
+      expect(runs.get(a!)).toBe(2);
+      expect(runs.get(b!)).toBe(1);
+    } finally {
+      await stop?.();
+      await ensureQueues();
+    }
+  });
+
   it("two enqueues with the same key while the first is queued: the second returns null (merged)", async () => {
     const first = await enqueue(Q, { n: 1 }, { key: "cfg-a" });
     expect(first).toBeString();

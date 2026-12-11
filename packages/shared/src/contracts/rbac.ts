@@ -55,6 +55,8 @@ export type RoleListQuery = z.infer<typeof RoleListQuery>;
 /** GET /api/users/roles: role options for pickers (user.view); `q` matches the name. */
 export const RoleOptionQuery = ListQuery.extend({ sort: sortParam(ROLE_OPTION_SORTS) });
 export type RoleOptionQuery = z.infer<typeof RoleOptionQuery>;
+export const SpaceRoleOptionDto = z.object({ key: RoleKey, name: z.string(), can: z.array(z.string()), assignable: z.boolean(), blockedReason: z.string().nullable() });
+export type SpaceRoleOptionDto = z.infer<typeof SpaceRoleOptionDto>;
 export const RoleOption = z.object({ id: z.string(), name: z.string() });
 export type RoleOption = z.infer<typeof RoleOption>;
 

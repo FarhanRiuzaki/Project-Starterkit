@@ -66,14 +66,14 @@ export async function seedApprovalDemo(env: Record<string, string | undefined> =
   // Unprefixed workflow selectors still match global role names. Dedicated space roles use their stable keys.
   const chain = CreateWorkflowBody.parse({ spec: { name: WORKFLOW, levels: [{ name: "Review", groups: [{ roles: ["Admin", "Approver"], users: [], need: { kind: "any" } }] }] } });
   const [found] = await db.select({ id: workflows.id }).from(workflows).where(eq(workflows.name, WORKFLOW));
-  const workflowId = found?.id ?? (await createWorkflow(maker, chain)).id;
+  const workflowId = found?.id ?? (await createWorkflow(maker, chain, "demo-seed")).id;
   const w = await workflowDetail(maker, workflowId);
   if (w.published ? !mine(w.published, chain.spec) : !mine(w.open, chain.spec)) {
     log.info(`approval demo: a workflow named ${WORKFLOW} that the demo did not make exists; demo skipped`);
     return;
   }
   if (!w.published) {
-    if (w.open!.status === "draft") await submitWorkflowDraft(maker, workflowId);
+    if (w.open!.status === "draft") await submitWorkflowDraft(maker, workflowId, "demo-seed");
     await reviewWorkflowDraft(checker, workflowId, ReviewVersionBody.parse({}), "approve", "demo-seed");
   }
 
@@ -114,7 +114,7 @@ export async function seedApprovalDemo(env: Record<string, string | undefined> =
       [rq] = await db.select().from(approvalRequests).where(eq(approvalRequests.id, held));
     }
     if (rq!.status !== "pending" || d.outcome === "pending") continue;
-    if (d.outcome === "approved") await approveRequest(checker, rq!.id, ApproveBody.parse({ note: d.note }));
-    else await rejectRequest(checker, rq!.id, RejectBody.parse({ note: d.note }));
+    if (d.outcome === "approved") await approveRequest(checker, rq!.id, ApproveBody.parse({ note: d.note }), "demo-seed");
+    else await rejectRequest(checker, rq!.id, RejectBody.parse({ note: d.note }), "demo-seed");
   }
 }

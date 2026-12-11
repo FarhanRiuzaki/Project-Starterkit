@@ -40,6 +40,7 @@ const pageOf = (item: z.ZodType) => z.object({
 const COMPOSED = {
   NotificationPage: pageOf(notifications.NotificationDto),
   UserPage: pageOf(users.UserRowDto),
+  SpaceRoleOptionPage: pageOf(rbac.SpaceRoleOptionDto),
   RoleOptionPage: pageOf(rbac.RoleOption),
   SessionPage: pageOf(me.SessionDto),
   TrustedDevicePage: pageOf(me.TrustedDeviceDto),

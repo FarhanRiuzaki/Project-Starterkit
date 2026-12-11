@@ -16,14 +16,19 @@ import { usersController } from "./users";
 /** What tests may swap in when they build the app. */
 export type AppDeps = { db?: Pingable };
 
+/** Keep the API and standalone worker on the same trigger and notification definitions. */
+export function registerModuleDefinitions() {
+  registerTriggers(projectTriggers());
+  registerNotifications(workflowNotifications());
+}
+
 /**
  * The module registry: every module's controller, mounted in this order. A new module = its folder + one line here.
  * Each app gets its own controller instances. rbac comes before users: it owns GET /v1/users/roles, which users'
  * /v1/users/:id must not take. A module whose changes may need approval registers its triggers here (DEC-052).
  */
 export const modules = (deps: AppDeps = {}) => {
-  registerTriggers(projectTriggers());
-  registerNotifications(workflowNotifications());
+  registerModuleDefinitions();
   return new Elysia()
     .use(healthController(deps.db))
     .use(authController())

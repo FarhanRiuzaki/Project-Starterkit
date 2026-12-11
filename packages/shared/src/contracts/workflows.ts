@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { CLAUSES_MAX, FIELD_KEY, OPS } from "../conditions";
 import { WORKFLOW_SORTS } from "../paging";
+import { ROLE_KEY } from "../spaces";
 import { GROUPS_MAX, LEVELS_MAX, NAME_MAX, NOTE_MAX, PEOPLE_MAX, RULES_MAX } from "../workflows";
 import { ListQuery, sortParam } from "./common";
 
@@ -16,7 +17,7 @@ const Need = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("count"), n: z.number().int().min(2).max(PEOPLE_MAX) }),
 ]);
 const DraftGroup = z.strictObject({
-  roles: z.array(z.string().min(1).max(40)).max(PEOPLE_MAX),
+  roles: z.array(z.union([z.string().min(1).max(40), z.string().max(46).regex(new RegExp("^space:" + ROLE_KEY.source.slice(1)))])).max(PEOPLE_MAX),
   users: z.array(z.uuid()).max(PEOPLE_MAX),
   need: Need,
 });

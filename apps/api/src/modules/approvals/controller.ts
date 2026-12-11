@@ -5,6 +5,8 @@
 import { Elysia } from "elysia";
 import { ApprovalListQuery, ApproveBody, OverrideBody, RejectBody } from "@starterkit/shared/contracts/approvals";
 import { CreateWorkflowBody, ReviewVersionBody, SaveBindingBody, SaveChainBody, WorkflowListQuery } from "@starterkit/shared/contracts/workflows";
+import { RoleOptionQuery } from "@starterkit/shared/contracts/rbac";
+import { spaceRoleOptions } from "../spaces";
 import { body, idParam } from "../../kernel/parse";
 import { guard } from "../auth";
 import { approveRequest, cancelRequest, overrideRequest, rejectRequest, requestView } from "./requests";
@@ -39,6 +41,7 @@ export const approvalsController = () => new Elysia().use(guard)
     c.set.status = 201;
     return createWorkflow(c.ctx, b);
   }, { guard: "workflow.manage" })
+  .get("/v1/workflows/space-roles", ({ query }) => spaceRoleOptions(query), { query: RoleOptionQuery, guard: "workflow.view" })
   .get("/v1/workflows/:id", ({ ctx, params }) => workflowDetail(ctx, idParam(params.id, "workflow")), { guard: "workflow.view" })
   .post("/v1/workflows/:id/draft", ({ ctx, params }) => startWorkflowDraft(ctx, idParam(params.id, "workflow")), { guard: "workflow.manage" })
   .patch("/v1/workflows/:id/draft", async (c) => {

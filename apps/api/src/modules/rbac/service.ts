@@ -13,7 +13,7 @@ import { ApiError, isUniqueViolation, notFound } from "../../kernel/errors";
 import { xactLock } from "../../kernel/locks";
 import { countN, facetOf, likeEscape, one, pageQuery, sortSql } from "../../kernel/pagination";
 import { recordActivity } from "../audit";
-import { assertRoleUnreferenced } from "../approvals";
+import { assertRoleUnreferenced, enqueueApprovalRecipients } from "../approvals";
 import { mutationPermissions, type Ctx } from "../auth";
 import { assertManagersRemain, spaceMembers } from "../spaces";
 import { checkPermissionGrant, checkRoleChange, inCatalogOrder, permissionDelta } from "./rules";
@@ -217,6 +217,7 @@ export async function updateRole(ctx: Ctx, id: string, b: UpdateRoleBody): Promi
     const removed = toRemove.length
       ? done(await tx.delete(rolePermissions).where(and(eq(rolePermissions.roleId, id), inArray(rolePermissions.permission, toRemove))).returning({ p: rolePermissions.permission }))
       : [];
+    await enqueueApprovalRecipients(tx, { roleKeys: [r.key] });
     await recordActivity(tx, ctx, { action: "role.update", target: { type: "role", id, label: name }, before: { key: r.key, name: r.name }, after: { key: r.key, name, added, removed } });
     return (await roleDetail(id, tx))!;
   });
