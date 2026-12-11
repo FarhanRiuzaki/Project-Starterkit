@@ -2,13 +2,14 @@ import { MASK } from "@starterkit/shared/audit";
 import type { DataField, DataValue } from "@starterkit/shared/data-fields";
 import type { ReportSpec } from "@starterkit/shared/report-spec";
 import { REPORT_LIMITS as L } from "@starterkit/shared/reports";
-import { formatColumnValue, type ColumnFormat } from "@starterkit/ui/lib/column-format";
+import { DEFAULT_COLUMN_FORMATS, formatColumnValue, type ColumnFormat } from "@starterkit/ui/lib/column-format";
 import { fieldValue, filterOf, groupKeyOf, ReportProblem, typedValue, type Problem, type Values } from "./fields";
 import { compileFormula } from "./formula";
 
 export type RenderedRow = { cells: DataValue[]; masked: boolean[]; groupKey: string[] };
 export type CompiledReport = {
   ok: true; spec: ReportSpec; refs: ReadonlySet<string>; masked: boolean[];
+  groupHeadings: readonly { label: string; format: ColumnFormat }[];
   matches(values: Values): boolean; renderRow(values: Values, ordinal?: number): RenderedRow;
 };
 type Column = ReportSpec["columns"][number];
@@ -111,7 +112,13 @@ export function compileReport(spec: ReportSpec, fields: readonly DataField[]): C
     return hide ? () => MASK : read;
   });
   if (problems.length) return { ok: false, problems };
-  return { ok: true, spec, refs, masked, matches: values => predicates.every(p => p(values)), renderRow(values, ordinal = 1) {
+  const groupHeadings = groups.map(field => {
+    const col = spec.columns.find(c => c.content.kind === "field" && c.content.ref === field.key);
+    const format: ColumnFormat = field.type === "date" && col?.format.kind !== "date"
+      ? { kind: "date", pattern: "yyyy-MM-dd" } : col?.format ?? DEFAULT_COLUMN_FORMATS.text;
+    return { label: col?.header ?? field.key, format };
+  });
+  return { ok: true, spec, refs, masked, groupHeadings, matches: values => predicates.every(p => p(values)), renderRow(values, ordinal = 1) {
     const budget = { remaining: Number(L.stepsPerRow) };
     return { cells: readers.map(read => read(values, ordinal, budget)), masked: [...masked],
       groupKey: groups.map((f, i) => groupKeyOf(f, values, "groups." + i)) };

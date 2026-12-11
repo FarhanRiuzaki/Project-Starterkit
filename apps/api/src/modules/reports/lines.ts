@@ -84,10 +84,9 @@ export function reportLines(report: CompiledReport, context: LineContext) {
       const lines = close(same);
       for (let i = same; i < keys.length; i++) {
         const value = JSON.parse(keys[i]!) as DataValue;
-        const field = spec.groups[i]!;
-        const col = spec.columns.find(c => c.content.kind === "field" && c.content.ref === field);
-        const text = value == null || value === "" ? "(empty)" : col ? displayCell(value, col.format, false, "groups." + i) : String(value);
-        lines.push(textLine("group", text, col?.header ?? field, i));
+        const heading = report.groupHeadings[i]!;
+        const text = value == null || value === "" ? "(empty)" : displayCell(value, heading.format, false, "groups." + i);
+        lines.push(textLine("group", text, heading.label, i));
         groups.push(aggregate(report));
       }
       previous = keys;

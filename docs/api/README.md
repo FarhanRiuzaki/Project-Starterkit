@@ -520,7 +520,8 @@ Invalid arithmetic and over-budget rows return a problem without disclosing the 
 
 Sections and filenames accept `{name}`, `{date}` (the capture date in the app time zone) and `{param.key}` from
 the request's scalar parameters. Date grouping uses the same instant as date comparisons. Equivalent offsets share
-one subtotal, and a date-only value means midnight in the app time zone. Boolean values display as text. Numeric
+one subtotal, and a date-only value means midnight in the app time zone. Date group headings use the direct
+column's date pattern or the app-local calendar day in `yyyy-MM-dd` format. Boolean values display as text. Numeric
 and date display formats also accept text that parses as the requested type. Count counts populated cells, including zero and false. Other totals use numeric
 values. A missing field value can display the configured fallback while remaining absent from numeric totals.
 

@@ -124,4 +124,10 @@ it("returns one sample subtotal for equal date instants and keeps a distinct dat
   expect(dto.rows).toHaveLength(3);
   expect(dto.lines.filter(l => l.kind === "group").map(l => l.cells)).toEqual([["12 Dec 2026"], ["13 Dec 2026"]]);
   expect(dto.lines.filter(l => l.kind === "subtotal").map(l => l.values)).toEqual([[2], [1]]);
+  design.columns[0]!.content = { kind: "rownum" };
+  design.columns[0]!.format = { kind: "text", case: "as_is" };
+  const groupedOnly = await (await preview({ spec: design })).json() as ReportPreviewDto;
+  expect(groupedOnly.problems).toEqual([]);
+  expect(groupedOnly.lines.filter(l => l.kind === "group").map(l => l.cells)).toEqual([["2026-12-12"], ["2026-12-13"]]);
+  expect(groupedOnly.lines.filter(l => l.kind === "subtotal").map(l => l.values)).toEqual([[2], [1]]);
 });

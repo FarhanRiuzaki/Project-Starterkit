@@ -97,3 +97,27 @@ it("keeps date group keys displayable when app midnight falls before UTC year ze
   const engine = reportLines(c, { name: "", date: "2026-12-11", parameters: {}, sample: false });
   expect(engine.row(midnight)[0]?.cells).toEqual(["0000-01-01"]);
 });
+
+for (const withDateColumn of [false, true]) {
+  const design = withDateColumn ? "text-format date column" : "grouped-only date field";
+  it(`shows the app-local calendar day for a ${design}`, () => {
+    const fields = [
+      { key: "day", label: "Day", type: "date", sensitive: false },
+      { key: "name", label: "Name", type: "text", sensitive: false },
+    ] as const;
+    const spec = defaultReportSpec({ key: "days", version: 1, fields });
+    spec.groups = ["day"];
+    spec.totals.subtotals = true;
+    spec.columns[1]!.total = "count";
+    if (withDateColumn) spec.columns[0]!.format = { kind: "text", case: "as_is" };
+    else spec.columns.shift();
+    const c = compileReport(spec, fields);
+    if (!c.ok) throw new Error(JSON.stringify(c.problems));
+    const engine = reportLines(c, { name: "Days", date: "2026-12-12", parameters: {}, sample: true });
+    const days = ["2026-12-11T17:00:00Z", "2026-12-12", "2026-12-13"];
+    const lines = [...days.flatMap(day => engine.row(c.renderRow({ day, name: "One" }))), ...engine.finish()];
+    expect(lines.filter(l => l.kind === "group").map(l => l.cells)).toEqual([["2026-12-12"], ["2026-12-13"]]);
+    expect(lines.filter(l => l.kind === "subtotal").map(l => l.values.at(-1))).toEqual([2, 1]);
+    if (withDateColumn) expect(lines.filter(l => l.kind === "detail").map(l => l.cells[0])).toEqual(days);
+  });
+}
