@@ -1,12 +1,12 @@
 # Space access, shared editors, reports and API mapping
 
 Date: 2026-12-11
-Status: Design draft for owner review; implementation has not started.
+Status: Approved by the owner (“setuju”, 2026-12-11); implementation planning in progress.
 Owner: Project owner. Author: Core / integrator.
 
 ## Intent and authorization
 
-The owner asked to adopt useful space-management, report-generator and OpenAPI-mapping capabilities from the sibling `recon-system` checkout, and then said “oke gas, pake superpowers ya”. The preceding review recommended generic foundations with module-provided data, in this order: space permissions, shared editing components, reporting, API mapping. That direction is accepted; the detailed choices below are the author's proposals for review, not previously approved product requirements.
+The owner asked to adopt useful space-management, report-generator and OpenAPI-mapping capabilities from the sibling `recon-system` checkout, and then said “oke gas, pake superpowers ya”. The preceding review recommended generic foundations with module-provided data, in this order: space permissions, shared editing components, reporting, API mapping. After reading the design handoff, the owner answered “setuju” on 2026-12-11. The detailed proposals below, including the builder-review resolutions, are now approved design requirements.
 
 The result should let a starterkit application define its own space roles, build reports visually, and connect its own records to connector requests. A user should not need to edit JSON to accomplish the normal workflows. JSON remains a supplementary, syntax-highlighted diagnostic view.
 
@@ -157,6 +157,6 @@ Builder-owned choices: exact internal helper names, component splits, specific b
 
 ## Builder review disposition
 
-A fresh builder reviewer identified six consequential questions. The author resolved them as explicit proposals in this revision: role-key delegation authority in addition to permission authority; report activation without independent review (matching the reference); creator-as-first-manager with explicit legacy recovery; space-protected call evidence; requester-private generated files; and a usable mapping test flow plus reusable execution API without inventing a production business action. These are presented for owner approval, not attributed to a prior owner decision.
+A fresh builder reviewer identified six consequential questions. The author resolved them as explicit proposals in this revision: role-key delegation authority in addition to permission authority; report activation without independent review (matching the reference); creator-as-first-manager with explicit legacy recovery; space-protected call evidence; requester-private generated files; and a usable mapping test flow plus reusable execution API without inventing a production business action. The owner subsequently approved these choices through “setuju” on 2026-12-11.
 
-Approval requested: this design's scope and proposed behavior, including those six choices, the functional space-roster dataset/source, bounded preview, mapping publication review and opt-in SFTP delivery. This document does not claim deployed functionality or passing implementation tests.
+Owner approval received for this design, including those six choices, the functional space-roster dataset/source, bounded preview, mapping publication review and opt-in SFTP delivery. This document does not claim deployed functionality or passing implementation tests. Implementation plans are linked from [the delivery index](../plans/2026-12-11-shared-builders.md).

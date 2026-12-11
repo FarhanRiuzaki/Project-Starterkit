@@ -235,11 +235,11 @@ Implementasi in-app mencakup header bell, integrasi workflow, dan SSE same-origi
 
 ## Shared builders — 11 Desember 2026
 
-Rujukan: [desain adopsi shared builders](superpowers/specs/2026-12-11-shared-builders-design.md). Owner implementasi: Core/BE/FE sesuai batas tim; review produk tetap pemilik. Status di bawah adalah desain, bukan completion fitur.
+Rujukan: [desain adopsi shared builders](superpowers/specs/2026-12-11-shared-builders-design.md). Owner implementasi: Core/BE/FE sesuai batas tim; review produk tetap pemilik. Desain telah disetujui; [20 tugas implementasi](superpowers/plans/2026-12-11-shared-builders.md) siap direview. Status di bawah bukan completion fitur.
 
 | ID | Prioritas | Status | Dependency | Acceptance |
 | --- | --- | --- | --- | --- |
-| BUILD-A | P1 | Design review | Persetujuan desain | Custom role per space, migration preserving data, scope isolation, last-manager concurrency protection, dynamic approvers. |
-| BUILD-B | P1 | Design review | BUILD-A; DS | Shared editor/canvas/inspector, keyboard/touch parity, undo/redo, serialized saves and two-tab conflict handling. |
-| BUILD-C | P1 | Design review | BUILD-A/B | Working roster report in four formats, bounded preview, secure generation/download/retention, explicit safe SFTP delivery. |
-| BUILD-D | P1 | Design review | BUILD-A/B; existing integrations | Working member-source mapping, authorized connector binding, side-effect-free preview, explicit test request and version drift protection. |
+| BUILD-A | P1 | Plan review | Review rencana dan metode eksekusi | Custom role per space, migration preserving data, scope isolation, last-manager concurrency protection, dynamic approvers. |
+| BUILD-B | P1 | Plan review | BUILD-A; DS | Shared editor/canvas/inspector, keyboard/touch parity, undo/redo, serialized saves and two-tab conflict handling. |
+| BUILD-C | P1 | Plan review | BUILD-A/B | Working roster report in four formats, bounded preview, secure generation/download/retention, explicit safe SFTP delivery. |
+| BUILD-D | P1 | Plan review | BUILD-A/B; existing integrations | Working member-source mapping, authorized connector binding, side-effect-free preview, explicit test request and version drift protection. |
