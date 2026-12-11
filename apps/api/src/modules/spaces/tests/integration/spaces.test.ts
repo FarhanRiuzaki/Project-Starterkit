@@ -4,13 +4,13 @@ import { beforeEach, describe, expect, it } from "bun:test";
 import type { Page } from "@starterkit/shared/contracts/common";
 import type { SpaceCandidateDto, SpaceMemberDto, SpaceRowDto, UserSpaceDto } from "@starterkit/shared/contracts/spaces";
 import { ANY_MEMBER, SPACE_ACTION, SPACE_ROLES, type SpaceRole } from "@starterkit/shared/spaces";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { api, call, platformAdmin, request, resetData, signIn } from "../../../../../test/helpers/app";
 import { holdTx, lockWaiters } from "../../../../../test/helpers/db";
 import { db } from "../../../../kernel/db";
 import { xactLock } from "../../../../kernel/locks";
 import { activity } from "../../../audit";
-import { guard } from "../../../auth";
+import { guard, sessions } from "../../../auth";
 import { permissions, rolePermissions, roles, userRoles } from "../../../rbac";
 import { users } from "../../../users";
 import { spaceAccessOf } from "../../access";
@@ -144,6 +144,73 @@ describe("GET /v1/spaces", () => {
     const page = async (qs: string) => ((await (await get(`/v1/spaces?${qs}`, sa)).json()) as Page<SpaceRowDto>).items.map((s) => s.code);
     expect(await page("q=FINAN")).toEqual(["finance"]);
     expect(await page("sort=-name")).toEqual(["sales", "finance"]);
+  });
+});
+
+describe("management session after the write lock", () => {
+  async function pendingRename(token: string, interrupt: () => Promise<unknown>) {
+    const holder = await holdTx((tx) => tx.select().from(spaces).where(eq(spaces.id, A)).for("update"));
+    try {
+      const patch = call("PATCH", `/v1/spaces/${A}`, { token, body: { name: "Renamed" } });
+      expect(await lockWaiters(1, "%spaces%for update%")).toBe(true);
+      await interrupt();
+      await holder.commit();
+      const result = await patch;
+      expect(await db.select({ name: spaces.name }).from(spaces).where(eq(spaces.id, A))).toEqual([{ name: "Finance" }]);
+      expect(await db.$count(activity, eq(activity.action, "space.update"))).toBe(0);
+      return [result.status, await code(result)];
+    } finally {
+      await holder.rollback();
+    }
+  }
+
+  it("an administrative password reset ends a global manager's waiting PATCH", async () => {
+    const actor = await idOf("platform"), admin = await signIn("superadmin");
+    expect(await pendingRename(sa, async () => {
+      expect((await call("POST", `/v1/users/${actor}/reset-password`, { token: admin })).status).toBe(200);
+    })).toEqual([401, "unauthenticated"]);
+  });
+
+  it("deactivation ends a local manager's waiting PATCH", async () => {
+    const actor = await idOf("viewer");
+    await member(A, actor, "space_admin");
+    await member(A, await idOf("google"), "space_admin");
+    expect(await pendingRename(await signIn("viewer"), async () => {
+      expect((await call("POST", `/v1/users/${actor}/status`, { token: sa, body: { active: false } })).status).toBe(200);
+    })).toEqual([401, "unauthenticated"]);
+  });
+
+  it("a live session requiring a new password cannot rename the space", async () => {
+    const id = await idOf("platform");
+    expect(await pendingRename(sa, () => db.update(users).set({ mustChangePassword: true }).where(eq(users.id, id))))
+      .toEqual([403, "password_change_required"]);
+  });
+
+  it("session expiry during the wait uses the time after acquiring the lock", async () => {
+    const id = await idOf("platform");
+    expect(await pendingRename(sa, () => db.update(sessions).set({ expiresAt: sql`statement_timestamp()` }).where(eq(sessions.userId, id))))
+      .toEqual([401, "unauthenticated"]);
+  });
+
+  it("membership editing requires the original session even while another session of that manager stays live", async () => {
+    const actor = await idOf("viewer"), target = await idOf("google");
+    await member(A, actor, "space_admin");
+    const token = await signIn("viewer"), other = await signIn("viewer");
+    const holder = await holdTx((tx) => xactLock(tx, "spaceAdmins"));
+    try {
+      const writing = put(A, target, { roles: ["maker"] }, token);
+      expect(await lockWaiters(1, "%pg_advisory_xact_lock%")).toBe(true);
+      expect((await call("POST", "/v1/auth/logout", { token })).status).toBe(200);
+      await holder.commit();
+      const result = await writing;
+      expect(result.status).toBe(401);
+      expect(await code(result)).toBe("unauthenticated");
+      expect((await get("/v1/auth/context", other)).status).toBe(200);
+      expect(await rolesIn(A, target)).toEqual([]);
+      expect(await db.$count(activity, eq(activity.action, "space.member_set"))).toBe(0);
+    } finally {
+      await holder.rollback();
+    }
   });
 });
 

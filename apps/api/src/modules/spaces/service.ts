@@ -14,7 +14,7 @@ import { xactLock } from "../../kernel/locks";
 import { likeEscape, one, pageQuery, sortSql } from "../../kernel/pagination";
 import { isUuid } from "../../kernel/parse";
 import { recordActivity } from "../audit";
-import { actorPermissions, type Ctx } from "../auth";
+import { actorPermissions, type Ctx, requireMutationSession } from "../auth";
 import { inCatalogOrder, roles as roleTable } from "../rbac";
 import { users } from "../users";
 import { fullSpaceAccess, orderedKeys, spaceAccessById, spaceAccessOf } from "./access";
@@ -141,7 +141,9 @@ async function spaceRow(tx: Tx, id: string, forUpdate = false): Promise<Row> {
 }
 
 /** Recheck metadata authority inside the change, after acquiring its lock. */
-async function requireManagement(tx: Tx, userId: string, spaceId: string): Promise<void> {
+async function requireManagement(tx: InTx, ctx: Ctx, spaceId: string): Promise<void> {
+  const userId = ctx.user.id;
+  await requireMutationSession(tx, userId, ctx.sid);
   if ((await actorPermissions(tx, userId)).has("space.manage")) return;
   if (!(await spaceAccessOf(tx, userId, spaceId)).can.has(SPACE_ACTION.manageMembers)) throw new ApiError("forbidden");
 }
@@ -150,7 +152,7 @@ async function requireManagement(tx: Tx, userId: string, spaceId: string): Promi
 export async function updateSpace(ctx: Ctx, id: string, b: UpdateSpaceBody): Promise<SpaceDto> {
   return db.transaction(async (tx) => {
     const cur = dto(await spaceRow(tx, id, true));
-    await requireManagement(tx, ctx.user.id, id);
+    await requireManagement(tx, ctx, id);
     const keys = (["name", "status"] as const).filter((k) => b[k] !== undefined && b[k] !== cur[k]);
     if (!keys.length) return cur;
     const pick = (o: Pick<SpaceDto, "name" | "status">) => Object.fromEntries(keys.map((k) => [k, o[k]]));
@@ -232,12 +234,12 @@ export async function userSpacePage(userId: string, q: UserSpaceListQuery): Prom
  * Takes the space-admin lock, then reads what the change depends on: the space (404), the user (404), the actor's
  * right to manage members (403, read now: the guard's read may be stale) and the user's current roles.
  */
-async function memberChange(tx: Tx, ctx: Ctx, spaceId: string, userId: string) {
+async function memberChange(tx: InTx, ctx: Ctx, spaceId: string, userId: string) {
   await xactLock(tx, "spaceAdmins");
   const space = await spaceRow(tx, spaceId);
   const [user] = await tx.select(memberUser()).from(users).where(eq(users.id, userId));
   if (!user) throw notFound("user");
-  await requireManagement(tx, ctx.user.id, spaceId);
+  await requireManagement(tx, ctx, spaceId);
   const roles = await spaceRolesOf(tx, userId, spaceId);
   // Until delegation checks cover custom role keys, never remove one through a preset-only edit.
   if (!roles.every(isSpaceRole)) throw new ApiError("forbidden");

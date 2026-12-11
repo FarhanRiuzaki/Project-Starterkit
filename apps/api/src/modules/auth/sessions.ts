@@ -5,7 +5,8 @@ import type { SessionDto, SessionListQuery } from "@starterkit/shared/contracts/
 import { isSpacePermission, type PermissionName } from "@starterkit/shared/permissions";
 import { config } from "../../kernel/config";
 import { hashToken, randomToken } from "../../kernel/crypto";
-import { db, type Tx } from "../../kernel/db";
+import { db, type InTx, type Tx } from "../../kernel/db";
+import { ApiError } from "../../kernel/errors";
 import { one, pageQuery, sortSql } from "../../kernel/pagination";
 import { userIdentities } from "../oauth";
 import { rolePermissions, roles, userRoles } from "../rbac";
@@ -91,8 +92,20 @@ export async function actorPermissions(tx: Tx, userId: string): Promise<Set<Perm
 }
 
 /** SQL: a `sessions` row has not ended (SESSION_TTL_HOURS since sign-in, SESSION_IDLE_MINUTES since its last request). */
-export const sessionLive = (): SQL =>
-  and(gt(sessions.expiresAt, sql`now()`), gte(sessions.lastSeenAt, sql`now() - make_interval(mins => ${config().SESSION_IDLE_MINUTES})`))!;
+export const sessionLive = (asOf = sql`now()`): SQL =>
+  and(gt(sessions.expiresAt, asOf), gte(sessions.lastSeenAt, sql`${asOf} - make_interval(mins => ${config().SESSION_IDLE_MINUTES})`))!;
+
+/** After a write lock, pin the account and the original session in the order credential changes use. */
+export async function requireMutationSession(tx: InTx, userId: string, sid: string): Promise<void> {
+  const [account] = await tx.select({ mustChangePassword: users.mustChangePassword }).from(users)
+    .where(and(eq(users.id, userId), eq(users.isActive, true))).for("share");
+  if (!account) throw new ApiError("unauthenticated");
+  // PostgreSQL now() is the start of the transaction, possibly before the write lock wait.
+  const [live] = await tx.select({ id: sessions.id }).from(sessions)
+    .where(and(eq(sessions.id, sid), eq(sessions.userId, userId), sessionLive(sql`clock_timestamp()`))).for("share");
+  if (!live) throw new ApiError("unauthenticated");
+  if (account.mustChangePassword) throw new ApiError("password_change_required");
+}
 
 const MINUTE_AGO = sql`now() - interval '60 seconds'`;
 

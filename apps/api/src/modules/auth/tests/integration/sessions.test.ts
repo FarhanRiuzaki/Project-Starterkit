@@ -8,7 +8,7 @@ import { userIdentities } from "../../../oauth";
 import { roles, userRoles } from "../../../rbac";
 import { users } from "../../../users";
 import { sessions } from "../../schema";
-import { createSession, deviceOf, endSession, endUserSessions, providersOf, resolveSession } from "../../sessions";
+import { createSession, deviceOf, endSession, endUserSessions, providersOf, requireMutationSession, resolveSession } from "../../sessions";
 
 beforeAll(resetData);
 
@@ -68,6 +68,22 @@ describe("sessions", () => {
     } finally {
       await db.update(users).set({ isActive: true }).where(eq(users.username, "admin"));
     }
+  });
+
+  it("mutation revalidation binds the session to its active owner and enforces idle expiry", async () => {
+    const session = (await resolveSession(await signIn("viewer")))!;
+    const other = (await resolveSession(await signIn("admin")))!;
+    const validate = (id: string) => db.transaction((tx) => requireMutationSession(tx, id, session.sid)).catch((error: unknown) => error);
+    expect(await validate(other.user.id)).toMatchObject({ code: "unauthenticated" });
+    await db.update(users).set({ isActive: false }).where(eq(users.id, session.user.id));
+    try {
+      expect(await validate(session.user.id)).toMatchObject({ code: "unauthenticated" });
+    } finally {
+      await db.update(users).set({ isActive: true }).where(eq(users.id, session.user.id));
+    }
+    expect(await validate(session.user.id)).toBeUndefined();
+    await db.update(sessions).set({ lastSeenAt: ago("121 minutes") }).where(eq(sessions.id, session.sid));
+    expect(await validate(session.user.id)).toMatchObject({ code: "unauthenticated" });
   });
 
   it("expired and idle sessions resolve null and their rows are gone", async () => {
