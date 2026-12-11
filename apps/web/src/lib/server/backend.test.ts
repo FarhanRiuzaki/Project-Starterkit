@@ -38,6 +38,42 @@ describe("backend", () => {
     expect(deadline).toHaveBeenLastCalledWith(10000);
   });
 
+  it("streams the last second of a ten-minute transfer even after a nine-second report handshake", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(AbortSignal, "timeout").mockImplementation(ms => {
+      const timer = new AbortController();
+      setTimeout(() => timer.abort(new DOMException("Body deadline", "TimeoutError")), ms);
+      return timer.signal;
+    });
+    const canceled = vi.fn();
+    let source!: ReadableStreamDefaultController<Uint8Array>;
+    fakeApi(async req => {
+      await new Promise<void>(resolve => setTimeout(resolve, 9000));
+      return new Response(new ReadableStream<Uint8Array>({
+        start(c) {
+          source = c;
+          req.signal.addEventListener("abort", () => { canceled(); c.error(req.signal.reason); }, { once: true });
+        },
+        cancel: canceled,
+      }), { headers: { "content-disposition": 'attachment; filename="fixture.csv"', "cache-control": "private, no-store" } });
+    });
+    const id = "f0000000-0000-4000-8000-000000000001";
+    const response = backend("/v1/spaces/" + id + "/reports/files/" + id + "/download");
+    await vi.advanceTimersByTimeAsync(9000);
+    const received = await response;
+    expect(received.headers.get("content-disposition")).toBe('attachment; filename="fixture.csv"');
+    expect(received.headers.get("cache-control")).toBe("private, no-store");
+    const reader = received.body!.getReader();
+    await vi.advanceTimersByTimeAsync(599999);
+    expect(canceled).not.toHaveBeenCalled();
+    source.enqueue(Uint8Array.of(42));
+    expect(await reader.read()).toEqual({ done: false, value: Uint8Array.of(42) });
+    const blocked = expect(reader.read()).rejects.toMatchObject({ name: "TimeoutError" });
+    await vi.advanceTimersByTimeAsync(1);
+    await blocked;
+    expect(canceled).toHaveBeenCalledTimes(1);
+  });
+
   it("GET notification streams outlive 10 seconds and browser disconnect aborts the upstream body", async () => {
     vi.useFakeTimers();
     const deadlines = vi.spyOn(AbortSignal, "timeout").mockImplementation(() => new AbortController().signal);

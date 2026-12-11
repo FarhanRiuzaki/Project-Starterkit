@@ -42,9 +42,16 @@ export async function backend(path: string, init: BackendInit = {}): Promise<Res
   const streaming = sse || download;
   const handshake = new AbortController();
   const handshakeTimer = streaming ? setTimeout(() => handshake.abort(), 10_000) : undefined;
-  const signal = AbortSignal.any([AbortSignal.timeout(download ? 600_000 : sse ? 360_000 : 10_000), handshake.signal,
+  const signal = AbortSignal.any([handshake.signal, ...(download ? [] : [AbortSignal.timeout(sse ? 360_000 : 10_000)]),
     ...(init.req?.signal ? [init.req.signal] : [])]);
-  const send = () => fetch(c.API_BASE_URL + path, { method, headers, body: init.body ?? null, signal, cache: "no-store", redirect: "manual" });
+  const send = async () => {
+    const res = await fetch(c.API_BASE_URL + path, { method, headers, body: init.body ?? null, signal, cache: "no-store", redirect: "manual" });
+    if (!download || !res.body) return res;
+    // Starting this pipe after headers gives the transfer its full allowance. Timeout or consumer
+    // cancellation cancels the upstream body; the fetch signal still carries browser disconnects.
+    const body = res.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>(), { signal: AbortSignal.timeout(600_000) });
+    return new Response(body, { status: res.status, statusText: res.statusText, headers: res.headers });
+  };
   try {
     try {
       return await send();

@@ -4,6 +4,7 @@ import type { ReportLine } from "@starterkit/shared/contracts/reports";
 import { REPORT_LIMITS as L } from "@starterkit/shared/reports";
 import { appDate } from "@starterkit/ui/lib/format";
 import type { InTx, Tx } from "../../kernel/db";
+import { enqueue, QUEUES } from "../../kernel/jobs";
 import { ApiError } from "../../kernel/errors";
 import { specHash } from "../../kernel/versions";
 import { spaces, withSpace } from "../spaces";
@@ -170,11 +171,12 @@ export async function makeReport(on: Tx, job: Job): Promise<void> {
     await scoped(async tx => {
       const [current] = await tx.select().from(files).where(filesWhere(job)).for("update");
       if (!current || current.attempt !== attempt || current.state !== "running") return;
-      // A worker shutdown releases the attempt for pg-boss redelivery under the original deadline.
+      // Even the last pg-boss delivery can be interrupted. Commit its successor with the release.
       const retry = job.signal?.aborted && Date.now() < deadline;
       await tx.update(files).set({ state: retry ? "queued" : "failed", error: retry ? null : error, heartbeatAt: null }).where(fence);
       await tx.delete(rows).where(rowsWhere(job, attempt));
-      if (!retry) await notifyReport(tx, f, "failed");
+      if (retry) await enqueue(QUEUES.reportMake, { spaceId: f.spaceId, fileId: f.id }, { key: f.id, tx });
+      else await notifyReport(tx, f, "failed");
     });
     const keep = await scoped(async tx => (await tx.select({ attempt: files.attempt, state: files.state }).from(files).where(filesWhere(job)))[0]);
     if (keep?.attempt !== attempt || keep.state !== "ready") await removeArtifact(f.spaceId, f.id, attempt);

@@ -1,4 +1,6 @@
 import { expect, it } from "bun:test";
+import { ensureQueues, QUEUE_OPTIONS, QUEUES, startWorker, boss } from "../../../../kernel/jobs";
+import { reportHandlers } from "../../worker";
 import { SQL } from "bun";
 import { drizzle } from "drizzle-orm/bun-sql";
 import { asAppRole } from "../../../../../test/helpers/app-role";
@@ -161,3 +163,51 @@ it("stages masked formula results before ordering and drops the entire attempt o
     expect(await withSpace({ spaceIds: [f.spaceId], userId: null }, tx => tx.select().from(reportWorkRows))).toHaveLength(0);
   } finally { await f.cleanup(); }
 });
+
+it("recovers an interrupted final pg-boss delivery under its original deadline", async () => {
+  const queue = QUEUES.reportMake, deliveries: string[] = [], interrupted = Promise.withResolvers<void>();
+  const starts: unknown[] = [];
+  const f = await fileFixture({ read: async tx => {
+    const [file] = await tx.select().from(reportFiles);
+    starts.push(file!.policyContext.startedAt);
+    if (starts.length === 1) await interrupted.promise;
+    return { rows: [{ id: "winner", values: { name: "Complete", username: "private", roleNames: "Member", active: true } }], next: null };
+  } });
+  let stop: (() => Promise<void>) | undefined;
+  try {
+    // resetData has removed previous test files; clear their pending jobs on this isolated test queue.
+    await (await boss()).deleteQueuedJobs(queue);
+    await ensureQueues({ ...QUEUE_OPTIONS, [queue]: { ...QUEUE_OPTIONS[queue], retryLimit: 0, expireInSeconds: 1 } });
+    await f.activate();
+    const queued = await f.request();
+    expect(queued.status).toBe(202);
+    const { id } = await queued.json() as { id: string };
+    const producer = await boss();
+    const [original] = await producer.findJobs(queue, { key: id });
+    expect(original).toMatchObject({ state: "created", retryLimit: 0, expireInSeconds: 1 });
+    await ensureQueues(); // Only the initial job has a one-second lifetime and no retry.
+    const handler = reportHandlers(db)[queue], scope = { spaceIds: [f.spaceId], userId: null };
+    stop = await startWorker({ [queue]: async job => {
+      if ((job.data as { fileId: string }).fileId !== id) return;
+      deliveries.push(job.id);
+      job.signal!.addEventListener("abort", () => interrupted.resolve(), { once: true });
+      await handler(job);
+    } }, { pollingSeconds: 0.5, superviseSeconds: 1, concurrency: { [queue]: 1 } });
+    let state: string | undefined;
+    for (const end = Date.now() + 6500; Date.now() < end; ) {
+      const [file] = await withSpace(scope, tx => tx.select({ state: reportFiles.state }).from(reportFiles).where(eq(reportFiles.id, id)));
+      state = file?.state;
+      if (state === "ready" || state === "failed") break;
+      await Bun.sleep(50);
+    }
+    expect(deliveries).toContain(original!.id);
+    expect((await producer.getJobById(queue, original!.id))).toMatchObject({ state: "failed", retryLimit: 0 });
+    expect(state).toBe("ready");
+    expect(new Set(deliveries).size).toBe(2);
+    expect(starts).toEqual([expect.any(Number), starts[0]]);
+    const response = await call("GET", f.base + "/files/" + id + "/download", { token: f.token });
+    expect(response.status).toBe(200);
+    const text = await response.text();
+    expect(text).toContain("Complete"); expect(text).not.toContain("private");
+  } finally { interrupted.resolve(); await stop?.(); await ensureQueues(); await f.cleanup(); }
+}, 15000);
