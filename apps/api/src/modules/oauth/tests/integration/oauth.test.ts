@@ -13,6 +13,7 @@ import { hashToken } from "../../../../kernel/crypto";
 import { db } from "../../../../kernel/db";
 import { activity, authLog } from "../../../audit";
 import { sessions } from "../../../auth";
+import { spaceMembers, spaces } from "../../../spaces";
 import { users } from "../../../users";
 import { providerKeys } from "../../providers";
 import { oauthStates, userIdentities } from "../../schema";
@@ -77,6 +78,32 @@ describe("mock provider (OAUTH_MOCK)", () => {
     expect(await sessionOf(old)).toBeUndefined();
     expect(await sessionOf((await r.json()).token)).toMatchObject({ user_id: await idOf("google") });
     expect(await count("sessions")).toBe(1);
+  });
+
+  it("an account switch completes on its first callback while a membership assignment waits for the incoming user", async () => {
+    const old = await signIn("admin"), target = await idOf("google");
+    const state = stateOf((await (await start("google", {}, old)).json()).url);
+    const spaceId = Bun.randomUUIDv7();
+    await db.insert(spaces).values({ id: spaceId, name: "Operations", code: "ops" });
+    // Hold the outgoing session until the callback has the incoming account and both operations are queued.
+    const holder = await holdTx(tx => tx.select({ id: sessions.id }).from(sessions).where(eq(sessions.tokenHash, hashToken(old))).for("update"));
+    try {
+      const switching = callback("google", { code: "mock", state });
+      expect(await lockWaiters(1, '%"sessions"%')).toBe(true);
+      const assigning = call("PUT", `/v1/spaces/${spaceId}/members/${target}`, { token: old, body: { roles: ["maker"] } });
+      const waitingOnAccount = await lockWaiters(1, '%from "users"%for share%');
+      await holder.commit();
+      const [switched, assigned] = await Promise.all([switching, assigning]);
+      expect(switched.status).toBe(200);
+      expect(await sessionOf((await switched.json()).token)).toMatchObject({ user_id: target });
+      expect(await sessionOf(old)).toBeUndefined();
+      expect(assigned.status).toBe(401);
+      expect(await db.$count(spaceMembers, eq(spaceMembers.spaceId, spaceId))).toBe(0);
+      expect(await db.$count(activity, eq(activity.action, "space.member_set"))).toBe(0);
+      expect(waitingOnAccount).toBe(true);
+    } finally {
+      await holder.rollback();
+    }
   });
 
   it("the 21st start from one client within a minute is 429 with Retry-After, and stores no state", async () => {

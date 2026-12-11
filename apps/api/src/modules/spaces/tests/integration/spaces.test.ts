@@ -192,6 +192,30 @@ describe("management session after the write lock", () => {
       .toEqual([401, "unauthenticated"]);
   });
 
+  it("membership assignment and bulk activation acquire both accounts in user-ID order", async () => {
+    const actor = await idOf("platform"), admin = await signIn("superadmin");
+    const target = "00000000-0000-4000-8000-000000000abc";
+    expect(target < actor).toBe(true);
+    await db.insert(users).values({ id: target, username: "first", name: "First", email: "first@example.com", isActive: false });
+    const holder = await holdTx(tx => tx.select({ id: users.id }).from(users).where(eq(users.id, target)).for("update"));
+    try {
+      const assigning = put(A, target.toUpperCase(), { roles: ["viewer"] }, sa);
+      expect(await lockWaiters(1, "%")).toBe(true);
+      // The later actor must still be available to a writer while membership waits on the first target.
+      const available = await db.transaction(tx => tx.select({ id: users.id }).from(users).where(eq(users.id, actor)).for("update", { skipLocked: true }));
+      const activating = call("POST", "/v1/users/bulk", { token: admin, body: { action: "activate", ids: [actor, target] } });
+      expect(await lockWaiters(2, "%")).toBe(true);
+      await holder.commit();
+      const [assigned, activated] = await Promise.all([assigning, activating]);
+      expect([assigned.status, activated.status]).toEqual([200, 200]);
+      expect(await rolesIn(A, target)).toEqual(["viewer"]);
+      expect(await db.select({ active: users.isActive }).from(users).where(eq(users.id, target))).toEqual([{ active: true }]);
+      expect(available).toEqual([{ id: actor }]);
+    } finally {
+      await holder.rollback();
+    }
+  });
+
   it("membership editing requires the original session even while another session of that manager stays live", async () => {
     const actor = await idOf("viewer"), target = await idOf("google");
     await member(A, actor, "space_admin");

@@ -237,7 +237,11 @@ export async function userSpacePage(userId: string, q: UserSpaceListQuery): Prom
 async function memberChange(tx: InTx, ctx: Ctx, spaceId: string, userId: string) {
   await xactLock(tx, "spaceAdmins");
   const space = await spaceRow(tx, spaceId);
-  const [user] = await tx.select(memberUser()).from(users).where(eq(users.id, userId));
+  // Bulk writes lock accounts in UUID order. Pin both before the actor's session:
+  // an OAuth account switch locks the incoming account before ending the outgoing session.
+  const accounts = await tx.select(memberUser()).from(users).where(inArray(users.id, [ctx.user.id, userId]))
+    .orderBy(users.id).for("share");
+  const user = accounts.find((account) => account.userId === userId.toLowerCase());
   if (!user) throw notFound("user");
   await requireManagement(tx, ctx, spaceId);
   const roles = await spaceRolesOf(tx, userId, spaceId);
