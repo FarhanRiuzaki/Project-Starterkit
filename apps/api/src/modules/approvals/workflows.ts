@@ -13,6 +13,8 @@ import { and, eq, ilike, inArray, isNull, max, sql } from "drizzle-orm";
 import { db, type InTx } from "../../kernel/db";
 import { ApiError, isUniqueViolation, notFound } from "../../kernel/errors";
 import { likeEscape, pageQuery, sortSql } from "../../kernel/pagination";
+import { xactLock } from "../../kernel/locks";
+import { assertWorkflowRoleReferences } from "./role-references";
 import { specHash } from "../../kernel/versions";
 import { recordActivity } from "../audit";
 import type { Ctx } from "../auth";
@@ -209,6 +211,7 @@ export async function discardWorkflowDraft(ctx: Ctx, id: string): Promise<Workfl
 /** POST /workflows/{id}/review/approve|reject. Publishing names the workflow after its new version. */
 export async function reviewWorkflowDraft(ctx: Ctx, id: string, b: ReviewVersionBody, how: "approve" | "reject"): Promise<WorkflowDetailDto> {
   await named(db.transaction(async (tx) => {
+    if (how === "approve") await xactLock(tx, "spaceAdmins");
     const w = await workflowOf(tx, id, true);
     const d = await draftOf(tx, id);
     const { blocked, overrideOnly } = reviewRule(ctx, d as VersionRow, canEdit(ctx), EDITORS);
@@ -225,6 +228,7 @@ export async function reviewWorkflowDraft(ctx: Ctx, id: string, b: ReviewVersion
       return;
     }
     if (w.archivedAt) throw new ApiError("invalid_state", "This workflow is archived. Its versions can't be published.");
+    await assertWorkflowRoleReferences(tx, spec.levels);
     await tx.update(workflowVersions).set({ status: "retired", updatedAt: sql`now()` }).where(and(eq(workflowVersions.workflowId, id), eq(workflowVersions.status, "published")));
     const [published] = await tx.update(workflowVersions).set({
       status: "published", decidedBy: ctx.user.id, decidedAt: sql`now()`, reviewComment: overrideOnly ? null : comment, overrideReason: overrideOnly ? comment : null, updatedAt: sql`now()`,

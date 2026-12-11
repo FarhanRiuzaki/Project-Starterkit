@@ -11,3 +11,4 @@ export {
 export { assertMaker, reviewCode, reviewRule, userNames, type VersionRow, versionDto, versionPeople } from "./versions";
 
 export { workflowNotifications } from "./notifications";
+export { assertRoleUnreferenced, assertWorkflowRoleReferences } from "./role-references";

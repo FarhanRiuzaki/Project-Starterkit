@@ -1,10 +1,7 @@
 // The /v1/users* logic, and the writes on users and recovery_codes that other modules make (auth: sign-in, 2FA step,
 // reset; me: own profile, password and 2FA; each one statement, or one transaction step of the caller's `tx`).
-// Every check that compares the actor with another user runs inside the transaction: a delete or deactivation first
-// takes the space-admin lock (spaces' assertNotLastSpaceAdmin: a member change holds it while share-locking a user row,
-// so it comes before any user row), then the target rows are locked (id order), then the roles the request names are
-// share-locked (bulk share-locks its one role before the rows), then the actor's permissions are read (never the
-// request's earlier ctx.perms), and last the Superadmin count takes its advisory lock.
+// Access changes take spaceAdmins before actor and target accounts (UUID order), then pin the requesting session
+// and recheck the route permission and the permissions being delegated. Superadmin counts use their own lock last.
 import {
   and, asc, desc, eq, exists, getTableColumns, ilike, inArray, isNotNull, isNull, lt, ne, or, sql, type SQLWrapper,
 } from "drizzle-orm";
@@ -24,11 +21,11 @@ import { countN, facetOf, likeEscape, one, pageQuery, sortSql } from "../../kern
 import { isUuid } from "../../kernel/parse";
 import { activity, recordActivity } from "../audit";
 import {
-  actorPermissions, createInvite, type Ctx, deleteUserTokens, endSession, endUserSessions, revokeTrustedDevice, revokeTrustedDevices, hashPassword, permsOf, providersOf, rolesOf, sessionLive,
+  actorPermissions, createInvite, type Ctx, deleteUserTokens, endSession, endUserSessions, revokeTrustedDevice, revokeTrustedDevices, hashPassword, mutationPermissions, permsOf, providersOf, rolesOf, sessionLive,
   sessions, toUserRow,
 } from "../auth";
 import { checkRoleGrant, grantRoles, inCatalogOrder, type RoleRef, revokeRoles, roles, rolesByName, rolesOfUser, userRoles } from "../rbac";
-import { assertNotLastSpaceAdmin } from "../spaces";
+import { assertManagersRemain } from "../spaces";
 import { bulk, canonical, checkPasswordOp, checkTargetRank, checkUserChange, SUPERADMIN, temporaryPassword, type UserChange } from "./rules";
 import { recoveryCodes, users } from "./schema";
 
@@ -222,23 +219,23 @@ async function otherSuperadmins(tx: Tx, userId: string): Promise<number> {
 }
 
 /** The actor's permissions, read now; 403 when `u` holds one the actor lacks (actor rank). */
-async function actorOver(tx: Tx, ctx: Ctx, u: UserRowDto): Promise<Set<PermissionName>> {
-  const actor = await actorPermissions(tx, ctx.user.id);
-  if (checkTargetRank(actor, u.permissions)) throw RANK();
-  return actor;
+async function actorOver(tx: InTx, ctx: Ctx, u: UserRowDto, permission?: PermissionName): Promise<Set<PermissionName>> {
+  const grants = permission ? await mutationPermissions(tx, ctx, permission) : await actorPermissions(tx, ctx.user.id);
+  if (checkTargetRank(grants, u.permissions)) throw RANK();
+  return grants;
 }
 
 /** The user `id`, row-locked (404 when missing), and the actor's permissions read after the lock (actor rank checked). */
-async function lockTarget(tx: Tx, ctx: Ctx, id: string): Promise<{ u: UserRowDto; actor: Set<PermissionName> }> {
-  const u = (await lockUsers(tx, [id])).get(id);
+async function lockTarget(tx: InTx, ctx: Ctx, id: string, permission?: PermissionName): Promise<{ u: UserRowDto; actor: Set<PermissionName> }> {
+  const u = (await lockUsers(tx, permission ? [ctx.user.id, id] : [id])).get(id.toLowerCase());
   if (!u) throw notFound("user");
-  return { u, actor: await actorOver(tx, ctx, u) };
+  return { u, actor: await actorOver(tx, ctx, u, permission) };
 }
 
 /** checkUserChange with the other active Superadmins counted under the Superadmin lock. */
 const userChange = (tx: Tx, ctx: Ctx, u: UserRowDto, change: UserChange) => checkUserChange(ctx.user.id, u, change, () => otherSuperadmins(tx, u.id));
 
-/** The space-admin lock, taken before any user row by a request that may delete or deactivate (see the top of this file). */
+/** Serialize membership authority and manager counts before any affected account or role row. */
 const lockSpaceAdmins = (tx: Tx) => xactLock(tx, "spaceAdmins");
 
 /** Why a change is refused: a code (its fixed copy), or the error itself when its message names more (the space). */
@@ -246,24 +243,27 @@ type Stop = ErrorCode | ApiError;
 const refusal = (s: Stop) => (s instanceof ApiError ? s : new ApiError(s));
 const stopCode = (s: Stop | null) => (s instanceof ApiError ? s.code : s);
 
-/** The `last_space_admin` error, naming the space, when `u` is active and its only active space_admin (under the space-admin lock). */
-const spaceAdminRule = async (tx: Tx, u: UserRowDto): Promise<Stop | null> => {
+/** The `last_space_admin` error, naming the space, when `u` is active and its only active member manager (under the space-admin lock). */
+const spaceAdminRule = async (tx: InTx, u: UserRowDto): Promise<Stop | null> => {
   if (!u.isActive) return null;
-  const e = await assertNotLastSpaceAdmin(tx, [u.id]).catch((e: unknown) => e);
-  if (e instanceof ApiError) return e;
-  if (e) throw e;
-  return null;
+  try {
+    await assertManagersRemain(tx, { inactiveUserIds: [u.id] });
+    return null;
+  } catch (e) {
+    if (e instanceof ApiError && e.code === "last_space_admin") return e;
+    throw e;
+  }
 };
 
 /** The rule for deleting a user: checkUserChange, then not the last active space_admin of a space. */
-const deleteRule = async (tx: Tx, ctx: Ctx, u: UserRowDto): Promise<Stop | null> =>
+const deleteRule = async (tx: InTx, ctx: Ctx, u: UserRowDto): Promise<Stop | null> =>
   (await userChange(tx, ctx, u, { kind: "delete" })) ?? spaceAdminRule(tx, u);
 
 /**
  * The rule for setting a user active or inactive (deactivating: not yourself, not the last active Superadmin, not the
  * last active space_admin of a space); PATCH isActive, /status and bulk share it.
  */
-const statusRule = async (tx: Tx, ctx: Ctx, u: UserRowDto, active: boolean): Promise<Stop | null> =>
+const statusRule = async (tx: InTx, ctx: Ctx, u: UserRowDto, active: boolean): Promise<Stop | null> =>
   active ? null : (await userChange(tx, ctx, u, { kind: "deactivate" })) ?? spaceAdminRule(tx, u);
 
 /**
@@ -298,9 +298,10 @@ export async function createUser(ctx: Ctx, b: CreateUserBody): Promise<UserDto> 
   const hash = b.password ? await hashPassword(b.password) : null;
   const token = b.invite ? randomToken() : null;
   const dto = await db.transaction(async (tx) => {
+    await lockSpaceAdmins(tx);
     const rs = canonical(b.roles, await rolesByName(tx, b.roles));
     if (!rs) throw UNKNOWN_ROLE();
-    roleGrantDenied(await actorPermissions(tx, ctx.user.id), rs);
+    roleGrantDenied(await mutationPermissions(tx, ctx, "user.create"), rs);
     const id = Bun.randomUUIDv7();
     const made = await tx.insert(users).values({ id, name: b.name, username: b.username, email: b.email, isActive: b.isActive, isLdap: b.isLdap, passwordHash: hash, mustChangePassword: hash !== null })
       .onConflictDoNothing().returning({ id: users.id });
@@ -342,12 +343,12 @@ async function matchingIds(tx: InTx, filter: BulkUserFilter): Promise<string[]> 
 export async function bulkUsers(ctx: Ctx, b: BulkUserBody): Promise<BulkResult> {
   const { action, role: roleName } = b;
   return db.transaction(async (tx) => {
-    if (action === "delete" || action === "deactivate") await lockSpaceAdmins(tx);
+    await lockSpaceAdmins(tx);
     const ids = b.filter ? await matchingIds(tx, b.filter) : [...new Set(b.ids)];
+    const found = await lockUsers(tx, [ctx.user.id, ...ids.filter(isUuid)]);
     const role = roleName === undefined ? undefined : (await rolesByName(tx, [roleName])).get(roleName.toLowerCase());
     if (action === "assignRole" && !role) throw new ApiError("bad_request", "This role doesn't exist. Pick a role from the list.");
-    const found = await lockUsers(tx, ids.filter(isUuid));
-    const actor = await actorPermissions(tx, ctx.user.id);
+    const actor = await mutationPermissions(tx, ctx, action === "delete" ? "user.delete" : "user.edit");
     const grant = role ? checkRoleGrant(actor, role) : null;
     const rule = async (u: UserRowDto): Promise<ErrorCode | null> => {
       if (action === "activate" || action === "deactivate") return stopCode(await statusRule(tx, ctx, u, action === "activate"));
@@ -384,11 +385,12 @@ const FIELDS = ["name", "username", "email", "roles"] as const;
  */
 export async function editUser(ctx: Ctx, id: string, b: UpdateUserBody): Promise<UserDto> {
   return db.transaction(async (tx) => {
-    if (b.isActive === false) await lockSpaceAdmins(tx);
-    const u = (await lockUsers(tx, [id])).get(id);
+    const accessChange = b.roles !== undefined || b.isActive !== undefined;
+    if (accessChange) await lockSpaceAdmins(tx);
+    const u = (await lockUsers(tx, accessChange ? [ctx.user.id, id] : [id])).get(id.toLowerCase());
     if (!u) throw notFound("user");
     const rs = b.roles ? canonical(b.roles, await rolesByName(tx, b.roles)) : undefined; // share-locks the roles named
-    const actor = await actorOver(tx, ctx, u); // after the role locks: a role edit committed meanwhile counts
+    const actor = await actorOver(tx, ctx, u, accessChange ? "user.edit" : undefined); // after the role locks: a role edit committed meanwhile counts
     if (rs === null) throw UNKNOWN_ROLE();
     if ((b.username !== undefined || b.email !== undefined) && (await duplicateOf(tx, b.username, b.email, id))) throw DUPLICATE();
     // Compared by id with the roles held now: a rename since `u` was read changes nothing here.
@@ -434,7 +436,7 @@ export async function editUser(ctx: Ctx, id: string, b: UpdateUserBody): Promise
 export async function removeUser(ctx: Ctx, id: string): Promise<void> {
   await db.transaction(async (tx) => {
     await lockSpaceAdmins(tx);
-    const { u } = await lockTarget(tx, ctx, id);
+    const { u } = await lockTarget(tx, ctx, id, "user.delete");
     const stop = await deleteRule(tx, ctx, u);
     if (stop) throw refusal(stop);
     await deleteUser(tx, ctx, u);
@@ -463,8 +465,8 @@ export async function resetUserPassword(ctx: Ctx, id: string): Promise<string> {
 /** Activate or deactivate (the same rule and activity as PATCH isActive). Deactivating ends the user's sessions. */
 export async function setUserStatus(ctx: Ctx, id: string, active: boolean): Promise<UserDto> {
   return db.transaction(async (tx) => {
-    if (!active) await lockSpaceAdmins(tx);
-    const { u } = await lockTarget(tx, ctx, id);
+    await lockSpaceAdmins(tx);
+    const { u } = await lockTarget(tx, ctx, id, "user.edit");
     const stop = await statusRule(tx, ctx, u, active);
     if (stop) throw refusal(stop);
     await applyStatus(tx, ctx, u, active);

@@ -91,6 +91,14 @@ export async function actorPermissions(tx: Tx, userId: string): Promise<Set<Perm
   return new Set(rows.map((r) => r.p as PermissionName));
 }
 
+/** Recheck the exact session and the route permission after an access-changing operation's locks. */
+export async function mutationPermissions(tx: InTx, ctx: Pick<AuthUser, "user" | "sid">, permission: PermissionName) {
+  await requireMutationSession(tx, ctx.user.id, ctx.sid);
+  const grants = await actorPermissions(tx, ctx.user.id);
+  if (!grants.has(permission)) throw new ApiError("forbidden");
+  return grants;
+}
+
 /** SQL: a `sessions` row has not ended (SESSION_TTL_HOURS since sign-in, SESSION_IDLE_MINUTES since its last request). */
 export const sessionLive = (asOf = sql`now()`): SQL =>
   and(gt(sessions.expiresAt, asOf), gte(sessions.lastSeenAt, sql`${asOf} - make_interval(mins => ${config().SESSION_IDLE_MINUTES})`))!;

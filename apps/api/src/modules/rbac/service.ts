@@ -5,16 +5,17 @@ import { and, type Column, eq, ilike, inArray, like, or, type SQL, sql } from "d
 import type { FacetsDto, Page } from "@starterkit/shared/contracts/common";
 import {
   CATALOG_MAX, type CreatePermissionsResult, type CreateRoleBody, PERMISSION_ROLES_SHOWN, type PermissionDto, type PermissionListQuery, type RoleDetailDto, type RoleDto,
-  type RoleListQuery, type RoleOption, type RoleOptionQuery, type UpdateRoleBody,
+  type RoleImpactDto, type RoleListQuery, type RoleOption, type RoleOptionQuery, type UpdateRoleBody,
 } from "@starterkit/shared/contracts/rbac";
 import { withViews } from "@starterkit/shared/permissions";
-import { db, type Tx } from "../../kernel/db";
+import { db, type InTx, type Tx } from "../../kernel/db";
 import { ApiError, isUniqueViolation, notFound } from "../../kernel/errors";
 import { xactLock } from "../../kernel/locks";
 import { countN, facetOf, likeEscape, one, pageQuery, sortSql } from "../../kernel/pagination";
 import { recordActivity } from "../audit";
-import { actorPermissions, type Ctx } from "../auth";
-import { isSpaceRole, spaceMembers } from "../spaces";
+import { assertRoleUnreferenced } from "../approvals";
+import { mutationPermissions, type Ctx } from "../auth";
+import { assertManagersRemain, spaceMembers } from "../spaces";
 import { checkPermissionGrant, checkRoleChange, inCatalogOrder, permissionDelta } from "./rules";
 import { permissions, rolePermissions, roles, userRoles } from "./schema";
 
@@ -127,9 +128,10 @@ async function inCatalog(tx: Tx, names: readonly string[]): Promise<void> {
 export async function createRole(ctx: Ctx, b: CreateRoleBody): Promise<RoleDto> {
   const perms = inCatalogOrder([...withViews(b.permissions)]);
   return db.transaction(async (tx) => {
+    await xactLock(tx, "spaceAdmins");
     await inCatalog(tx, perms);
     // The actor's permissions are read now, not taken from the request's start: a revoke committed since must count.
-    if (checkPermissionGrant(await actorPermissions(tx, ctx.user.id), perms)) {
+    if (checkPermissionGrant(await mutationPermissions(tx, ctx, "role.create"), perms)) {
       throw new ApiError("forbidden", "Your role doesn't hold every permission you picked. Leave those out, or ask an administrator who has them.");
     }
     const id = Bun.randomUUIDv7();
@@ -139,7 +141,7 @@ export async function createRole(ctx: Ctx, b: CreateRoleBody): Promise<RoleDto> 
       throw isUniqueViolation(e) ? DUPLICATE() : e; // the only unique key a new id can hit is lower(name)
     }
     if (perms.length) await tx.insert(rolePermissions).values(perms.map((permission) => ({ roleId: id, permission })));
-    await recordActivity(tx, ctx, { action: "role.create", target: { type: "role", id, label: b.name }, after: { name: b.name, added: perms, removed: [] } });
+    await recordActivity(tx, ctx, { action: "role.create", target: { type: "role", id, label: b.name }, after: { key: id, name: b.name, added: perms, removed: [] } });
     return (await roleById(id, tx))!;
   });
 }
@@ -151,6 +153,44 @@ async function lockRole(tx: Tx, id: string): Promise<{ id: string; key: string; 
   return r;
 }
 
+/** Resolve a PATCH against the current role. Both preview and save acquire the same locks. */
+async function roleEdit(tx: InTx, ctx: Ctx, id: string, b: UpdateRoleBody) {
+  await xactLock(tx, "spaceAdmins");
+  const r = await lockRole(tx, id);
+  const grants = await mutationPermissions(tx, ctx, "role.edit");
+  const stop = checkRoleChange(r, "edit", 0);
+  if (stop) throw new ApiError(stop);
+  const current = (await tx.select({ p: rolePermissions.permission }).from(rolePermissions).where(eq(rolePermissions.roleId, id))).map((x) => x.p);
+  // Read after the lock: a PATCH of the actor's own role that committed first is seen here.
+  const { name = r.name, add = [], remove = [] } = b;
+  await inCatalog(tx, add);
+  const { toAdd, toRemove } = permissionDelta(current, add, remove);
+  if (checkPermissionGrant(grants, [...add, ...remove, ...toAdd, ...toRemove])) {
+    throw new ApiError("forbidden", "You can only add or remove permissions your own role holds. Ask an administrator who has them.");
+  }
+  const nextPermissions = [...current.filter(p => !toRemove.includes(p)), ...toAdd];
+  return { r, name, toAdd, toRemove, nextPermissions };
+}
+
+async function assertEditAllowed(tx: InTx, ctx: Ctx, edit: Awaited<ReturnType<typeof roleEdit>>) {
+  if (edit.toRemove.includes("member.manage")) await assertManagersRemain(tx, { roleId: edit.r.id, nextPermissions: edit.nextPermissions });
+  if (edit.name.toLowerCase() !== edit.r.name.toLowerCase()) await assertRoleUnreferenced(tx, ctx.user.id, edit.r, false);
+}
+
+export async function roleImpact(ctx: Ctx, id: string, body: UpdateRoleBody): Promise<RoleImpactDto> {
+  return db.transaction(async tx => {
+    const edit = await roleEdit(tx, ctx, id, body);
+    const { memberCount, spaceCount } = (await roleById(id, tx))!;
+    try {
+      await assertEditAllowed(tx, ctx, edit);
+      return { memberCount, spaceCount, blocked: false };
+    } catch (e) {
+      if (e instanceof ApiError && (e.code === "last_space_admin" || e.code === "role_in_use")) return { memberCount, spaceCount, blocked: true };
+      throw e;
+    }
+  });
+}
+
 /**
  * Rename and/or apply `add` / `remove` to the role's current permissions; a module's view stays while any other action
  * of it is on (withViews). Superadmin is locked. No escalation: every permission asked to be added or removed, and any
@@ -159,19 +199,9 @@ async function lockRole(tx: Tx, id: string): Promise<{ id: string; key: string; 
  */
 export async function updateRole(ctx: Ctx, id: string, b: UpdateRoleBody): Promise<RoleDetailDto> {
   return db.transaction(async (tx) => {
-    // The row lock queues PATCHes of one role, so the view rule sees the set the previous one left; the changes
-    // themselves are INSERT … ON CONFLICT DO NOTHING / DELETE of just the difference, never a rewrite of the set.
-    const r = await lockRole(tx, id);
-    const stop = checkRoleChange(r, "edit", 0);
-    if (stop) throw new ApiError(stop);
-    const current = (await tx.select({ p: rolePermissions.permission }).from(rolePermissions).where(eq(rolePermissions.roleId, id))).map((x) => x.p);
-    // Read after the lock: a PATCH of the actor's own role that committed first is seen here.
-    const { name = r.name, add = [], remove = [] } = b;
-    await inCatalog(tx, add);
-    const { toAdd, toRemove } = permissionDelta(current, add, remove);
-    if (checkPermissionGrant(await actorPermissions(tx, ctx.user.id), [...add, ...remove, ...toAdd])) {
-      throw new ApiError("forbidden", "You can only add or remove permissions your own role holds. Ask an administrator who has them.");
-    }
+    const edit = await roleEdit(tx, ctx, id, b);
+    const { r, name, toAdd, toRemove } = edit;
+    await assertEditAllowed(tx, ctx, edit);
     if (name === r.name && !toAdd.length && !toRemove.length) return (await roleDetail(id, tx))!;
     if (name !== r.name) {
       try {
@@ -187,24 +217,26 @@ export async function updateRole(ctx: Ctx, id: string, b: UpdateRoleBody): Promi
     const removed = toRemove.length
       ? done(await tx.delete(rolePermissions).where(and(eq(rolePermissions.roleId, id), inArray(rolePermissions.permission, toRemove))).returning({ p: rolePermissions.permission }))
       : [];
-    await recordActivity(tx, ctx, { action: "role.update", target: { type: "role", id, label: name }, before: { name: r.name }, after: { name, added, removed } });
+    await recordActivity(tx, ctx, { action: "role.update", target: { type: "role", id, label: name }, before: { key: r.key, name: r.name }, after: { key: r.key, name, added, removed } });
     return (await roleDetail(id, tx))!;
   });
 }
 
-/** Deletes an unused role. The legacy membership API still depends on the four preset keys. */
+/** Deletes a role after checking global assignments, space assignments and live approval selectors. */
 export async function deleteRole(ctx: Ctx, id: string): Promise<void> {
   await db.transaction(async (tx) => {
-    // The lock also holds back a concurrent assignment (its foreign key check needs a share lock on this row).
+    await xactLock(tx, "spaceAdmins");
     const r = await lockRole(tx, id);
+    await mutationPermissions(tx, ctx, "role.delete");
     const stop = checkRoleChange(r, "delete", await tx.$count(userRoles, eq(userRoles.roleId, id)));
     if (stop) throw new ApiError(stop);
-    if (await tx.$count(spaceMembers, eq(spaceMembers.role, r.key))) throw new ApiError("role_in_use");
-    if (isSpaceRole(r.key)) throw new ApiError("role_in_use", "This role is required by the space membership settings.");
+    if (r.key === "space_admin") throw new ApiError("role_in_use", "This role is required for creating spaces. You can edit its name and permissions.");
+    if (await tx.$count(spaceMembers, eq(spaceMembers.role, r.key))) throw new ApiError("role_in_use", "Members still hold this role in a space. Reassign them first.");
+    await assertRoleUnreferenced(tx, ctx.user.id, r, true);
     const perms = (await tx.select({ p: rolePermissions.permission }).from(rolePermissions)
       .innerJoin(permissions, eq(permissions.name, rolePermissions.permission)).where(eq(rolePermissions.roleId, id)).orderBy(permissions.position)).map((x) => x.p);
     await tx.delete(roles).where(eq(roles.id, id));
-    await recordActivity(tx, ctx, { action: "role.delete", target: { type: "role", id, label: r.name }, before: { name: r.name, permissions: perms } });
+    await recordActivity(tx, ctx, { action: "role.delete", target: { type: "role", id, label: r.name }, before: { key: r.key, name: r.name, permissions: perms } });
   });
 }
 
@@ -243,7 +275,7 @@ export type RoleRef = { id: string; name: string; permissions: string[] };
 /**
  * Roles matching `where` with their permissions, A–Z. The rows are share-locked first, in a statement of their own: a
  * role edit or delete in progress finishes before the read (a deleted role is then simply missing), and none starts
- * until this transaction ends. Role routes never wait on user rows or the Superadmin lock, so this can't deadlock.
+ * until this transaction ends.
  */
 async function lockedRoles(tx: Tx, where: SQL): Promise<RoleRef[]> {
   await tx.select(one).from(roles).where(where).for("share");

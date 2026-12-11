@@ -14,6 +14,7 @@ import { type Group, groupNeeds, type Level, levelLabel, needText, type RequestS
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db, type InTx } from "../../kernel/db";
 import { ApiError, isUniqueViolation, notFound } from "../../kernel/errors";
+import { xactLock } from "../../kernel/locks";
 import { recordActivity } from "../audit";
 import type { Ctx } from "../auth";
 import { rolePermissions, roles, userRoles } from "../rbac";
@@ -106,6 +107,7 @@ export async function requestApproval(tx: InTx, ctx: Ctx, r: { module: string; k
   const [b] = await tx.select({ spec: approvalBindings.spec }).from(approvalBindings).where(and(eq(approvalBindings.module, r.module), eq(approvalBindings.kind, r.kind))).for("share");
   const picked = b ? pick(b.spec as BindingSpec, r.context) : null;
   if (!picked) return null;
+  await xactLock(tx, "spaceAdmins");
   const live = await liveVersion(tx, picked.workflowId);
   if (!live) throw new ApiError("invalid_state", `${def.label} needs approval, but the workflow its rule “${picked.rule}” picks has no live version. Ask a workflow manager to fix the binding.`);
   const me = new Set([ctx.user.id]);

@@ -95,7 +95,7 @@ describe("GET /v1/spaces", () => {
     const app = api().use(guard).get("/v1/spaces/:spaceId/data", ({ ctx }) => [...ctx.space!.can], { guard: { space: "member.inspect" } });
     const read = (id: string, t = token) => request(app, `/v1/spaces/${id}/data`, { headers: { "X-Internal-Token": process.env.INTERNAL_API_TOKEN!, Authorization: `Bearer ${t}` } });
     expect(await (await read(A)).json()).toEqual(["member.inspect"]);
-    // A preset-only editor cannot inadvertently strip an existing custom membership.
+    // The global actor cannot remove member.inspect, which its roles do not grant.
     expect((await put(A, viewer, { roles: ["maker"] }, sa)).status).toBe(403);
     expect((await del(A, viewer, sa)).status).toBe(403);
     expect((await read(B)).status).toBe(403);
@@ -128,10 +128,11 @@ describe("GET /v1/spaces", () => {
     }
   });
 
-  it("rejects custom assignment keys before looking up the target", async () => {
+  it("checks a well-formed role key against the catalog after finding the target", async () => {
     const custom = Bun.randomUUIDv7();
     const response = await put(A, Bun.randomUUIDv7(), { roles: ["maker", custom] }, sa);
-    expect(response.status).toBe(400);
+    expect(response.status).toBe(404);
+    expect((await put(A, await idOf("google"), { roles: [custom] }, sa)).status).toBe(400);
     expect(await acts()).toEqual([]);
   });
 
@@ -197,6 +198,7 @@ describe("management session after the write lock", () => {
     const target = "00000000-0000-4000-8000-000000000abc";
     expect(target < actor).toBe(true);
     await db.insert(users).values({ id: target, username: "first", name: "First", email: "first@example.com", isActive: false });
+    await member(A, await idOf("google"), "space_admin");
     const holder = await holdTx(tx => tx.select({ id: users.id }).from(users).where(eq(users.id, target)).for("update"));
     try {
       const assigning = put(A, target.toUpperCase(), { roles: ["viewer"] }, sa);
@@ -257,7 +259,10 @@ describe("POST /v1/spaces and PATCH /v1/spaces/:spaceId", () => {
     }
     const dup = await call("POST", "/v1/spaces", { token: sa, body: { code: "FINANCE", name: "Other" } });
     expect([dup.status, await code(dup)]).toEqual([409, "duplicate"]);
-    expect(await acts()).toEqual([{ action: "space.create", targetType: "space", targetId: s.id, before: null, after: expect.objectContaining({ code: "legal" }) }]);
+    expect(await acts()).toMatchObject([
+      { action: "space.create", targetId: s.id, before: null, after: { code: "legal" } },
+      { action: "space.member_set", targetId: s.id, after: { user: { id: await idOf("platform") }, roles: ["space_admin"], roleNames: ["Space admin"] } },
+    ]);
   });
 
   it("PATCH: space_admin or space.manage; changed fields only in the entry; nothing to change = no entry", async () => {
@@ -279,7 +284,7 @@ describe("members", () => {
   it("a viewer of space A gets 403 on PUT member in space A; a space_admin gets 200 and an activity entry space.member_set", async () => {
     const [viewer, google, apple] = [await idOf("viewer"), await idOf("google"), await idOf("apple")];
     await member(A, viewer, "viewer");
-    await member(A, google, "space_admin");
+    await member(A, google, ...SPACE_ROLES);
     const r403 = await put(A, apple, { roles: ["maker"] }, await signIn("viewer"));
     expect([r403.status, await code(r403)]).toEqual([403, "forbidden"]);
     expect(await rolesIn(A, apple)).toEqual([]);
@@ -292,8 +297,8 @@ describe("members", () => {
     expect(await rolesIn(A, apple)).toEqual(["checker"]);
     expect((await put(A, apple, { roles: ["checker"] }, g)).status).toBe(200); // same set: no entry
     expect(await acts()).toEqual([
-      { action: "space.member_set", targetType: "space", targetId: A, before: { user: { id: apple, name: "Apple User" }, roles: [] }, after: { user: { id: apple, name: "Apple User" }, roles: ["maker", "viewer"] } },
-      { action: "space.member_set", targetType: "space", targetId: A, before: { user: { id: apple, name: "Apple User" }, roles: ["maker", "viewer"] }, after: { user: { id: apple, name: "Apple User" }, roles: ["checker"] } },
+      { action: "space.member_set", targetType: "space", targetId: A, before: { user: { id: apple, name: "Apple User" }, roles: [], roleNames: [] }, after: { user: { id: apple, name: "Apple User" }, roles: ["maker", "viewer"], roleNames: ["Space maker", "Space viewer"] } },
+      { action: "space.member_set", targetType: "space", targetId: A, before: { user: { id: apple, name: "Apple User" }, roles: ["maker", "viewer"], roleNames: ["Space maker", "Space viewer"] }, after: { user: { id: apple, name: "Apple User" }, roles: ["checker"], roleNames: ["Space checker"] } },
     ]);
     // a space_admin of A is nobody in B
     expect((await put(B, apple, { roles: ["viewer"] }, g)).status).toBe(403);
@@ -329,7 +334,7 @@ describe("members", () => {
     const r = await del(A, viewer, sa);
     expect(r.status).toBe(200);
     expect((await get(`/v1/spaces/${A}/members`, t)).status).toBe(403);
-    expect(await acts()).toEqual([{ action: "space.member_remove", targetType: "space", targetId: A, before: { user: { id: viewer, name: "Viewer User" }, roles: ["viewer"] }, after: null }]);
+    expect(await acts()).toEqual([{ action: "space.member_remove", targetType: "space", targetId: A, before: { user: { id: viewer, name: "Viewer User" }, roles: ["viewer"], roleNames: ["Space viewer"] }, after: null }]);
     expect((await del(A, viewer, sa)).status).toBe(404); // no longer a member
   });
 
@@ -561,7 +566,7 @@ describe("the space guard: roles without a row lock, archived spaces", () => {
 
   it("an archived space: a data change is 409 space_archived before the handler; reads, management routes and unarchiving still work", async () => {
     const viewer = await idOf("viewer");
-    await member(A, viewer, "maker", "space_admin");
+    await member(A, viewer, "maker", "space_admin", "viewer");
     const t = await signIn("viewer");
     const { ran, go } = dataRoutes();
     expect((await go("POST", t)).status).toBe(200);

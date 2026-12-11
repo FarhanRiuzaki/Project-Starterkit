@@ -7,11 +7,7 @@ import { CreateSpaceBody, SetSpaceMemberBody, SpaceCandidateListQuery, SpaceList
 import { ANY_MEMBER, SPACE_ACTION } from "@starterkit/shared/spaces";
 import { body, idParam } from "../../kernel/parse";
 import { guard } from "../auth";
-import { isSpaceRole } from "./rules";
 import { candidatePage, createSpace, memberPage, removeMember, setMember, spaceDetail, spacePage, updateSpace, userSpacePage } from "./service";
-
-// Custom keys are reserved in the shared contract until membership delegation supports them.
-const LegacySetSpaceMemberBody = SetSpaceMemberBody.refine((b) => b.roles.every(isSpaceRole), "Choose a supported space role.");
 
 /** The routes of /v1/spaces* and the user's spaces. */
 export const spacesController = () =>
@@ -32,7 +28,7 @@ export const spacesController = () =>
     /** The app's users, each marked when already a member: who the Members screen can add. */
     .get("/v1/spaces/:spaceId/candidates", ({ ctx, query }) => candidatePage(ctx.space!.id, query), { query: SpaceCandidateListQuery, guard: { space: SPACE_ACTION.manageMembers, or: "space.manage" } })
     .put("/v1/spaces/:spaceId/members/:userId", async (c) => {
-      const b = await body(c, LegacySetSpaceMemberBody);
+      const b = await body(c, SetSpaceMemberBody);
       return setMember(c.ctx, c.ctx.space!.id, idParam(c.params.userId, "user"), b);
     }, { guard: { space: SPACE_ACTION.manageMembers, or: "space.manage" } })
     .delete("/v1/spaces/:spaceId/members/:userId", async ({ ctx, params }) => {

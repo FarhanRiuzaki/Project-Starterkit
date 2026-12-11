@@ -38,6 +38,9 @@ describe("forward (app/api/[...path])", () => {
         expect((await errorOf(r)).code).toBe("csrf");
       }
     }
+    const impact = await at("/api/roles/00000000-0000-4000-8000-000000000001/impact", { method: "POST" });
+    expect(impact.status).toBe(403);
+    expect((await errorOf(impact)).code).toBe("csrf");
     expect(seen).toEqual([]);
     expect((await at("/api/users", { method: "POST", headers: { "x-csrf-token": TEST_CSRF } })).status).toBe(200);
     expect((await at("/api/users", { method: "HEAD" })).status).toBe(200); // a read: no token needed

@@ -62,12 +62,15 @@ Dashboard and both audit GET endpoints accept either an inclusive calendar pair 
   to read the space and its members, `space.manage` to change them): that gives no access to the space's data. A
   `spaceId` that is not a UUID is 404 before the roles are read, after the 401. In an archived space a change on a data
   route (including one that requires both a scoped and an app permission) is 409 `space_archived` after the 403; reads and the space's own
-  management rows (`PATCH /api/spaces/{spaceId}`, members) still work, so a space admin can reactivate it. `PUT
-  …/members/{userId}` and `DELETE` re-read the caller's right to manage members inside the change, and refuse to leave a
-  space without an active `space_admin` (409 `last_space_admin`, also for a PUT that drops the role; an inactive
-  account's `space_admin` role does not count); two such changes run one after the other. Deleting or deactivating the
-  only active `space_admin` of a space through `/api/users*` is 409 `last_space_admin` too, its message naming the
-  space ("… of Finance (finance) …"; bulk skips that user with the code), under the same lock. A code may be sent in
+  management rows (`PATCH /api/spaces/{spaceId}`, members) still work, so a space admin can reactivate it.
+- Membership writes recheck the caller's delegation authority under the same transaction lock as role edits and
+  deactivation. A local manager can add and remove only role keys they hold in this space. A global `space.manage`
+  holder may delegate unlocked roles. The scoped permissions on every added or removed role must fit the grants
+  from the actor's global roles (with `space.manage`) or this space's memberships (with `member.manage`).
+- The first member of an empty space must be active and hold `member.manage`. Membership changes, user deletion
+  or deactivation, and role permission edits that would remove the last active member with this permission return
+  409 `last_space_admin`. Bulk user actions skip the affected user. Global administrators can repair a managerless space.
+- A code may be sent in
   any letter case (the schema shows the stored form); it is stored in lower case and unique. A space's own data lives
   in tables with row level security (`space_visible(space_id)`, `apps/api/drizzle/0007_space_rls.sql`), read through
   `withSpace` only.
@@ -231,9 +234,9 @@ only: the stored snapshots, JSON DTO, CSV column order, filters and formula-safe
 | `user.reset_password` | Password reset by admin | user | – | – (the temporary password is never recorded) |
 | `user.session_end` | User session ended | user | – | `{ session: device }` |
 | `user.device_revoke` | User trusted device removed | user | – | `{ device: label }` |
-| `role.create` | Role created | role | – | `{ name, added: permissions, removed: [] }` |
-| `role.update` | Role updated | role | `{ name }` (before) | `{ name, added, removed }` (effective change only) |
-| `role.delete` | Role deleted | role | `{ name, permissions }` | – |
+| `role.create` | Role created | role | – | `{ key, name, added: permissions, removed: [] }` |
+| `role.update` | Role updated | role | `{ key, name }` (before) | `{ key, name, added, removed }` (effective change only) |
+| `role.delete` | Role deleted | role | `{ key, name, permissions }` | – |
 | `permission.create` | Permissions added | permission (id and label: the new names, comma-joined) | – | `{ created: names }` |
 | `me.update` | Profile updated | user (self) | `{ name, email }` | `{ name, email }` |
 | `me.password` | Own password changed | user (self) | – | – |
@@ -249,8 +252,8 @@ only: the stored snapshots, JSON DTO, CSV column order, filters and formula-safe
 | `project.delete` | Project deleted | project | the project ([ProjectDto](schemas/ProjectDto.json)) | – |
 | `space.create` | Space created | space | – | the new space ([SpaceDto](schemas/SpaceDto.json)) |
 | `space.update` | Space updated | space | changed fields only, of `name`, `status` | the same fields, new values |
-| `space.member_set` | Space roles set | space | `{ user: { id, name }, roles }` (`[]` for a new member) | `{ user: { id, name }, roles }` |
-| `space.member_remove` | Space member removed | space | `{ user: { id, name }, roles }` | – |
+| `space.member_set` | Space roles set | space | `{ user: { id, name }, roles, roleNames }` (`[]` for a new member) | `{ user: { id, name }, roles, roleNames }` |
+| `space.member_remove` | Space member removed | space | `{ user: { id, name }, roles, roleNames }` | – |
 | `workflow.create` | Workflow created | workflow | – | `{ name, levels }` (levels: how many) |
 | `workflow.save` | Workflow draft saved | workflow | – | `{ version, levels }`; a new draft: `{ version, from }` (the live version it copies) |
 | `workflow.submit` | Workflow sent for approval | workflow | – | `{ version }` |
@@ -400,18 +403,19 @@ endpoint adds to the guard's 401/403 and the 400 for an invalid body or query.
 | GET | `/api/integrations/calls/{id}` | `integration.view` | none | [ConnectorCallDto](schemas/ConnectorCallDto.json) (masked request and response) | `not_found` |
 | POST | `/api/integrations/calls/{id}/reveal` | `integration.debug` | none (writes `integration.call_reveal`) | [ConnectorCallFullDto](schemas/ConnectorCallFullDto.json) (never the client secret or a whole token) | `not_found`, `invalid_state` (cleared after `CALL_LOG_FULL_RETENTION_DAYS`) |
 | GET | `/api/spaces` | Signed in (every space with `space.view`, else the caller's own; a Superadmin every space with every role) | [SpaceListQuery](schemas/SpaceListQuery.json) | [SpacePage](schemas/SpacePage.json) (rows are [SpaceRowDto](schemas/SpaceRowDto.json): the space plus the caller's role keys, aligned `roleNames`, and effective `can`) | none |
-| POST | `/api/spaces` | `space.manage` | [CreateSpaceBody](schemas/CreateSpaceBody.json) (no members yet) | 201 [SpaceDto](schemas/SpaceDto.json) | `duplicate` (a space of that code, any case) |
+| POST | `/api/spaces` | `space.manage` | [CreateSpaceBody](schemas/CreateSpaceBody.json) (the creator receives the dedicated `space_admin` role) | 201 [SpaceDto](schemas/SpaceDto.json) | `duplicate` (a space of that code, any case), `invalid_state` (the manager role is unavailable or cannot be delegated) |
 | GET | `/api/spaces/{spaceId}` | any role in the space, or `space.view` | none | [SpaceRowDto](schemas/SpaceRowDto.json) (role keys, aligned `roleNames`, and effective `can`; role keys are empty for a non-member) | `not_found` |
 | PATCH | `/api/spaces/{spaceId}` | `member.manage` in the space, or global `space.manage` | [UpdateSpaceBody](schemas/UpdateSpaceBody.json) (nothing to change = no entry) | [SpaceDto](schemas/SpaceDto.json) | `not_found` |
 | GET | `/api/spaces/{spaceId}/members` | any role in the space, or `space.view` | [SpaceMemberListQuery](schemas/SpaceMemberListQuery.json) | [SpaceMemberPage](schemas/SpaceMemberPage.json) | `not_found` |
 | GET | `/api/spaces/{spaceId}/candidates` | `member.manage` in the space, or global `space.manage` | [SpaceCandidateListQuery](schemas/SpaceCandidateListQuery.json) (`q` matches name or username) | [SpaceCandidatePage](schemas/SpaceCandidatePage.json) (every user of the app; `member` = already in the space) | `not_found` |
-| PUT | `/api/spaces/{spaceId}/members/{userId}` | `member.manage` in the space, or global `space.manage` | [SetSpaceMemberBody](schemas/SetSpaceMemberBody.json) (replaces the user's roles in the space; accepts `space_admin`, `maker`, `checker`, and `viewer`; the same set writes no activity) | [SpaceMemberDto](schemas/SpaceMemberDto.json) | `bad_request` (unsupported role key), `not_found` (space or user), `last_space_admin` |
+| PUT | `/api/spaces/{spaceId}/members/{userId}` | `member.manage` in the space, or global `space.manage` | [SetSpaceMemberBody](schemas/SetSpaceMemberBody.json) (one or more distinct, existing unlocked role keys, including custom roles. The same set writes no activity) | [SpaceMemberDto](schemas/SpaceMemberDto.json) | `bad_request` (unknown, locked or repeated role key), `forbidden` (delegation), `not_found` (space or user), `last_space_admin` |
 | DELETE | `/api/spaces/{spaceId}/members/{userId}` | `member.manage` in the space, or global `space.manage` | none | [OkDto](schemas/OkDto.json) | `not_found` (space, user or not a member), `last_space_admin` |
 | GET | `/api/roles` | `role.view` | [RoleListQuery](schemas/RoleListQuery.json) | [RolePage](schemas/RolePage.json) (immutable keys, global user counts, space membership counts, and distinct space counts) | none |
 | POST | `/api/roles` | `role.create` | [CreateRoleBody](schemas/CreateRoleBody.json) | 201 [RoleDto](schemas/RoleDto.json) | `forbidden` (escalation), `duplicate` |
 | GET | `/api/roles/{id}` | `role.view` | none | [RoleDetailDto](schemas/RoleDetailDto.json) (the role plus the whole catalog, for its matrix) | `not_found` |
-| PATCH | `/api/roles/{id}` | `role.edit` | [UpdateRoleBody](schemas/UpdateRoleBody.json) (a rename keeps the role key and its assignments) | [RoleDetailDto](schemas/RoleDetailDto.json) | `not_found`, `bad_request` (a name not in the catalog), `superadmin_locked`, `forbidden` (escalation), `duplicate` |
-| DELETE | `/api/roles/{id}` | `role.delete` | none | [OkDto](schemas/OkDto.json) | `not_found`, `superadmin_locked`, `role_in_use` (assigned or required by the membership presets) |
+| POST | `/api/roles/{id}/impact` | `role.edit` | [UpdateRoleBody](schemas/UpdateRoleBody.json) | [RoleImpactDto](schemas/RoleImpactDto.json) (space membership and space counts, plus whether the change would strand a space or break a workflow reference. This calculation writes no activity. PATCH rechecks under the lock.) | `not_found`, `bad_request`, `forbidden`, `superadmin_locked` |
+| PATCH | `/api/roles/{id}` | `role.edit` | [UpdateRoleBody](schemas/UpdateRoleBody.json) (a rename keeps the role key and its assignments) | [RoleDetailDto](schemas/RoleDetailDto.json) | `not_found`, `bad_request` (a name not in the catalog), `superadmin_locked`, `forbidden` (escalation), `duplicate`, `last_space_admin`, `role_in_use` (a name selector would lose its role) |
+| DELETE | `/api/roles/{id}` | `role.delete` | none | [OkDto](schemas/OkDto.json) | `not_found`, `superadmin_locked`, `role_in_use` (assigned globally or in a space, referenced by a published unarchived workflow or pending approval, or the dedicated `space_admin` key required for provisioning) |
 | GET | `/api/users` | `user.view` | [UserListQuery](schemas/UserListQuery.json) | [UserPage](schemas/UserPage.json) (rows are [UserRowDto](schemas/UserRowDto.json): the user plus effective `permissions`) | none |
 | GET | `/api/users/facets` | permission `user.view` | the list's filters (paging and `sort` ignored) | [FacetsDto](schemas/FacetsDto.json): per filter (`role` (role name), `status`), per value, the rows the list would show with that value, counted with the other filters applied but its own | `bad_request` |
 | POST | `/api/users` | `user.create` | [CreateUserBody](schemas/CreateUserBody.json) | 201 [UserDto](schemas/UserDto.json) | `bad_request` (unknown role), `forbidden` (escalation), `duplicate` |

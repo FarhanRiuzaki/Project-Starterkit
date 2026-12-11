@@ -7,7 +7,7 @@ import type {
 } from "@starterkit/shared/contracts/spaces";
 import { SPACE_ACTION } from "@starterkit/shared/spaces";
 import { isSuperadmin } from "@starterkit/shared/permissions";
-import { and, eq, exists, ilike, inArray, ne, or, sql } from "drizzle-orm";
+import { and, eq, exists, ilike, inArray, or, sql } from "drizzle-orm";
 import { db, type InTx, type Tx } from "../../kernel/db";
 import { ApiError, isUniqueViolation, notFound } from "../../kernel/errors";
 import { xactLock } from "../../kernel/locks";
@@ -18,7 +18,7 @@ import { actorPermissions, type Ctx, requireMutationSession } from "../auth";
 import { inCatalogOrder, roles as roleTable } from "../rbac";
 import { users } from "../users";
 import { fullSpaceAccess, orderedKeys, spaceAccessById, spaceAccessOf } from "./access";
-import { isSpaceRole } from "./rules";
+import { assertMemberDelegation, assertMemberManagersRemain, hasManagerRole } from "./delegation";
 import { spaceMembers, spaces } from "./schema";
 
 /**
@@ -33,8 +33,16 @@ export function withSpace<T>(scope: { spaceIds: string[]; userId: string | null 
     return Promise.reject(new Error("withSpace: space and user ids must be UUIDs"));
   }
   return on.transaction(async (tx) => {
-    await tx.execute(sql`select set_config('app.space_ids', ${scope.spaceIds.join(",")}, true), set_config('app.user_id', ${scope.userId ?? ""}, true)`);
-    return fn(tx);
+    // A successful savepoint retains SET LOCAL changes. Restore an enclosing transaction's scope before returning.
+    const prior = "rollback" in on ? await tx.execute<{ ids: string | null; actor: string | null }>(
+      sql`select current_setting('app.space_ids', true) as ids, current_setting('app.user_id', true) as actor`,
+    ) : [];
+    const setScope = (ids: string, actor: string) =>
+      tx.execute(sql`select set_config('app.space_ids', ${ids}, true), set_config('app.user_id', ${actor}, true)`);
+    await setScope(scope.spaceIds.join(","), scope.userId ?? "");
+    const result = await fn(tx);
+    if (prior[0]) await setScope(prior[0].ids ?? "", prior[0].actor ?? "");
+    return result;
   });
 }
 
@@ -117,17 +125,33 @@ export async function spacePage(ctx: Ctx, q: SpaceListQuery): Promise<Page<Space
   }) });
 }
 
-/** New space without members; the code is unique ignoring letter case. */
+/** New space with its creator assigned the dedicated manager role; the code is unique ignoring letter case. */
 export async function createSpace(ctx: Ctx, b: CreateSpaceBody): Promise<SpaceDto> {
   return db.transaction(async (tx) => {
+    await xactLock(tx, "spaceAdmins");
+    await requireMutationSession(tx, ctx.user.id, ctx.sid);
+    if (!(await actorPermissions(tx, ctx.user.id)).has("space.manage")) throw new ApiError("forbidden");
+    const id = Bun.randomUUIDv7();
+    const setup = () => new ApiError("invalid_state", "The Space admin role must grant member management and contain only space permissions you can delegate. Ask a role administrator to review it.");
+    if (!(await hasManagerRole(tx, ["space_admin"]))) throw setup();
+    try {
+      await assertMemberDelegation(tx, ctx, id, [], ["space_admin"]);
+    } catch (e) {
+      if (e instanceof ApiError && (e.code === "forbidden" || e.code === "bad_request")) throw setup();
+      throw e;
+    }
     let row: Row;
     try {
-      [row] = await tx.insert(spaces).values({ id: Bun.randomUUIDv7(), code: b.code, name: b.name }).returning() as [Row];
+      [row] = await tx.insert(spaces).values({ id, code: b.code, name: b.name }).returning() as [Row];
     } catch (e) {
       throw isUniqueViolation(e) ? DUPLICATE() : e; // the only unique key a new id can hit is lower(code)
     }
     const s = dto(row);
     await recordActivity(tx, ctx, { action: "space.create", target: { type: "space", id: s.id, label: s.name }, after: s });
+    await tx.insert(spaceMembers).values({ spaceId: id, userId: ctx.user.id, role: "space_admin" });
+    const user = { id: ctx.user.id, name: ctx.user.name };
+    await recordActivity(tx, ctx, { action: "space.member_set", target: { type: "space", id, label: s.name },
+      before: { user, roles: [], roleNames: [] }, after: { user, ...roleFields(["space_admin"], await roleNames(tx, ["space_admin"])) } });
     return s;
   });
 }
@@ -243,56 +267,27 @@ async function memberChange(tx: InTx, ctx: Ctx, spaceId: string, userId: string)
     .orderBy(users.id).for("share");
   const user = accounts.find((account) => account.userId === userId.toLowerCase());
   if (!user) throw notFound("user");
-  await requireManagement(tx, ctx, spaceId);
+  await requireMutationSession(tx, ctx.user.id, ctx.sid);
   const roles = await spaceRolesOf(tx, userId, spaceId);
-  // Until delegation checks cover custom role keys, never remove one through a preset-only edit.
-  if (!roles.every(isSpaceRole)) throw new ApiError("forbidden");
   return { space, user, roles };
-}
-
-/**
- * 409 when no other active user is a space_admin of the space (counted under the space-admin lock). Called for an active
- * target only: removing or demoting an inactive admin does not lower the active count.
- */
-async function keepAnAdmin(tx: Tx, spaceId: string, userId: string): Promise<void> {
-  const [other] = await tx.select(one).from(spaceMembers).innerJoin(users, eq(users.id, spaceMembers.userId))
-    .where(and(eq(spaceMembers.spaceId, spaceId), eq(spaceMembers.role, "space_admin"), eq(users.isActive, true), ne(spaceMembers.userId, userId))).limit(1);
-  if (!other) throw new ApiError("last_space_admin");
-}
-
-/**
- * 409 `last_space_admin`, naming the space (name and code), when deleting or deactivating every user of `userIds` would
- * leave a space with no active space_admin (users/service.ts: delete, deactivate, bulk). Takes the space-admin lock first; a caller that also locks
- * user rows takes this lock before them (a member change holds it while its foreign key check share-locks a user row).
- */
-export async function assertNotLastSpaceAdmin(tx: Tx, userIds: string[]): Promise<void> {
-  await xactLock(tx, "spaceAdmins");
-  if (!userIds.length) return;
-  const activeAdmin = and(eq(spaceMembers.role, "space_admin"), eq(users.isActive, true));
-  // The spaces where one of them is an active admin, kept only when every active admin there is one of them.
-  const [hit] = await tx.select({ spaceId: spaceMembers.spaceId }).from(spaceMembers).innerJoin(users, eq(users.id, spaceMembers.userId))
-    .where(and(activeAdmin, inArray(spaceMembers.spaceId, tx.select({ id: spaceMembers.spaceId }).from(spaceMembers)
-      .where(and(eq(spaceMembers.role, "space_admin"), inArray(spaceMembers.userId, userIds))))))
-    .groupBy(spaceMembers.spaceId).having(sql`bool_and(${inArray(spaceMembers.userId, userIds)})`).limit(1);
-  if (!hit) return;
-  const [s] = await tx.select({ code: spaces.code, name: spaces.name }).from(spaces).where(eq(spaces.id, hit.spaceId));
-  throw new ApiError("last_space_admin", `This user is the only active space admin of ${s!.name} (${s!.code}). Make another member a space admin first.`);
 }
 
 /** Replaces the user's role set in the space; one `space.member_set` entry. The same set → no entry. */
 export async function setMember(ctx: Ctx, spaceId: string, userId: string, b: SetSpaceMemberBody): Promise<SpaceMemberDto> {
   return db.transaction(async (tx) => {
     const { space, user, roles: before } = await memberChange(tx, ctx, spaceId, userId);
-    const fields = roleFields(b.roles, await roleNames(tx, b.roles));
+    await assertMemberDelegation(tx, ctx, spaceId, before, b.roles);
+    const names = await roleNames(tx, [...before, ...b.roles]);
+    const fields = roleFields(b.roles, names);
     const { roles } = fields;
     const member = { ...user, lastSignInAt: iso(user.lastSignInAt), ...fields };
     if (roles.join() === before.join()) return member;
-    if (user.active && before.includes("space_admin") && !roles.includes("space_admin")) await keepAnAdmin(tx, spaceId, userId);
+    await assertMemberManagersRemain(tx, spaceId, userId, user.active, before, roles);
     const of = and(eq(spaceMembers.spaceId, spaceId), eq(spaceMembers.userId, userId));
     await tx.delete(spaceMembers).where(of);
     await tx.insert(spaceMembers).values(roles.map((role) => ({ spaceId, userId, role })));
     const who = { id: userId, name: user.name };
-    await recordActivity(tx, ctx, { action: "space.member_set", target: { type: "space", id: spaceId, label: space.name }, before: { user: who, roles: before }, after: { user: who, roles } });
+    await recordActivity(tx, ctx, { action: "space.member_set", target: { type: "space", id: spaceId, label: space.name }, before: { user: who, ...roleFields(before, names) }, after: { user: who, ...fields } });
     return member;
   });
 }
@@ -301,9 +296,10 @@ export async function setMember(ctx: Ctx, spaceId: string, userId: string, b: Se
 export async function removeMember(ctx: Ctx, spaceId: string, userId: string): Promise<void> {
   await db.transaction(async (tx) => {
     const { space, user, roles } = await memberChange(tx, ctx, spaceId, userId);
+    await assertMemberDelegation(tx, ctx, spaceId, roles, []);
     if (!roles.length) throw notFound("member");
-    if (user.active && roles.includes("space_admin")) await keepAnAdmin(tx, spaceId, userId);
+    await assertMemberManagersRemain(tx, spaceId, userId, user.active, roles, []);
     await tx.delete(spaceMembers).where(and(eq(spaceMembers.spaceId, spaceId), eq(spaceMembers.userId, userId)));
-    await recordActivity(tx, ctx, { action: "space.member_remove", target: { type: "space", id: spaceId, label: space.name }, before: { user: { id: userId, name: user.name }, roles } });
+    await recordActivity(tx, ctx, { action: "space.member_remove", target: { type: "space", id: spaceId, label: space.name }, before: { user: { id: userId, name: user.name }, ...roleFields(roles, await roleNames(tx, roles)) } });
   });
 }

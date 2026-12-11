@@ -260,6 +260,7 @@ const IN_HANDLER_GATES: Record<string, string> = {
 };
 /** Non-GET routes that change no record of the activity log's kind (an auth step, a viewer's own list preference), so they record no entry. */
 const NO_ACTIVITY: Record<string, string> = {
+  "POST /v1/roles/:id/impact": "calculates a proposed role edit without changing any record",
   "PATCH /v1/notifications/:id": "recipient-owned read/archive state; no business record changes",
   "POST /v1/notifications/read-all": "recipient-owned read state bounded by a signed snapshot",
   "PUT /v1/notifications/preferences": "the caller's notification delivery and motion preferences",

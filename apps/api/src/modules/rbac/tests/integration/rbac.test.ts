@@ -283,7 +283,7 @@ describe("PATCH applies add/remove to the current set", () => {
     // the stale page only added user.create; it must not send audit.view back
     const dto = (await (await patch("Viewer", { add: ["user.create"] })).json()) as RoleDto;
     expect(dto.permissions).toEqual(["user.view", "user.create"]);
-    expect((await acts("role.update")).at(-1)!.after).toEqual({ name: "Viewer", added: ["user.create"], removed: [] });
+    expect((await acts("role.update")).at(-1)!.after).toEqual({ key: await idOf("Viewer"), name: "Viewer", added: ["user.create"], removed: [] });
   });
 
   it("two concurrent PATCH add/remove on one role keep both changes", async () => {
@@ -302,7 +302,7 @@ describe("PATCH applies add/remove to the current set", () => {
 
   it("activity records only the effective change", async () => {
     await patch("Viewer", { add: ["user.view", "user.edit"], remove: ["role.view"] });
-    expect((await acts("role.update"))[0]!.after).toEqual({ name: "Viewer", added: ["user.edit"], removed: [] });
+    expect((await acts("role.update"))[0]!.after).toEqual({ key: await idOf("Viewer"), name: "Viewer", added: ["user.edit"], removed: [] });
   });
 
   it("a PATCH that changes nothing is 200 with the role and writes no activity", async () => {
@@ -463,7 +463,7 @@ describe("a module's view comes with its other actions", () => {
     expect(((await c.json()) as RoleDto).permissions).toEqual(["user.view", "user.edit", "permission.view", "permission.create"]);
     const p = await patch("Editors", { add: ["role.delete"], remove: ["user.view"] });
     expect(((await p.json()) as RoleDto).permissions).toEqual(["user.view", "user.edit", "role.view", "role.delete", "permission.view", "permission.create"]);
-    expect((await acts("role.update")).at(-1)!.after).toEqual({ name: "Editors", added: ["role.view", "role.delete"], removed: [] });
+    expect((await acts("role.update")).at(-1)!.after).toEqual({ key: await idOf("Editors"), name: "Editors", added: ["role.view", "role.delete"], removed: [] });
   });
 
   it("the implied view counts for the escalation check", async () => {

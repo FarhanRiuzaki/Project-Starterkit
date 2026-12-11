@@ -5,7 +5,7 @@ import { CreatePermissionsBody, CreateRoleBody, PermissionListQuery, RoleListQue
 import { notFound } from "../../kernel/errors";
 import { body, idParam } from "../../kernel/parse";
 import { guard } from "../auth";
-import { createPermissions, createRole, deleteRole, permissionFacets, permissionPage, roleDetail, roleOptionPage, rolePage, updateRole } from "./service";
+import { createPermissions, createRole, deleteRole, permissionFacets, permissionPage, roleDetail, roleImpact, roleOptionPage, rolePage, updateRole } from "./service";
 
 /** The routes of /v1/roles and /v1/permissions, and the role options of /v1/users/roles. */
 export const rbacController = () =>
@@ -28,6 +28,10 @@ export const rbacController = () =>
       if (!role) throw notFound("role");
       return role;
     }, { guard: "role.view" })
+    .post("/v1/roles/:id/impact", async (c) => {
+      const b = await body(c, UpdateRoleBody);
+      return roleImpact(c.ctx, idParam(c.params.id, "role"), b);
+    }, { guard: "role.edit" })
     .patch("/v1/roles/:id", async (c) => {
       const b = await body(c, UpdateRoleBody);
       return updateRole(c.ctx, idParam(c.params.id, "role"), b);

@@ -500,8 +500,8 @@ describe("DELETE and status", () => {
     } finally {
       await holder.rollback();
     }
-    expect(rs.map((r) => r.status).sort()).toEqual([200, 409]);
-    expect(await code(rs.find((r) => r.status === 409)!)).toBe("last_superadmin");
+    expect(rs.map((r) => r.status).sort()).toEqual([200, 401]);
+    expect(await code(rs.find((r) => r.status === 401)!)).toBe("unauthenticated");
     const n = await activeSupers();
     expect(n).toBe(1);
     expect(waited).toBe(true);
@@ -645,7 +645,7 @@ describe("the last active space_admin of a space", () => {
     const [v, g] = [await idOf("viewer"), await idOf("google")];
     const S = await spaceWith("viewer");
     const r = await del(v, admin);
-    const named = `This user is the only active space admin of Finance (s${S.slice(-8)}). Make another member a space admin first.`;
+    const named = `Give another active member permission to manage members in Finance (s${S.slice(-8)}) first.`;
     expect([r.status, await r.json()]).toEqual([409, { error: { code: "last_space_admin", message: named } }]);
     expect(await userRow(v)).toBeDefined();
     expect(await adminsOf(S)).toBe(1);
@@ -665,7 +665,7 @@ describe("the last active space_admin of a space", () => {
     const [v, g] = [await idOf("viewer"), await idOf("google")];
     const S = await spaceWith("viewer");
     for (const r of [await setStatus(v, { active: false }, admin), await patch(v, { isActive: false }, admin)]) {
-      expect([r.status, await r.json()]).toEqual([409, { error: { code: "last_space_admin", message: expect.stringContaining(`of Finance (s${S.slice(-8)})`) } }]);
+      expect([r.status, await r.json()]).toEqual([409, { error: { code: "last_space_admin", message: expect.stringContaining(`in Finance (s${S.slice(-8)})`) } }]);
     }
     expect((await userRow(v)).is_active).toBe(true);
     expect((await patch(v, { name: "Viewer Renamed" }, admin)).status).toBe(200); // other edits are not blocked

@@ -4,4 +4,5 @@ export { spacesController } from "./controller";
 export { fullSpaceAccess, spaceAccessOf, type SpaceAccess } from "./access";
 export { isSpaceRole } from "./rules";
 export { spaceMembers, spaces } from "./schema";
-export { assertNotLastSpaceAdmin, isSpaceArchived, memberships, spaceExists, spaceRolesOf, withSpace } from "./service";
+export { isSpaceArchived, memberships, spaceExists, spaceRolesOf, withSpace } from "./service";
+export { assertManagersRemain } from "./delegation";

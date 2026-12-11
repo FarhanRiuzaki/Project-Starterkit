@@ -32,6 +32,10 @@ export type RoleDto = z.infer<typeof RoleDto>;
 export const RoleDetailDto = RoleDto.extend({ catalog: z.array(z.string()).max(CATALOG_MAX + 1) });
 export type RoleDetailDto = z.infer<typeof RoleDetailDto>;
 
+/** Current space memberships affected by an edit and whether a manager or workflow reference blocks it. */
+export const RoleImpactDto = z.object({ memberCount: z.number().int().nonnegative(), spaceCount: z.number().int().nonnegative(), blocked: z.boolean() });
+export type RoleImpactDto = z.infer<typeof RoleImpactDto>;
+
 /** Most role names one PermissionDto lists; `roleCount` is the full number. */
 export const PERMISSION_ROLES_SHOWN = 10;
 
