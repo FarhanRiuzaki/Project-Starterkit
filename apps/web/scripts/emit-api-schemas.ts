@@ -22,6 +22,7 @@ import * as me from "@starterkit/shared/contracts/me";
 import * as notifications from "@starterkit/shared/contracts/notifications";
 import * as projects from "@starterkit/shared/contracts/projects";
 import * as rbac from "@starterkit/shared/contracts/rbac";
+import * as reports from "@starterkit/shared/contracts/reports";
 import * as spaces from "@starterkit/shared/contracts/spaces";
 import * as users from "@starterkit/shared/contracts/users";
 import * as workflows from "@starterkit/shared/contracts/workflows";
@@ -53,6 +54,8 @@ const COMPOSED = {
   PermissionPage: pageOf(rbac.PermissionDto),
   ActivityPage: pageOf(audit.ActivityDto),
   AuthLogPage: pageOf(audit.AuthLogDto),
+  ReportDatasetPage: pageOf(reports.ReportDatasetDto),
+  ReportTemplatePage: pageOf(reports.ReportTemplateDto),
   ProjectPage: pageOf(projects.ProjectDto),
   ApprovalPage: pageOf(approvals.ApprovalRowDto),
   WorkflowPage: pageOf(workflows.WorkflowRowDto),
@@ -64,7 +67,7 @@ const COMPOSED = {
 
 /** File name → file text, for every zod schema the contract modules export plus the composed ones. */
 export function apiSchemas(): Record<string, string> {
-  const named = [approvals, audit, auth, common, dashboard, integrations, notifications, me, projects, rbac, spaces, users, workflows, COMPOSED].flatMap((m) => Object.entries(m));
+  const named = [approvals, audit, auth, common, dashboard, integrations, notifications, me, projects, rbac, reports, spaces, users, workflows, COMPOSED].flatMap((m) => Object.entries(m));
   const out: Record<string, string> = {};
   for (const [name, schema] of named) {
     if (!(schema instanceof z.ZodType)) continue;
@@ -107,6 +110,12 @@ export const ACTION_SHAPES: Record<string, [target: string, before: string, afte
   "space.update": ["space", "changed fields only, of `name`, `status`", "the same fields, new values"],
   "space.member_set": ["space", "`{ user: { id, name }, roles, roleNames }` (`[]` for a new member)", "`{ user: { id, name }, roles, roleNames }`"],
   "space.member_remove": ["space", "`{ user: { id, name }, roles, roleNames }`", "–"],
+  "report.create": ["report_template", "–", "template and initial version"],
+  "report.archive": ["report_template", "template", "template"],
+  "report.draft": ["report_template", "–", "version"],
+  "report.save": ["report_template", "name and version", "name and version"],
+  "report.activate": ["report_template", "dataset, draft and prior active version", "dataset, active and retired version"],
+  "report.discard": ["report_template", "discarded version", "–"],
   "workflow.create": ["workflow", "–", "`{ name, levels }` (levels: how many)"],
   "workflow.save": ["workflow", "–", "`{ version, levels }`; a new draft: `{ version, from }` (the live version it copies)"],
   "workflow.submit": ["workflow", "–", "`{ version }`"],

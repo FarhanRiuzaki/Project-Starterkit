@@ -2,6 +2,7 @@ import { eq, sql } from "drizzle-orm";
 import type { Tx } from "../../kernel/db";
 import { type SpaceRole, spaceMembers, spaces } from "../../modules/spaces";
 import { users } from "../../modules/users";
+import { seedRoster } from "./reports";
 import { DEFAULT_PEOPLE } from "./users";
 
 /** The roles the first Superadmin gets in the local space (a Superadmin opens every space anyway; this lists them as its admin). */
@@ -31,6 +32,7 @@ export async function seedLocal(db: { transaction: <T>(fn: (tx: Tx) => Promise<T
       const [person] = await tx.select({ id: users.id }).from(users).where(sql`lower(${users.username}) = ${p.username}`).limit(1);
       if (person) await tx.insert(spaceMembers).values(PEOPLE_ROLES[p.username].map((role) => ({ spaceId: space!.id, userId: person.id, role }))).onConflictDoNothing();
     }
+    if (env.NODE_ENV !== "production" && process.env.NODE_ENV !== "production") await seedRoster(tx, space!.id, user.id);
     return { spaceId: space!.id };
   });
 }

@@ -1,5 +1,6 @@
 // Public API of the spaces module: its routes, its tables, the space-scoped transaction and a user's roles in a space.
 export type { SpaceRole } from "@starterkit/shared/spaces";
+export { spaceMembersDataset } from "./report-dataset";
 export { spacesController } from "./controller";
 export { fullSpaceAccess, spaceAccessOf, type SpaceAccess } from "./access";
 export { isSpaceRole } from "./rules";

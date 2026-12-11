@@ -51,7 +51,8 @@
             "space",
             "workflow",
             "integration",
-            "member"
+            "member",
+            "report"
           ]
         },
         {
@@ -68,7 +69,8 @@
               "space",
               "workflow",
               "integration",
-              "member"
+              "member",
+              "report"
             ]
           }
         }

@@ -16,7 +16,7 @@ export type SeedRole = { name: string; locked: boolean; perms: readonly Permissi
  */
 export const ROLES: SeedRole[] = [
   { name: SUPERADMIN_ROLE, locked: true, perms: PERMISSIONS },
-  { name: "Admin", locked: false, perms: PERMISSIONS.filter((p) => !p.startsWith("role.") && !p.startsWith("permission.") && p !== "integration.debug") },
+  { name: "Admin", locked: false, perms: PERMISSIONS.filter((p) => !p.startsWith("role.") && !p.startsWith("permission.") && p !== "integration.debug" && !p.startsWith("report.")) },
   { name: "Viewer", locked: false, perms: ["user.view", "audit.view"] },
   { name: "Maker", locked: false, perms: ["user.view", "audit.view"] },
   { name: "Approver", locked: false, perms: ["user.view", "audit.view", "project.view"] },

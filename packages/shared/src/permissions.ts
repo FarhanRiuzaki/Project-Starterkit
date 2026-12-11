@@ -1,6 +1,6 @@
-export type Action = "view" | "create" | "edit" | "delete" | "manage" | "debug";
+export type Action = "view" | "create" | "edit" | "delete" | "manage" | "debug" | "generate" | "download" | "download_full" | "deliver" | "destination_manage";
 
-export const MODULES: { key: "user" | "role" | "permission" | "audit" | "project" | "space" | "workflow" | "integration" | "member"; scope: "app" | "space"; actions: Action[] }[] = [
+export const MODULES: { key: "user" | "role" | "permission" | "audit" | "project" | "space" | "workflow" | "integration" | "member" | "report"; scope: "app" | "space"; actions: Action[] }[] = [
   { key: "user", scope: "app", actions: ["view", "create", "edit", "delete"] },
   { key: "role", scope: "app", actions: ["view", "create", "edit", "delete"] },
   { key: "permission", scope: "app", actions: ["view", "create"] },
@@ -13,6 +13,7 @@ export const MODULES: { key: "user" | "role" | "permission" | "audit" | "project
   /** `integration.view` reads the connectors and the call log (masked); `manage` edits, publishes another's version and replaces secrets; `debug` reads a call in full. */
   { key: "integration", scope: "app", actions: ["view", "manage", "debug"] },
   { key: "member", scope: "space", actions: ["manage"] },
+  { key: "report", scope: "space", actions: ["view", "edit", "generate", "download", "download_full", "deliver", "destination_manage"] },
 ];
 
 export type PermissionName =
@@ -24,7 +25,8 @@ export type PermissionName =
   | "space.view" | "space.manage"
   | "workflow.view" | "workflow.manage"
   | "integration.view" | "integration.manage" | "integration.debug"
-  | "member.manage";
+  | "member.manage"
+  | "report.view" | "report.edit" | "report.generate" | "report.download" | "report.download_full" | "report.deliver" | "report.destination_manage";
 
 export type SpacePermission = string;
 
@@ -39,7 +41,7 @@ export function isSpacePermission(name: string): boolean {
 }
 
 /** UI label of a module key or an action: "user" → "User", "view" → "View". */
-export const permissionLabel = (part: string): string => part.charAt(0).toUpperCase() + part.slice(1);
+export const permissionLabel = (part: string): string => part.charAt(0).toUpperCase() + part.slice(1).replaceAll("_", " ");
 
 export const PERMISSIONS: readonly PermissionName[] = MODULES.flatMap((m) =>
   m.actions.map((a) => `${m.key}.${a}` as PermissionName),
@@ -53,6 +55,7 @@ export function withViews<P extends string>(perms: Iterable<P>): Set<P> {
   const out = new Set(perms);
   for (const p of out) {
     const view = `${p.split(".")[0]}.view` as P & PermissionName;
+    if (p === "report.download_full") out.add("report.download" as P);
     if (PERMISSIONS.includes(view)) out.add(view);
   }
   return out;

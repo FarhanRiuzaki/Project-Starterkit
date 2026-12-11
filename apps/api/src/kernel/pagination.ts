@@ -3,6 +3,11 @@ import type { PgColumn, PgSelect } from "drizzle-orm/pg-core";
 import type { Page } from "@starterkit/shared/contracts/common";
 import { db, type Tx } from "./db";
 
+/** Page a finite, pre-authorized module registry after sorting it in catalog order. */
+export function pageRegistry<T>(items: readonly T[], { page, pageSize }: { page: number; pageSize: number }): Page<T> {
+  return { items: items.slice((page - 1) * pageSize, page * pageSize), total: items.length, page, pageSize };
+}
+
 /** Rows counted at most; a longer list answers `total: COUNT_CAP, totalCapped: true`. */
 export const COUNT_CAP = 100_000;
 

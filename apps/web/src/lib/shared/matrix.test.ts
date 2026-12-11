@@ -146,13 +146,21 @@ describe("permission matrix over a catalog with added names", () => {
   });
 });
 
+it("keeps full download paired with download when editing report grants", () => {
+  const m = matrixFor();
+  expect(m.applyEdit(set(), null, s => m.toggleCell(s, "report.download_full")))
+    .toEqual({ added: ["report.view", "report.download", "report.download_full"], removed: [] });
+  expect(m.applyEdit(set("report.view", "report.download", "report.download_full"), null, s => m.toggleCell(s, "report.download")))
+    .toEqual({ added: [], removed: ["report.download", "report.download_full"] });
+});
+
 it("each scope's bulk controls affect only its permissions, including custom actions", () => {
   const [app, space] = permissionGroups(["user.custom", "member.custom", "member.view"] as const);
   const appGrid = matrixFor(app!.catalog, app!.modules);
   const spaceGrid = matrixFor(space!.catalog, space!.modules);
   expect(appGrid.names).toContain("user.custom");
   expect(appGrid.names).not.toContain("member.custom");
-  expect(spaceGrid.names).toEqual(["member.manage", "member.custom", "member.view"]);
+  expect(spaceGrid.names).toEqual(["member.manage", "report.view", "report.edit", "report.generate", "report.download", "report.download_full", "report.deliver", "report.destination_manage", "member.custom", "member.view"]);
   expect(appGrid.toggleAll(set(...appGrid.names, "member.custom"))).toEqual(set("member.custom"));
   const all = matrixFor(["member.custom", "member.view"]);
   expect(all.applyEdit(set(), null, (v) => spaceGrid.toggleCell(v, "member.manage"))).toEqual({ added: ["member.manage"], removed: [] });

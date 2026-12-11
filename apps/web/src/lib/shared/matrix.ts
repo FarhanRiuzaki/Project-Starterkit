@@ -52,6 +52,11 @@ export function matrixFor(catalog: readonly string[] = [], modules: MatrixModule
   function closeViews(before: Perms, after: Perms, allowed?: Perms): Set<string> {
     const may = (p: string) => !allowed || allowed.has(p);
     const out = new Set(after);
+    if (out.has("report.download_full") && !out.has("report.download")) {
+      if (before.has("report.download") && may("report.download_full")) out.delete("report.download_full");
+      else if (may("report.download") || before.has("report.download")) out.add("report.download");
+      else out.delete("report.download_full");
+    }
     for (const m of views) {
       const view = `${m.key}.view`;
       const others = rowCells(m.key).filter((p) => p !== view);

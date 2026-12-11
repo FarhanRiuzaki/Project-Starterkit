@@ -1,3 +1,4 @@
+import { isSpacePermission } from "@starterkit/shared/permissions";
 import type { AuthContextDto } from "@starterkit/shared/contracts/auth";
 import { beforeEach, describe, expect, it } from "bun:test";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
@@ -27,6 +28,7 @@ describe("automatic Superadmin catalog grants", () => {
     await db.insert(userRoles).values({ userId: other.id, roleId: await roleId("Superadmin") });
     const secondSa = await signIn("twofa");
     const [beforeSa, beforeAdmin, beforeViewer] = await Promise.all([context(sa), context(admin), context(viewer)]);
+    const beforeAdminGrants = await grants("Admin");
     expect(await context(secondSa)).toEqual(beforeSa);
     const names = ["user.batch_a_export", "role.batch_a_review"];
     const made = await add(sa, [...names, names[0]!]);
@@ -36,7 +38,8 @@ describe("automatic Superadmin catalog grants", () => {
     expect(await context(secondSa)).toEqual([...beforeSa, ...names].sort());
     expect(await context(admin)).toEqual(beforeAdmin);
     expect(await context(viewer)).toEqual(beforeViewer);
-    expect(await grants("Admin")).toEqual(await context(admin, "grantablePermissions"));
+    expect(await grants("Admin")).toEqual(beforeAdminGrants);
+    expect(await context(admin, "grantablePermissions")).toEqual(beforeAdminGrants);
     expect(await grants("Viewer")).toEqual(beforeViewer);
     const repeated = await add(sa, names);
     expect(repeated.status).toBe(200);
@@ -77,7 +80,7 @@ describe("automatic Superadmin catalog grants", () => {
     const catalog = (await db.select({ name: permissions.name }).from(permissions)).map(row => row.name).sort();
     await seedSystem(db, {});
     expect(await grants("Superadmin")).toEqual(catalog);
-    expect(await context(sa)).toEqual(catalog.filter((p) => p !== "member.manage"));
+    expect(await context(sa)).toEqual(catalog.filter((p) => !isSpacePermission(p)));
     expect(await context(sa, "grantablePermissions")).toEqual(catalog);
     expect(await grants("Admin")).toEqual(admin);
     expect(await grants("Viewer")).toEqual(viewer);

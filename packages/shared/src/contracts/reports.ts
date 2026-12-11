@@ -1,0 +1,59 @@
+import { z } from "zod";
+import { DATE_PATTERNS, MAX_COLUMN_DECIMALS, type ColumnFormat } from "@starterkit/ui/lib/column-format";
+import { REPORT_DATASET_SORTS, REPORT_FILTERS, REPORT_FORMATS, REPORT_LIMITS, REPORT_TEMPLATE_SORTS } from "../reports";
+import { ListQuery, sortParam } from "./common";
+
+const label = z.string().max(160);
+const field = z.string().max(128);
+const value = z.union([z.string().max(REPORT_LIMITS.resultLength), z.number(), z.boolean(), z.null()]);
+const dataset = z.strictObject({ key: field, version: z.int().positive() });
+const format = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("text"), case: z.enum(["as_is", "upper", "lower"]) }),
+  z.strictObject({ kind: z.literal("number"), decimals: z.int().min(0).max(MAX_COLUMN_DECIMALS), thousands: z.enum([",", ".", "none"]),
+    negative: z.enum(["minus", "paren", "trailing"]), prefix: label, suffix: label }),
+  z.strictObject({ kind: z.literal("date"), pattern: z.enum(DATE_PATTERNS) }),
+]) satisfies z.ZodType<ColumnFormat>;
+const content = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("field"), ref: field, fallback: z.string().max(1000) }),
+  z.strictObject({ kind: z.literal("formula"), expression: z.string().max(REPORT_LIMITS.expressionLength) }),
+  z.strictObject({ kind: z.literal("text"), value: z.string().max(1000) }),
+  z.strictObject({ kind: z.literal("rownum") }),
+]);
+const section = z.string().max(1000);
+export const ReportSpecSchema = z.strictObject({
+  schemaVersion: z.literal(1), dataset,
+  columns: z.array(z.strictObject({ id: field.min(1), header: label, content, format,
+    layout: z.strictObject({ align: z.enum(["left", "center", "right"]), width: z.int().min(1).max(REPORT_LIMITS.textWidth) }),
+    total: z.enum(["none", "sum", "count", "avg", "min", "max"]) })).max(REPORT_LIMITS.columns),
+  filters: z.array(z.strictObject({ field, op: z.enum(REPORT_FILTERS), values: z.array(value).max(100) })).max(100),
+  groups: z.array(field).max(REPORT_LIMITS.groups),
+  sections: z.strictObject({ title: section, header: section, footer: section }),
+  totals: z.strictObject({ subtotals: z.boolean(), grandTotal: z.boolean(), summaryOnly: z.boolean() }),
+  output: z.strictObject({ format: z.enum(REPORT_FORMATS), filename: label, masking: z.enum(["masked", "full"]),
+    delimiter: z.enum([",", ";", "|", "\t"]), quote: z.enum(["minimal", "always"]), encoding: z.enum(["utf-8", "utf-8-bom"]),
+    lineEnding: z.enum(["lf", "crlf"]), textSeparator: z.string().max(8) }),
+});
+export type ReportSpec = z.infer<typeof ReportSpecSchema>;
+export const ReportDatasetDto = dataset.extend({ label, fields: z.array(z.strictObject({
+  key: field, label, type: z.enum(["text", "number", "date", "boolean"]), sensitive: z.boolean(), currencyField: field.optional(),
+})) });
+export type ReportDatasetDto = z.infer<typeof ReportDatasetDto>;
+export const ReportDatasetListQuery = ListQuery.extend({ sort: sortParam(REPORT_DATASET_SORTS) });
+export type ReportDatasetListQuery = z.infer<typeof ReportDatasetListQuery>;
+export const ReportTemplateListQuery = ListQuery.extend({ sort: sortParam(REPORT_TEMPLATE_SORTS) });
+export type ReportTemplateListQuery = z.infer<typeof ReportTemplateListQuery>;
+export const ReportTemplateDto = z.object({ id: z.uuid(), spaceId: z.uuid(), name: label, dataset, archived: z.boolean(), createdAt: z.string() });
+export type ReportTemplateDto = z.infer<typeof ReportTemplateDto>;
+export const ReportVersionSummary = z.object({ id: z.uuid(), templateId: z.uuid(), version: z.int().positive(), revision: z.int().positive(),
+  status: z.enum(["draft", "active", "retired"]), specHash: z.string(), maker: z.uuid().nullable(), activatedAt: z.string().nullable() });
+export const ReportVersionDto = ReportVersionSummary.extend({ spec: ReportSpecSchema });
+export type ReportVersionDto = z.infer<typeof ReportVersionDto>;
+export const ReportTemplateDetail = ReportTemplateDto.extend({ versions: z.array(ReportVersionSummary) });
+export type ReportTemplateDetail = z.infer<typeof ReportTemplateDetail>;
+export const CreateReportTemplateBody = z.strictObject({ name: label.trim(), dataset });
+export type CreateReportTemplateBody = z.infer<typeof CreateReportTemplateBody>;
+export const UpdateReportTemplateBody = z.strictObject({ archived: z.boolean() });
+export const ReportRevisionBody = z.strictObject({ revision: z.int().positive() });
+export const SaveReportVersionBody = ReportRevisionBody.extend({ spec: ReportSpecSchema, name: label.trim().optional() });
+export type SaveReportVersionBody = z.infer<typeof SaveReportVersionBody>;
+export const SavedReportVersionDto = z.object({ revision: z.int().positive(), version: ReportVersionDto });

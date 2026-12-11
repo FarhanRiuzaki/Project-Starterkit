@@ -10,7 +10,8 @@ import { notificationsController, registerNotifications } from "./notifications"
 import { oauthController } from "./oauth";
 import { projectsController, projectTriggers } from "./projects";
 import { rbacController } from "./rbac";
-import { spacesController } from "./spaces";
+import { registerReportDatasets, reportsController } from "./reports";
+import { spaceMembersDataset, spacesController } from "./spaces";
 import { usersController } from "./users";
 
 /** What tests may swap in when they build the app. */
@@ -18,6 +19,7 @@ export type AppDeps = { db?: Pingable };
 
 /** Keep the API and standalone worker on the same trigger and notification definitions. */
 export function registerModuleDefinitions() {
+  registerReportDatasets([spaceMembersDataset]);
   registerTriggers(projectTriggers());
   registerNotifications(workflowNotifications());
 }
@@ -41,6 +43,7 @@ export const modules = (deps: AppDeps = {}) => {
     .use(dashboardController())
     .use(projectsController())
     .use(spacesController())
+    .use(reportsController())
     .use(approvalsController())
     .use(integrationsController());
 };

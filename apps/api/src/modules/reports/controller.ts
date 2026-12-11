@@ -1,0 +1,36 @@
+import { Elysia } from "elysia";
+import { CreateReportTemplateBody, ReportDatasetListQuery, ReportRevisionBody, ReportTemplateListQuery, SaveReportVersionBody, UpdateReportTemplateBody } from "@starterkit/shared/contracts/reports";
+import { body, idParam } from "../../kernel/parse";
+import { guard } from "../auth";
+import { activateVersion, archiveTemplate, createTemplate, datasetPage, discardVersion, newDraft, reportVersion, saveVersion, templateDetail, templatePage } from "./service";
+
+export const reportsController = () => new Elysia().use(guard)
+  .get("/v1/spaces/:spaceId/reports/datasets", ({ ctx, query }) => datasetPage(ctx, query),
+    { query: ReportDatasetListQuery, guard: { space: "report.view" } })
+  .get("/v1/spaces/:spaceId/reports/templates", ({ ctx, query }) => templatePage(ctx, query),
+    { query: ReportTemplateListQuery, guard: { space: "report.view" } })
+  .post("/v1/spaces/:spaceId/reports/templates", async c => {
+    const result = await createTemplate(c.ctx, await body(c, CreateReportTemplateBody));
+    c.set.status = 201;
+    return result;
+  }, { guard: { space: "report.edit" } })
+  .get("/v1/spaces/:spaceId/reports/templates/:id", ({ ctx, params }) => templateDetail(ctx, idParam(params.id, "template")), { guard: { space: "report.view" } })
+  .patch("/v1/spaces/:spaceId/reports/templates/:id", async c => {
+    const b = await body(c, UpdateReportTemplateBody);
+    return archiveTemplate(c.ctx, idParam(c.params.id, "template"), b.archived);
+  }, { guard: { space: "report.edit" } })
+  .post("/v1/spaces/:spaceId/reports/templates/:id/draft", ({ ctx, params }) => newDraft(ctx, idParam(params.id, "template")), { guard: { space: "report.edit" } })
+  .get("/v1/spaces/:spaceId/reports/templates/:id/versions/:versionId", ({ ctx, params }) =>
+    reportVersion(ctx, idParam(params.id, "template"), idParam(params.versionId, "version")), { guard: { space: "report.view" } })
+  .patch("/v1/spaces/:spaceId/reports/templates/:id/versions/:versionId", async c => {
+    const b = await body(c, SaveReportVersionBody);
+    return saveVersion(c.ctx, idParam(c.params.id, "template"), idParam(c.params.versionId, "version"), b);
+  }, { guard: { space: "report.edit" } })
+  .post("/v1/spaces/:spaceId/reports/templates/:id/versions/:versionId/activate", async c => {
+    const b = await body(c, ReportRevisionBody);
+    return activateVersion(c.ctx, idParam(c.params.id, "template"), idParam(c.params.versionId, "version"), b.revision);
+  }, { guard: { space: "report.edit" } })
+  .delete("/v1/spaces/:spaceId/reports/templates/:id/versions/:versionId", async c => {
+    const b = await body(c, ReportRevisionBody);
+    return discardVersion(c.ctx, idParam(c.params.id, "template"), idParam(c.params.versionId, "version"), b.revision);
+  }, { guard: { space: "report.edit" } });

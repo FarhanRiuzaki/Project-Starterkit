@@ -290,6 +290,7 @@ function routeViolations(files: File[], allow: Allow = REAL_ALLOW): string[] {
   const answers404 = g.reaching(g.named((_, n) => contains(n, (m) => newApiError(m, "not_found"))));
   const recorders = g.reaching(["modules/audit/record.ts#recordActivity"]);
   const pagers = g.reaching(["kernel/pagination.ts#pageQuery"]);
+  const registryPagers = g.reaching(["kernel/pagination.ts#pageRegistry"]);
   const csvFns = g.named((id) => /#\w*Csv$/.test(id));
   const csvReach = g.reaching(csvFns);
   const spaceData = g.reaching(["modules/spaces/service.ts#withSpace"]);
@@ -333,7 +334,9 @@ function routeViolations(files: File[], allow: Allow = REAL_ALLOW): string[] {
       // (c) a change records activity
       if (h.method !== "GET" && !(key in (allow.noActivity ?? {})) && !reaches(recorders)) out.push(`${id}: no recordActivity (in the handler or a service it calls)`);
       // (d) lists page; a CSV branch calls a capped …Csv function
-      if (h.method === "GET" && !(key in allow.nonList) && !ONE_RECORD.test(key) && !FACETS.test(key) && !reaches(pagers)) out.push(`${id}: GET answers a list without pageQuery`);
+      // Dataset registrations form a finite in-memory catalog. Database lists must page in SQL.
+      const registryPage = key === "GET /v1/spaces/:spaceId/reports/datasets" && reaches(registryPagers);
+      if (h.method === "GET" && !(key in allow.nonList) && !ONE_RECORD.test(key) && !FACETS.test(key) && !registryPage && !reaches(pagers)) out.push(`${id}: GET answers a list without pageQuery`);
       if (h.csv && !reaches(csvReach)) out.push(`${id}: format=csv branch without a …Csv function`);
       // (e) nothing answers 404 or reads data before the body
       const b = firstPos((c) => c.name === "body");
@@ -433,7 +436,7 @@ describe("route handlers (src/modules/*/controller.ts)", () => {
     { file: "kernel/parse.ts", src: `import { notFound } from "./errors";
 export async function body(c, s) { return s.parse(await c.request.json()); }
 export function idParam(id, noun) { if (!id) throw notFound(noun); return id; }` },
-    { file: "kernel/pagination.ts", src: `import { db } from "./db"; export async function pageQuery(o) { return db.select(); }` },
+    { file: "kernel/pagination.ts", src: `import { db } from "./db"; export async function pageQuery(o) { return db.select(); } export function pageRegistry(items) { return items.slice(0, 15); }` },
     { file: "modules/audit/record.ts", src: "export async function recordActivity(tx, ctx, e) { await tx.insert(t); }" },
     { file: "modules/audit/index.ts", src: `export { recordActivity } from "./record";` },
     { file: "modules/auth/guard.ts", src: "export const guard = new Elysia().macro({});" },
@@ -442,8 +445,9 @@ export function idParam(id, noun) { if (!id) throw notFound(noun); return id; }`
     { file: "modules/y/index.ts", src: `export { lookup } from "./service";` },
   ];
   const SERVICE: File = { file: "modules/x/service.ts", src: `import { db } from "../../kernel/db"; import { notFound } from "../../kernel/errors";
-import { pageQuery } from "../../kernel/pagination"; import { recordActivity } from "../audit";
+import { pageQuery, pageRegistry } from "../../kernel/pagination"; import { recordActivity } from "../audit";
 export const thingPage = (q) => pageQuery({ q });
+export const registryList = (items) => pageRegistry(items);
 export async function save(ctx, b) { await db.transaction(async (tx) => { await write(tx, ctx); }); }
 async function write(tx, ctx) { await recordActivity(tx, ctx, e); }
 export async function quiet(ctx) { await db.delete(t); }
@@ -452,7 +456,7 @@ export const pure = (x) => x + 1;
 export const thingCsv = (q) => db.select().limit(CSV_MAX_ROWS);` };
   const controller = (code: string, file = "modules/x/controller.ts"): File => ({ file, src: `import { Elysia } from "elysia"; import { body, idParam } from "../../kernel/parse";
 import { notFound } from "../../kernel/errors"; import { guard } from "../auth"; import { lookup } from "../y";
-import { check, pure, quiet, save, thingCsv, thingPage } from "./service";
+import { check, pure, quiet, registryList, save, thingCsv, thingPage } from "./service";
 export const xController = () => new Elysia().use(guard)${code};` });
   const NONE: Allow = { nonList: {}, gates: {}, authFiles: [] };
   const run = (code: string, allow: Allow = NONE, ...more: File[]) => routeViolations([...KERNEL, SERVICE, controller(code), ...more], allow);
@@ -556,6 +560,8 @@ export async function tidy(ctx) { await db.transaction(async (tx) => { await tx.
 
   it("fixture (d): a list GET without pageQuery, a stale non-list entry, a CSV branch without a capped …Csv function", () => {
     expect(run(`.get("/v1/x", () => lookup(1), { guard: null })`)).toEqual([`${X} GET /v1/x: GET answers a list without pageQuery`]);
+    expect(run(`.get("/v1/x", () => registryList([]), { guard: null })`)).toEqual([`${X} GET /v1/x: GET answers a list without pageQuery`]);
+    expect(run(`.get("/v1/spaces/:spaceId/reports/datasets", () => registryList([]), { guard: { space: "report.view" } })`)).toEqual([]);
     expect(run(`.get("/v1/x/:id", () => lookup(1), { guard: null })`)).toEqual([]); // one record: no entry needed
     expect(run(`.get("/v1/x/:id/items", () => lookup(1), { guard: null })`)).toEqual([`${X} GET /v1/x/:id/items: GET answers a list without pageQuery`]);
     expect(run(`.get("/v1/summary", () => lookup(1), { guard: null })`, { ...NONE, nonList: { "GET /v1/summary": "one" } })).toEqual([]);

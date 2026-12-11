@@ -9,6 +9,7 @@ import { migrateJobs, migrationSql, resetSchema } from "../migrate";
 import { seedApprovalDemo } from "./approvals";
 import { seedDemo } from "./demo";
 import { seedLocal } from "./local";
+import { seedDemoRoster } from "./reports";
 import { seedSystem } from "./system";
 
 const cmd = process.argv[2];
@@ -33,6 +34,7 @@ try {
   }
   if (cmd === "demo" || cmd === "reset") {
     await seedDemo(db);
+    await seedDemoRoster(db);
     await seedApprovalDemo(); // through the services, on the app pool (kernel/db)
     log.info("demo seed done");
   }

@@ -257,6 +257,12 @@ only: the stored snapshots, JSON DTO, CSV column order, filters and formula-safe
 | `space.update` | Space updated | space | changed fields only, of `name`, `status` | the same fields, new values |
 | `space.member_set` | Space roles set | space | `{ user: { id, name }, roles, roleNames }` (`[]` for a new member) | `{ user: { id, name }, roles, roleNames }` |
 | `space.member_remove` | Space member removed | space | `{ user: { id, name }, roles, roleNames }` | – |
+| `report.create` | Report template created | report_template | – | template and initial version |
+| `report.archive` | Report archive status changed | report_template | template | template |
+| `report.draft` | Report draft created | report_template | – | version |
+| `report.save` | Report draft saved | report_template | name and version | name and version |
+| `report.activate` | Report version activated | report_template | dataset, draft and prior active version | dataset, active and retired version |
+| `report.discard` | Report draft discarded | report_template | discarded version | – |
 | `workflow.create` | Workflow created | workflow | – | `{ name, levels }` (levels: how many) |
 | `workflow.save` | Workflow draft saved | workflow | – | `{ version, levels }`; a new draft: `{ version, from }` (the live version it copies) |
 | `workflow.submit` | Workflow sent for approval | workflow | – | `{ version }` |
@@ -410,6 +416,16 @@ endpoint adds to the guard's 401/403 and the 400 for an invalid body or query.
 | POST | `/api/spaces` | `space.manage` | [CreateSpaceBody](schemas/CreateSpaceBody.json) (the creator receives the dedicated `space_admin` role) | 201 [SpaceDto](schemas/SpaceDto.json) | `duplicate` (a space of that code, any case), `invalid_state` (the manager role is unavailable or cannot be delegated) |
 | GET | `/api/spaces/{spaceId}` | any role in the space, or `space.view` | none | [SpaceRowDto](schemas/SpaceRowDto.json) (role keys, aligned `roleNames`, and effective `can`; role keys are empty for a non-member) | `not_found` |
 | PATCH | `/api/spaces/{spaceId}` | `member.manage` in the space, or global `space.manage` | [UpdateSpaceBody](schemas/UpdateSpaceBody.json) (nothing to change = no entry) | [SpaceDto](schemas/SpaceDto.json) | `not_found` |
+| GET | `/api/spaces/{spaceId}/reports/datasets` | `report.view` in the space | [ReportDatasetListQuery](schemas/ReportDatasetListQuery.json) | [ReportDatasetPage](schemas/ReportDatasetPage.json) | `forbidden`, `not_found` |
+| GET | `/api/spaces/{spaceId}/reports/templates` | `report.view` in the space | [ReportTemplateListQuery](schemas/ReportTemplateListQuery.json) | [ReportTemplatePage](schemas/ReportTemplatePage.json) | `forbidden`, `not_found` |
+| POST | `/api/spaces/{spaceId}/reports/templates` | `report.edit` in the space | [CreateReportTemplateBody](schemas/CreateReportTemplateBody.json) | [ReportTemplateDetail](schemas/ReportTemplateDetail.json) | `forbidden`, `not_found`, `bad_request`, `space_archived`, `invalid_state` |
+| GET | `/api/spaces/{spaceId}/reports/templates/{id}` | `report.view` in the space | none | [ReportTemplateDetail](schemas/ReportTemplateDetail.json) | `forbidden`, `not_found` |
+| PATCH | `/api/spaces/{spaceId}/reports/templates/{id}` | `report.edit` in the space | [UpdateReportTemplateBody](schemas/UpdateReportTemplateBody.json) | [ReportTemplateDto](schemas/ReportTemplateDto.json) | `forbidden`, `not_found`, `bad_request`, `space_archived`, `invalid_state` |
+| POST | `/api/spaces/{spaceId}/reports/templates/{id}/draft` | `report.edit` in the space | none | [ReportVersionDto](schemas/ReportVersionDto.json) | `forbidden`, `not_found`, `bad_request`, `space_archived`, `invalid_state` |
+| GET | `/api/spaces/{spaceId}/reports/templates/{id}/versions/{versionId}` | `report.view` in the space | none | [ReportVersionDto](schemas/ReportVersionDto.json) | `forbidden`, `not_found` |
+| PATCH | `/api/spaces/{spaceId}/reports/templates/{id}/versions/{versionId}` | `report.edit` in the space | [SaveReportVersionBody](schemas/SaveReportVersionBody.json) | [SavedReportVersionDto](schemas/SavedReportVersionDto.json) | `forbidden`, `not_found`, `bad_request`, `space_archived`, `invalid_state` |
+| POST | `/api/spaces/{spaceId}/reports/templates/{id}/versions/{versionId}/activate` | `report.edit` in the space | [ReportRevisionBody](schemas/ReportRevisionBody.json) | [ReportVersionDto](schemas/ReportVersionDto.json) | `forbidden`, `not_found`, `bad_request`, `space_archived`, `invalid_state` |
+| DELETE | `/api/spaces/{spaceId}/reports/templates/{id}/versions/{versionId}` | `report.edit` in the space | [ReportRevisionBody](schemas/ReportRevisionBody.json) | [OkDto](schemas/OkDto.json) | `forbidden`, `not_found`, `bad_request`, `space_archived`, `invalid_state` |
 | GET | `/api/spaces/{spaceId}/roles` | any role in the space, or `space.view` | [RoleOptionQuery](schemas/RoleOptionQuery.json) | [SpaceRoleOptionPage](schemas/SpaceRoleOptionPage.json) | `not_found` |
 | GET | `/api/spaces/{spaceId}/members` | any role in the space, or `space.view` | [SpaceMemberListQuery](schemas/SpaceMemberListQuery.json) | [SpaceMemberPage](schemas/SpaceMemberPage.json) | `not_found` |
 | GET | `/api/spaces/{spaceId}/candidates` | `member.manage` in the space, or global `space.manage` | [SpaceCandidateListQuery](schemas/SpaceCandidateListQuery.json) (`q` matches name or username) | [SpaceCandidatePage](schemas/SpaceCandidatePage.json) (every user of the app; `member` = already in the space) | `not_found` |
@@ -465,13 +481,31 @@ The caller owns every inbox operation (`guard: null`); the server accepts no rec
 
 An item mutation supplies its last-seen version. Conflicting read/unread choices return 409; repeating the already-applied action succeeds. Mark-all-read uses the recipient-bound encrypted snapshot from the summary, expires after one hour, and leaves subsequently delivered items unread. Archived/expired or inaccessible items do not count. A notification preference change is compare-and-set too. Recipient read/archive state and preferences are personal state and do not write business activity entries.
 
+## Report templates
+
+Report lists and template versions use the caller's space. Each report action implies `report.view`, and
+`report.download_full` also implies `report.download`. A dataset provider checks the caller before its catalog
+entry appears. The roster provider returns display name, username (sensitive), role names and active status in
+user-ID order. Its boundary captures the largest member ID. Later page reads can reflect membership changes and
+edits within that boundary. The consistency label is “Data read during generation”.
+
+Create a template with a name and a dataset key/version. The response includes its initial draft summary.
+Save the spec and optional name together using the draft's current revision. Drafts can contain incomplete selections.
+A stale revision returns 409 `invalid_state`. Reload the version before reapplying local edits.
+An editor activates their draft directly. Activation retires the previous active version. Open a new draft to
+continue editing. Archiving a template blocks changes to its versions until it is restored. Discarding a draft
+also records its redacted design in the activity log.
+
 ## Seed data
 
 `bun run db:seed` (`apps/api/src/db/seed/system.ts`) writes the permission catalog, the roles Superadmin (every
 permission, locked), Maker (`user.view`, `audit.view`) and Approver (`user.view`, `audit.view`, `project.view`), the Superadmin named by `SEED_SUPERADMIN_*`, and
 the default `maker` and `approver` users when `SEED_MAKER_PASSWORD` / `SEED_APPROVER_PASSWORD` are set. `bun run
-db:seed:demo` (`apps/api/src/db/seed/demo.ts`, refused in production) adds the roles Admin (all but `role.*` and
-`permission.*`) and Viewer (`user.view`, `audit.view`), the demo users, activity and sign-in log entries; the sign-in
+db:seed:demo` (`apps/api/src/db/seed/demo.ts`, refused in production) uses Admin (whose initial grants exclude `role.*`,
+`permission.*`, `integration.debug` and `report.*`) and Viewer (`user.view`, `audit.view`), the demo users, activity and sign-in log entries; the sign-in
 accounts are listed in the root README. `bun run db:seed:local` runs the system seed and adds the space Demo with the
 first Superadmin (or `LOCAL_ADMIN_USERNAME`) as its space admin, `maker` as maker and `approver` as checker.
+The local and demo seeds install an active Space roster template and a Demo report editor role in Demo. The role grants
+view, edit, generate and masked download. Its first assignment goes to the default maker when available, otherwise the seed owner.
+Repeated runs preserve the report design and edited reporting grants.
 `bun run db:reset` drops the schema, migrates and runs both.

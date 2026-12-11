@@ -2,6 +2,9 @@ import { beforeEach, describe, expect, it, spyOn } from "bun:test";
 import path from "node:path";
 import { PERMISSIONS } from "@starterkit/shared/permissions";
 import { seedDemo } from "../../src/db/seed/demo";
+import { reportTemplates, reportVersions } from "../../src/modules/reports";
+import { withSpace } from "../../src/modules/spaces";
+import { DEMO_REPORT_ROLE, seedDemoRoster } from "../../src/db/seed/reports";
 import { LOCAL_ROLES, PEOPLE_ROLES, seedLocal } from "../../src/db/seed/local";
 import { seedSystem } from "../../src/db/seed/system";
 import { decryptSecret, totpAad } from "../../src/kernel/crypto";
@@ -86,7 +89,7 @@ describe("seedSystem", () => {
     const first = await snapshot();
     expect(first.permissions.map((p: { name: string }) => p.name)).toEqual([...PERMISSIONS]);
     expect(first.roles.map((r: { name: string; locked: boolean; perms: string[] }) => [r.name, r.locked, r.perms])).toEqual([
-      ["Admin", false, PERMISSIONS.filter((p) => !p.startsWith("role.") && !p.startsWith("permission.") && p !== "integration.debug").sort()],
+      ["Admin", false, PERMISSIONS.filter((p) => !p.startsWith("role.") && !p.startsWith("permission.") && p !== "integration.debug" && !p.startsWith("report.")).sort()],
       ["Approver", false, ["audit.view", "project.view", "user.view"]],
       ["Maker", false, ["audit.view", "user.view"]],
       ["Space admin", false, ["member.manage"]],
@@ -196,8 +199,40 @@ describe("seedLocal", () => {
     await seedLocal(db, OWNER);
     const rows = await db.select({ code: spaces.code, name: spaces.name, role: spaceMembers.role, username: users.username }).from(spaceMembers)
       .innerJoin(spaces, eq(spaces.id, spaceMembers.spaceId)).innerJoin(users, eq(users.id, spaceMembers.userId)).orderBy(spaceMembers.role);
-    expect(rows).toEqual([...LOCAL_ROLES].sort().map((role) => ({ code: "demo", name: "Demo", role, username: "owner" })));
+    expect(rows).toEqual([...LOCAL_ROLES, DEMO_REPORT_ROLE].sort().map((role) => ({ code: "demo", name: "Demo", role, username: "owner" })));
     expect((await db.select({ n: count() }).from(spaces))[0]!.n).toBe(1);
+  });
+
+  it("keeps the demo report readable and preserves edited grants and versions on a repeat local seed", async () => {
+    await seedSystem(db, OWNER);
+    const { spaceId } = await seedLocal(db, OWNER);
+    const [role] = await db.select().from(roles).where(eq(roles.key, DEMO_REPORT_ROLE));
+    const where = eq(rolePermissions.roleId, role!.id);
+    const grants = await db.select().from(rolePermissions).where(where);
+    expect(grants.map(r => r.permission).sort()).toEqual(["report.download", "report.edit", "report.generate", "report.view"]);
+    await db.delete(rolePermissions).where(and(where, eq(rolePermissions.permission, "report.edit")));
+    const read = () => withSpace({ spaceIds: [spaceId], userId: null }, async tx => ({
+      templates: await tx.select().from(reportTemplates), versions: await tx.select().from(reportVersions),
+    }));
+    const before = await read();
+    expect(before.templates).toMatchObject([{ name: "Space roster", spaceId }]);
+    expect(before.versions).toMatchObject([{ status: "active", version: 1 }]);
+    await seedLocal(db, OWNER);
+    expect(await read()).toEqual(before);
+    expect(await db.$count(rolePermissions, where)).toBe(3);
+  });
+
+  it("installs the demo roster without restoring a membership that was removed", async () => {
+    await seedSystem(db, {});
+    await seedDemo(db);
+    await seedDemoRoster(db);
+    const [space] = await db.select().from(spaces).where(eq(spaces.code, "demo"));
+    const membership = and(eq(spaceMembers.spaceId, space!.id), eq(spaceMembers.role, DEMO_REPORT_ROLE));
+    expect(await db.$count(spaceMembers, membership)).toBe(1);
+    await db.delete(spaceMembers).where(membership);
+    await seedDemoRoster(db);
+    expect(await db.$count(spaceMembers, membership)).toBe(0);
+    expect(await withSpace({ spaceIds: [space!.id], userId: null }, tx => tx.select().from(reportTemplates))).toHaveLength(1);
   });
 
   it("gives the default maker and approver their roles in Demo, once; without them nobody else is added", async () => {
