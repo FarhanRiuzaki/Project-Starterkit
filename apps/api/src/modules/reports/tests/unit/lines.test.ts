@@ -1,0 +1,67 @@
+import { expect, it } from "bun:test";
+import { MASK } from "@starterkit/shared/audit";
+import { defaultReportSpec } from "@starterkit/shared/report-spec";
+import { compileReport } from "../../cells";
+import { reportLines } from "../../lines";
+
+it("emits ordered sections, grouped detail, masked totals and formatted amounts for sample and summary output", () => {
+  const dataset = { key: "fixtures", version: 1, fields: [
+    { key: "team", label: "Team", type: "text", sensitive: false },
+    { key: "amount", label: "Amount", type: "number", sensitive: false },
+    { key: "hidden", label: "Private", type: "number", sensitive: true },
+  ] } as const;
+  const spec = defaultReportSpec(dataset);
+  spec.groups = ["team"];
+  spec.sections = { title: "{name}", header: "<b>Literal text</b>", footer: "{date}" };
+  spec.totals = { grandTotal: true, subtotals: true, summaryOnly: false };
+  spec.columns[1]!.total = "avg";
+  spec.columns[2]!.total = "count";
+  const context = { name: "Teams", date: "2026-12-11", sample: true, parameters: {} };
+  for (const summaryOnly of [false, true]) {
+    spec.totals.summaryOnly = summaryOnly;
+    const c = compileReport(spec, dataset.fields);
+    if (!c.ok) throw new Error(JSON.stringify(c.problems));
+    const engine = reportLines(c, context);
+    const lines = [...engine.start(),
+      ...engine.row(c.renderRow({ team: "=text", amount: 1000, hidden: 444 })),
+      ...engine.row(c.renderRow({ team: "=text", amount: 2000, hidden: null })), ...engine.finish()];
+    expect(lines.map(l => l.kind)).toEqual(["header", "header", "header", "group", ...(summaryOnly ? [] : ["detail", "detail"] as const), "subtotal", "total", "footer"]);
+    expect(lines.filter(l => l.kind === "header").map(l => l.cells)).toEqual([["Teams"], ["<b>Literal text</b>"], ["Team", "Amount", "Private"]]);
+    expect(lines.find(l => l.kind === "subtotal")).toMatchObject({ label: "Sample subtotal", cells: ["", "1,500", MASK], values: [null, 1500, MASK] });
+    expect(lines.find(l => l.kind === "total")?.label).toBe("Sample total");
+    expect(lines.at(-1)?.cells).toEqual(["2026-12-11"]);
+    expect(JSON.stringify(lines)).not.toContain("444");
+    if (!summaryOnly) expect(lines.find(l => l.kind === "detail")?.cells).toEqual(["=text", "1,000", MASK]);
+  }
+});
+
+it("displays a literal fallback on an empty numeric field and excludes the missing value from the average", () => {
+  const fields = [{ key: "amount", label: "Amount", type: "number", sensitive: false }] as const;
+  const spec = defaultReportSpec({ key: "demo", version: 1, fields });
+  spec.columns[0]!.content = { kind: "field", ref: "amount", fallback: "N/A" };
+  spec.columns[0]!.total = "avg";
+  spec.totals.grandTotal = true;
+  const c = compileReport(spec, fields);
+  if (!c.ok) throw new Error(JSON.stringify(c.problems));
+  const engine = reportLines(c, { name: "Report", date: "2026-12-11", parameters: {}, sample: false });
+  expect(engine.row(c.renderRow({ amount: null }))).toMatchObject([{ kind: "detail", values: ["N/A"], cells: ["N/A"] }]);
+  engine.row(c.renderRow({ amount: 42 }));
+  expect(engine.finish()).toMatchObject([{ kind: "total", values: [42], cells: ["42"] }]);
+});
+
+it("closes only the changed group levels and keeps each subtotal scoped to its members", () => {
+  const fields = ["a", "b", "c"].map(key => ({ key, label: key, type: "text" as const, sensitive: false }));
+  const spec = defaultReportSpec({ key: "groups", version: 1, fields });
+  spec.groups = ["a", "b", "c"];
+  spec.columns[0]!.total = "count";
+  spec.totals = { summaryOnly: true, subtotals: true, grandTotal: true };
+  const c = compileReport(spec, fields);
+  if (!c.ok) throw new Error(JSON.stringify(c.problems));
+  const engine = reportLines(c, { name: "", date: "2026-12-11", parameters: {}, sample: false });
+  const rows = [["x", "y", "1"], ["x", "y", "2"], ["x", "z", "3"], ["y", "z", "4"]] as const;
+  const lines = [...rows.flatMap(([a, b, group]) => engine.row(c.renderRow({ a, b, c: group }))), ...engine.finish()];
+  expect(lines.filter(l => l.kind === "subtotal").map(l => [l.level, l.values[0]])).toEqual([
+    [2, 1], [2, 1], [1, 2], [2, 1], [1, 1], [0, 3], [2, 1], [1, 1], [0, 1],
+  ]);
+  expect(lines.at(-1)).toMatchObject({ kind: "total", values: [4, null, null] });
+});

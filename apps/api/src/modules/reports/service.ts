@@ -10,6 +10,7 @@ import { specHash } from "../../kernel/versions";
 import { recordActivity } from "../audit";
 import { currentMutationActor, type Ctx } from "../auth";
 import { spaces, spaceAccessOf, withSpace } from "../spaces";
+import { compileReport } from "./cells";
 import { datasetFor, visibleDatasets } from "./registry";
 import { activationProblem, auditSpec } from "./rules";
 import { reportFiles, reportTemplates as templates, reportVersions as versions } from "./schema";
@@ -27,13 +28,13 @@ const auditVersion = (r: Version) => ({ ...versionSummary(r), spec: auditSpec(r.
 const target = (t: Template) => ({ type: "report_template", id: t.id, label: t.name });
 const editable = (t: Template) => { if (t.archived) throw new ApiError("invalid_state", "Restore this archived template before editing it."); };
 
-async function templateRow(tx: InTx, ctx: Ctx, id: string, lock = false) {
+export async function templateRow(tx: InTx, ctx: Ctx, id: string, lock = false) {
   const q = tx.select().from(templates).where(and(eq(templates.spaceId, ctx.space!.id), eq(templates.id, id)));
   const [t] = lock ? await q.for("update") : await q;
   if (!t) throw notFound("template");
   return t;
 }
-async function versionRow(tx: InTx, t: Template, id: string) {
+export async function versionRow(tx: InTx, t: Template, id: string) {
   const [v] = await tx.select().from(versions).where(and(eq(versions.spaceId, t.spaceId), eq(versions.templateId, t.id), eq(versions.id, id)));
   if (!v) throw notFound("report version");
   return { ...v, spec: ReportSpecSchema.parse(v.spec) };
@@ -146,6 +147,11 @@ export function activateVersion(ctx: Ctx, id: string, versionId: string, revisio
     if (!await provider.authorize(tx, scope(ctx))) throw new ApiError("forbidden");
     const issue = activationProblem(t.name, v.spec, provider.fields);
     if (issue) throw new ApiError("bad_request", issue);
+    const compiled = compileReport(v.spec, provider.fields);
+    if (!compiled.ok) {
+      const first = compiled.problems[0]!;
+      throw new ApiError("bad_request", `${first.path}: ${first.message}`);
+    }
     const [prior] = await tx.select().from(versions).where(and(eq(versions.templateId, id), eq(versions.status, "active")));
     if (prior) await tx.update(versions).set({ status: "retired", revision: prior.revision + 1 }).where(eq(versions.id, prior.id));
     const [activated] = await tx.update(versions).set({ status: "active", activatedAt: new Date(), revision: v.revision + 1 }).where(eq(versions.id, v.id)).returning();

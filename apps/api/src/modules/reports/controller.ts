@@ -1,7 +1,8 @@
 import { Elysia } from "elysia";
-import { CreateReportTemplateBody, ReportDatasetListQuery, ReportRevisionBody, ReportTemplateListQuery, SaveReportVersionBody, UpdateReportTemplateBody } from "@starterkit/shared/contracts/reports";
+import { CreateReportTemplateBody, PreviewReportBody, ReportDatasetListQuery, ReportRevisionBody, ReportTemplateListQuery, SaveReportVersionBody, UpdateReportTemplateBody } from "@starterkit/shared/contracts/reports";
 import { body, idParam } from "../../kernel/parse";
 import { guard } from "../auth";
+import { previewReport } from "./preview";
 import { activateVersion, archiveTemplate, createTemplate, datasetPage, discardVersion, newDraft, reportVersion, saveVersion, templateDetail, templatePage } from "./service";
 
 export const reportsController = () => new Elysia().use(guard)
@@ -26,6 +27,10 @@ export const reportsController = () => new Elysia().use(guard)
     const b = await body(c, SaveReportVersionBody);
     return saveVersion(c.ctx, idParam(c.params.id, "template"), idParam(c.params.versionId, "version"), b);
   }, { guard: { space: "report.edit" } })
+  .post("/v1/spaces/:spaceId/reports/templates/:id/versions/:versionId/preview", async c => {
+    const b = await body(c, PreviewReportBody);
+    return previewReport(c.ctx, idParam(c.params.id, "template"), idParam(c.params.versionId, "version"), b);
+  }, { guard: { space: "report.view" } })
   .post("/v1/spaces/:spaceId/reports/templates/:id/versions/:versionId/activate", async c => {
     const b = await body(c, ReportRevisionBody);
     return activateVersion(c.ctx, idParam(c.params.id, "template"), idParam(c.params.versionId, "version"), b.revision);

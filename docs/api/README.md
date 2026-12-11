@@ -424,6 +424,7 @@ endpoint adds to the guard's 401/403 and the 400 for an invalid body or query.
 | POST | `/api/spaces/{spaceId}/reports/templates/{id}/draft` | `report.edit` in the space | none | [ReportVersionDto](schemas/ReportVersionDto.json) | `forbidden`, `not_found`, `bad_request`, `space_archived`, `invalid_state` |
 | GET | `/api/spaces/{spaceId}/reports/templates/{id}/versions/{versionId}` | `report.view` in the space | none | [ReportVersionDto](schemas/ReportVersionDto.json) | `forbidden`, `not_found` |
 | PATCH | `/api/spaces/{spaceId}/reports/templates/{id}/versions/{versionId}` | `report.edit` in the space | [SaveReportVersionBody](schemas/SaveReportVersionBody.json) | [SavedReportVersionDto](schemas/SavedReportVersionDto.json) | `forbidden`, `not_found`, `bad_request`, `space_archived`, `invalid_state` |
+| POST | `/api/spaces/{spaceId}/reports/templates/{id}/versions/{versionId}/preview` | `report.view` in the space | [PreviewReportBody](schemas/PreviewReportBody.json) | [ReportPreviewDto](schemas/ReportPreviewDto.json) | `forbidden`, `not_found`, `bad_request`, `space_archived`, `invalid_state` |
 | POST | `/api/spaces/{spaceId}/reports/templates/{id}/versions/{versionId}/activate` | `report.edit` in the space | [ReportRevisionBody](schemas/ReportRevisionBody.json) | [ReportVersionDto](schemas/ReportVersionDto.json) | `forbidden`, `not_found`, `bad_request`, `space_archived`, `invalid_state` |
 | DELETE | `/api/spaces/{spaceId}/reports/templates/{id}/versions/{versionId}` | `report.edit` in the space | [ReportRevisionBody](schemas/ReportRevisionBody.json) | [OkDto](schemas/OkDto.json) | `forbidden`, `not_found`, `bad_request`, `space_archived`, `invalid_state` |
 | GET | `/api/spaces/{spaceId}/roles` | any role in the space, or `space.view` | [RoleOptionQuery](schemas/RoleOptionQuery.json) | [SpaceRoleOptionPage](schemas/SpaceRoleOptionPage.json) | `not_found` |
@@ -495,6 +496,31 @@ A stale revision returns 409 `invalid_state`. Reload the version before reapplyi
 An editor activates their draft directly. Activation retires the previous active version. Open a new draft to
 continue editing. Archiving a template blocks changes to its versions until it is restored. Discarding a draft
 also records its redacted design in the activity log.
+
+### Report preview and formulas
+
+Preview accepts a stored version or an editor's unsaved spec. A supplied revision must match the stored version.
+The API rechecks the session, space grants and dataset policy. Full mode requires `report.download_full` in that
+space. A masked design cannot filter or group on a sensitive field. Its direct and formula-derived sensitive
+columns show `••••`, including their totals. A hidden formula is never evaluated.
+
+The sample contains the first five matching records from one provider page of at most 200 source records.
+`scanned` counts the records returned by that read. Subtotals and totals cover only those sampled records.
+`rows` holds their normalized, authorized values and is empty in summary-only mode. Use `lines` for display.
+Each line carries its kind, level, label, typed values and formatted text cells. Render the strings as plain text.
+A design or source value problem returns a field path and message with no result lines. A stale revision returns 409.
+
+A formula reads `row.fieldKey`. Use scalar CEL arithmetic, comparison, logical operators, conditional expressions,
+and the single-argument functions `size`, `string`, `int` and `double`. For example, `row.amount * 1.5` uses a
+double, and `size(row.name)` returns a character count. Numeric fields are doubles, date fields are validated ISO
+strings, and any referenced null makes the formula result null. Use decimal literals such as `2.0` with doubles.
+Formulas accept up to 2,000 characters, 200 nodes and 20 levels. The 10,000-step budget covers all columns in a
+record, charging authored nodes, numeric checks and string work. Inputs and results are limited to 10,000 characters.
+Invalid arithmetic and over-budget rows return a problem without disclosing the source value.
+
+Sections and filenames accept `{name}`, `{date}` (the capture date in the app time zone) and `{param.key}` from
+the request's scalar parameters. Count counts populated cells, including zero and false. Other totals use numeric
+values. A missing field value can display the configured fallback while remaining absent from numeric totals.
 
 ## Seed data
 

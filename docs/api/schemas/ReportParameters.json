@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ReportParameters",
+  "type": "object",
+  "propertyNames": {
+    "type": "string",
+    "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+  },
+  "additionalProperties": {
+    "anyOf": [
+      {
+        "type": "string",
+        "maxLength": 10000
+      },
+      {
+        "type": "number"
+      },
+      {
+        "type": "boolean"
+      },
+      {
+        "type": "null"
+      }
+    ]
+  }
+}

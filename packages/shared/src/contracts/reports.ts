@@ -57,3 +57,22 @@ export const ReportRevisionBody = z.strictObject({ revision: z.int().positive() 
 export const SaveReportVersionBody = ReportRevisionBody.extend({ spec: ReportSpecSchema, name: label.trim().optional() });
 export type SaveReportVersionBody = z.infer<typeof SaveReportVersionBody>;
 export const SavedReportVersionDto = z.object({ revision: z.int().positive(), version: ReportVersionDto });
+
+export const ReportParameters = z.record(z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/), value);
+export const PreviewReportBody = z.strictObject({ revision: z.int().positive().optional(), spec: ReportSpecSchema.optional(), parameters: ReportParameters.default({}) });
+export type PreviewReportBody = z.infer<typeof PreviewReportBody>;
+const line = <K extends string>(kind: K) => z.object({
+  kind: z.literal(kind), label: z.string(), level: z.int().nonnegative(),
+  cells: z.array(z.string()), values: z.array(value),
+});
+export const ReportLine = z.discriminatedUnion("kind", [
+  line("header"), line("group"), line("detail"), line("subtotal"), line("total"), line("footer"),
+]);
+export type ReportLine = z.infer<typeof ReportLine>;
+export const ReportPreviewDto = z.object({
+  revision: z.int().positive(), columns: z.array(z.object({ id: field, header: label })),
+  rows: z.array(z.object({ cells: z.array(value), masked: z.array(z.boolean()), groupKey: z.array(z.string()) })).max(REPORT_LIMITS.previewRows),
+  lines: z.array(ReportLine), scanned: z.int().min(0).max(REPORT_LIMITS.previewScan), sample: z.literal(true),
+  masking: z.enum(["masked", "full"]), problems: z.array(z.object({ path: z.string(), message: z.string() })),
+});
+export type ReportPreviewDto = z.infer<typeof ReportPreviewDto>;
