@@ -1,9 +1,12 @@
 import { beforeEach, expect, it } from "bun:test";
 import { eq } from "drizzle-orm";
+import { REPORT_LIMITS } from "@starterkit/shared/reports";
+import type { DataField } from "@starterkit/shared/data-fields";
 import { defaultReportSpec } from "@starterkit/shared/report-spec";
-import type { ReportTemplateDetail, ReportVersionDto } from "@starterkit/shared/contracts/reports";
+import type { ReportDatasetDto, ReportTemplateDetail, ReportVersionDto } from "@starterkit/shared/contracts/reports";
 import { call, platformAdmin, resetData, signIn } from "../../../../../test/helpers/app";
 import { asAppRole } from "../../../../../test/helpers/app-role";
+import { registerReportDatasets } from "../../registry";
 import { reportFiles, reportTemplates, reportVersions, reportWorkRows } from "../../schema";
 import { db } from "../../../../kernel/db";
 import { activity } from "../../../audit";
@@ -39,6 +42,39 @@ it("lists authorized datasets, enforces space access and prevents cross-space ID
   const t = await create();
   await db.insert(spaceMembers).values({ spaceId: b, userId: viewer, role });
   expect((await call("GET", path(b) + "/templates/" + t.id, { token })).status).toBe(404);
+});
+
+it("opens and edits a wide provider's draft using any field in the full catalog", async () => {
+  const userId = viewer;
+  const dataset = { key: `test.wide.${userId}`, version: 1 };
+  const fields: DataField[] = Array.from({ length: REPORT_LIMITS.columns + 1 }, (_, i) => ({
+    key: `f${i}`, label: `Field ${i}`, type: "text", sensitive: false,
+  }));
+  registerReportDatasets([{ ...spaceMembersDataset, ...dataset, fields,
+    authorize: async (tx, scope) => scope.userId === userId && spaceMembersDataset.authorize(tx, scope),
+  }]);
+  const catalog = await send("GET", "/datasets?q=" + dataset.key);
+  expect(catalog.status).toBe(200);
+  const { items } = await catalog.json() as { items: ReportDatasetDto[] };
+  expect(items.map(item => item.fields)).toEqual([fields]);
+
+  const created = await send("POST", "/templates", { name: "Wide report", dataset });
+  expect(created.status).toBe(201);
+  const template = await created.json() as ReportTemplateDetail;
+  const route = `/templates/${template.id}/versions/${template.versions[0]!.id}`;
+  const opened = await send("GET", route);
+  expect(opened.status).toBe(200);
+  const { revision, spec } = await opened.json() as ReportVersionDto;
+  expect(spec.columns).toHaveLength(REPORT_LIMITS.columns);
+  const extra = items[0]!.fields[REPORT_LIMITS.columns]!;
+  expect(spec.columns.map(column => column.id)).not.toContain(extra.key);
+  spec.columns[0] = { ...spec.columns[0]!, id: extra.key, header: extra.label, content: { kind: "field", ref: extra.key, fallback: "" } };
+  const saved = await send("PATCH", route, { revision, spec });
+  expect(saved.status).toBe(200);
+  expect(await saved.json()).toMatchObject({ revision: revision + 1 });
+  const active = await send("POST", route + "/activate", { revision: revision + 1 });
+  expect(active.status).toBe(200);
+  expect(await active.json()).toMatchObject({ status: "active", spec });
 });
 
 it("reads real roster pages within the captured cutoff and rechecks policy and membership", async () => {
