@@ -34,12 +34,15 @@ export async function backend(path: string, init: BackendInit = {}): Promise<Res
   if (init.token) headers.set("Authorization", `Bearer ${init.token}`);
   if (init.challenge) headers.set("X-Auth-Challenge", init.challenge);
   if (init.contentType) headers.set("Content-Type", init.contentType);
-  // Only the notification SSE read may outlive the normal 10 s deadline. Its handshake is still bounded,
-  // its body has a 6 minute ceiling (API rotates at 5), and a disconnected browser aborts the upstream read.
-  const streaming = method === "GET" && path.split("?")[0] === "/v1/notifications/stream";
+  // Large completed files and SSE retain the ten-second header deadline. A disconnect aborts either body.
+  const pathname = path.split("?")[0]!;
+  const id = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+  const download = method === "GET" && new RegExp("^/v1/spaces/" + id + "/reports/files/" + id + "/download$").test(pathname);
+  const sse = method === "GET" && pathname === "/v1/notifications/stream";
+  const streaming = sse || download;
   const handshake = new AbortController();
   const handshakeTimer = streaming ? setTimeout(() => handshake.abort(), 10_000) : undefined;
-  const signal = AbortSignal.any([AbortSignal.timeout(streaming ? 360_000 : 10_000), handshake.signal,
+  const signal = AbortSignal.any([AbortSignal.timeout(download ? 600_000 : sse ? 360_000 : 10_000), handshake.signal,
     ...(init.req?.signal ? [init.req.signal] : [])]);
   const send = () => fetch(c.API_BASE_URL + path, { method, headers, body: init.body ?? null, signal, cache: "no-store", redirect: "manual" });
   try {

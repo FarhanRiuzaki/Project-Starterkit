@@ -17,7 +17,28 @@ afterEach(() => {
 });
 
 describe("backend", () => {
-  it("only GET notification streams outlive 10 seconds and browser disconnect aborts the upstream body", async () => {
+  it("grants the report download body ten minutes after a bounded handshake", async () => {
+    const deadline = vi.spyOn(AbortSignal, "timeout").mockImplementation(() => new AbortController().signal);
+    vi.useFakeTimers();
+    const seen = fakeApi(() => new Response("file"));
+    const browser = new AbortController();
+    const id = "f0000000-0000-4000-8000-000000000001";
+    const path = "/v1/spaces/" + id + "/reports/files/" + id + "/download";
+    await backend(path + "?cache=0", { req: { headers: new Headers(), signal: browser.signal } });
+    await vi.advanceTimersByTimeAsync(11000);
+    expect(seen[0]!.signal.aborted).toBe(false);
+    browser.abort();
+    expect(seen[0]!.signal.aborted).toBe(true);
+    expect(deadline).toHaveBeenLastCalledWith(600000);
+    for (const other of [path + "/other", path.replace(id, "bad")]) {
+      await backend(other);
+      expect(deadline).toHaveBeenLastCalledWith(10000);
+    }
+    await backend(path, { method: "POST" });
+    expect(deadline).toHaveBeenLastCalledWith(10000);
+  });
+
+  it("GET notification streams outlive 10 seconds and browser disconnect aborts the upstream body", async () => {
     vi.useFakeTimers();
     const deadlines = vi.spyOn(AbortSignal, "timeout").mockImplementation(() => new AbortController().signal);
     const seen = fakeApi(() => new Response(": connected\n\n", { headers: { "content-type": "text/event-stream" } }));
@@ -34,11 +55,11 @@ describe("backend", () => {
     expect(deadlines).toHaveBeenLastCalledWith(10_000);
   });
 
-  it("a stalled SSE handshake still times out after 10 seconds", async () => {
+  it.each(["/v1/notifications/stream", "/v1/spaces/f0000000-0000-4000-8000-000000000001/reports/files/f0000000-0000-4000-8000-000000000002/download"])("a stalled stream handshake on %s still times out after 10 seconds", async path => {
     vi.useFakeTimers();
     vi.spyOn(log, "error").mockImplementation(() => undefined);
     fakeApi(r => new Promise<Response>((_, reject) => r.signal.addEventListener("abort", () => reject(new DOMException("Timeout", "AbortError")))));
-    const pending = backend("/v1/notifications/stream");
+    const pending = backend(path);
     await vi.advanceTimersByTimeAsync(10_001);
     expect((await pending).status).toBe(500);
   });

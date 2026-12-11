@@ -19,3 +19,5 @@ __pycache__/
 
 # Review evidence (screenshots, logs, probe scripts): local only, about 276 MB.
 docs/product-review/evidence/
+
+.report-files/

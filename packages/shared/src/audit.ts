@@ -54,6 +54,8 @@ export const ACTION_LABEL = {
   "me.2fa_disable": "Two-factor turned off",
   "project.create": "Project created", "project.update": "Project updated", "project.delete": "Project deleted",
   "space.create": "Space created", "space.update": "Space updated", "space.member_set": "Space roles set", "space.member_remove": "Space member removed",
+  "report.generate": "Report generation requested",
+  "report.download": "Report file downloaded",
   "report.create": "Report template created",
   "report.archive": "Report archive status changed",
   "report.draft": "Report draft created",

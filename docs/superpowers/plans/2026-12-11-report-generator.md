@@ -136,3 +136,7 @@ States queued/sending/sent/failed/unknown; sends record attempts, file checksum,
 - [ ] Document provider registration, live-read consistency, masking policy, permissions, limits, storage backup/retention and SFTP recovery. Update generated API schemas and module ownership assertions. Keep existing report preview limits visible in UI and docs.
 - [ ] Run all C suites, `bun run check`, build/E2E/budget and isolated populated upgrade. Deploy verified local stack on port 3000 with a persistent report volume; use seeded/local fixture destinations only for send acceptance. Preserve existing DB and secrets.
 - [ ] Commit as `docs(reports): verify report generation and delivery operations`; C is complete only when C1–C6 are evidenced.
+
+### C3 dependency verification amendment
+
+Keep the exact direct pins ExcelJS 4.4.0 and Playwright Core 1.63.0. C3 verification identified three production advisories through the ExcelJS dependency tree. Scope the Archiver 7.0.1, unzipper 0.12.4 and uuid 11.1.1 overrides to ExcelJS, and glob 14.0.6 to archiver-utils. The pinned ExcelJS worksheet adapter supplies a Node stream to Archiver and honors destination backpressure. The concurrent development dependency remediation updates typescript-estree's minimatch to 11.0.12, ESLint's cross-spawn to 7.1.1 and happy-dom's ws to 8.23.0. Verify the frozen lock, zero-advisory audit and streamed workbook readback under the pinned runtimes.

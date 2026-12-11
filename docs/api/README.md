@@ -257,6 +257,8 @@ only: the stored snapshots, JSON DTO, CSV column order, filters and formula-safe
 | `space.update` | Space updated | space | changed fields only, of `name`, `status` | the same fields, new values |
 | `space.member_set` | Space roles set | space | `{ user: { id, name }, roles, roleNames }` (`[]` for a new member) | `{ user: { id, name }, roles, roleNames }` |
 | `space.member_remove` | Space member removed | space | `{ user: { id, name }, roles, roleNames }` | – |
+| `report.generate` | Report generation requested | report_file | – | version ID, sample and masking mode |
+| `report.download` | Report file downloaded | report_file | – | size and checksum |
 | `report.create` | Report template created | report_template | – | template and initial version |
 | `report.archive` | Report archive status changed | report_template | template | template |
 | `report.draft` | Report draft created | report_template | – | version |
@@ -416,6 +418,11 @@ endpoint adds to the guard's 401/403 and the 400 for an invalid body or query.
 | POST | `/api/spaces` | `space.manage` | [CreateSpaceBody](schemas/CreateSpaceBody.json) (the creator receives the dedicated `space_admin` role) | 201 [SpaceDto](schemas/SpaceDto.json) | `duplicate` (a space of that code, any case), `invalid_state` (the manager role is unavailable or cannot be delegated) |
 | GET | `/api/spaces/{spaceId}` | any role in the space, or `space.view` | none | [SpaceRowDto](schemas/SpaceRowDto.json) (role keys, aligned `roleNames`, and effective `can`; role keys are empty for a non-member) | `not_found` |
 | PATCH | `/api/spaces/{spaceId}` | `member.manage` in the space, or global `space.manage` | [UpdateSpaceBody](schemas/UpdateSpaceBody.json) (nothing to change = no entry) | [SpaceDto](schemas/SpaceDto.json) | `not_found` |
+| POST | `/api/spaces/{spaceId}/reports/files` | `report.generate` in the space | [GenerateReportBody](schemas/GenerateReportBody.json) | [ReportFileDto](schemas/ReportFileDto.json), 202 | `forbidden`, `not_found`, `bad_request`, `duplicate`, `space_archived`, `invalid_state` |
+| POST | `/api/spaces/{spaceId}/reports/templates/{id}/versions/{versionId}/sample` | `report.edit` in the space | [SampleReportBody](schemas/SampleReportBody.json) | [ReportFileDto](schemas/ReportFileDto.json), 202 | `forbidden`, `not_found`, `bad_request`, `duplicate`, `space_archived`, `invalid_state` |
+| GET | `/api/spaces/{spaceId}/reports/files` | `report.view` in the space | [ReportFileListQuery](schemas/ReportFileListQuery.json) | [ReportFilePage](schemas/ReportFilePage.json) | `forbidden`, `not_found` |
+| GET | `/api/spaces/{spaceId}/reports/files/{id}` | `report.view` in the space | none | [ReportFileDto](schemas/ReportFileDto.json) | `forbidden`, `not_found` |
+| GET | `/api/spaces/{spaceId}/reports/files/{id}/download` | `report.download` in the space | none | streamed generated file | `forbidden`, `not_found`, `invalid_state` |
 | GET | `/api/spaces/{spaceId}/reports/datasets` | `report.view` in the space | [ReportDatasetListQuery](schemas/ReportDatasetListQuery.json) | [ReportDatasetPage](schemas/ReportDatasetPage.json) | `forbidden`, `not_found` |
 | GET | `/api/spaces/{spaceId}/reports/templates` | `report.view` in the space | [ReportTemplateListQuery](schemas/ReportTemplateListQuery.json) | [ReportTemplatePage](schemas/ReportTemplatePage.json) | `forbidden`, `not_found` |
 | POST | `/api/spaces/{spaceId}/reports/templates` | `report.edit` in the space | [CreateReportTemplateBody](schemas/CreateReportTemplateBody.json) | [ReportTemplateDetail](schemas/ReportTemplateDetail.json) | `forbidden`, `not_found`, `bad_request`, `space_archived`, `invalid_state` |
@@ -538,3 +545,17 @@ The local and demo seeds install an active Space roster template and a Demo repo
 view, edit, generate and masked download. Its first assignment goes to the default maker when available, otherwise the seed owner.
 Repeated runs preserve the report design and edited reporting grants.
 `bun run db:reset` drops the schema, migrates and runs both.
+
+### Generated report files
+
+A generation request returns HTTP 202 and one file ID. Repeating the same idempotency key and input returns that ID. Reusing the key with different input returns 409. Published generation captures the active version. A sample captures the editor's specified draft revision and returns at most five matches from its first 200 source records. The API records “Data read during generation” and the provider's captured cutoff. See the report endpoints above for request and response schemas.
+
+The reports.make queue runs up to two jobs per worker. Each attempt checks the requester's current space and dataset grants at every 500-record source or rendering batch and before publication. Full output requires report.download_full. Templates and spaces must be active to generate. Archived templates retain historical files for authorized readers. Metadata, download and manual delivery authorization use requester ownership with the explicit Superadmin exception, current provider policy and current full-data access. Downloads additionally require report.download. The BFF waits up to ten seconds for headers and ten minutes for the file body.
+
+Generation permits up to 100,000 scanned records and 100,000 matched rows, including summary-only designs. PDF permits 5,000 matches. Each job has ten minutes across its attempts, 256 MiB of staged records, and 256 MiB of encoded output. Masked values are staged before sorting. Group keys sort bytewise with capture order as the tie-breaker. Ready metadata records the final byte length and SHA-256. Completion and failure notify the requester through the notification hub.
+
+CSV streams escaped, formula-neutralized cells. TXT wraps long cells at the chosen width and applies the configured alignment and separator. XLSX commits rows to one worksheet and disables shared strings. It preserves native numbers when their display matches the numeric value and stores custom display formats as literal text. PDF prints escaped local markup with JavaScript, service workers and network access disabled.
+
+The API and worker share the private reportdata volume mounted at `/var/lib/starterkit/reports`. A native installation sets `REPORT_ROOT` to the same service-owned 0700 directory in both processes. Generated files use mode 0600. A fenced attempt writes an exclusive partial, syncs its contents, renames it on the same volume, syncs the directory, then commits ready metadata with the notification. Recovery discards unmatched attempt files and regenerates from the captured design. The janitor expires files seven days from request time and samples after one day, clears abandoned staging and retries stale workers. Coordinate backups of the volume and database.
+
+The runtime image pins Playwright 1.63.0 Noble and checks Chromium revision 1243 by producing a PDF as its non-root service user. Native workers can set `REPORT_CHROMIUM_PATH` for an explicitly installed matching browser. For native API tests install the matching browser with `bunx playwright-core install chromium` from apps/api. The independent output fixtures use Python 3 for CSV, TXT and XLSX package inspection and pdftotext or the macOS PDFKit framework for PDF text. The XLSX writer adapts the pinned ExcelJS 4.4.0 worksheet stream to Archiver 7.0.1 and blocks production when the worksheet or destination is backpressured. [ExcelJS](https://github.com/exceljs/exceljs#streaming-xlsx-writer) · [Playwright Docker images](https://playwright.dev/docs/docker)

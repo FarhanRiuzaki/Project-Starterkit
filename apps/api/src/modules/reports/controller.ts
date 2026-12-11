@@ -1,11 +1,27 @@
 import { Elysia } from "elysia";
-import { CreateReportTemplateBody, PreviewReportBody, ReportDatasetListQuery, ReportRevisionBody, ReportTemplateListQuery, SaveReportVersionBody, UpdateReportTemplateBody } from "@starterkit/shared/contracts/reports";
+import { CreateReportTemplateBody, GenerateReportBody, SampleReportBody, ReportFileListQuery, PreviewReportBody, ReportDatasetListQuery, ReportRevisionBody, ReportTemplateListQuery, SaveReportVersionBody, UpdateReportTemplateBody } from "@starterkit/shared/contracts/reports";
 import { body, idParam } from "../../kernel/parse";
 import { guard } from "../auth";
+import { createReportFile, downloadReport, reportFileDetail, reportFilePage } from "./files";
 import { previewReport } from "./preview";
 import { activateVersion, archiveTemplate, createTemplate, datasetPage, discardVersion, newDraft, reportVersion, saveVersion, templateDetail, templatePage } from "./service";
 
 export const reportsController = () => new Elysia().use(guard)
+  .post("/v1/spaces/:spaceId/reports/files", async c => {
+    const f = await createReportFile(c.ctx, await body(c, GenerateReportBody));
+    c.set.status = 202;
+    return f;
+  }, { guard: { space: "report.generate" } })
+  .post("/v1/spaces/:spaceId/reports/templates/:id/versions/:versionId/sample", async c => {
+    const input = await body(c, SampleReportBody);
+    const f = await createReportFile(c.ctx, { ...input, templateId: idParam(c.params.id, "template"), versionId: idParam(c.params.versionId, "version") });
+    c.set.status = 202;
+    return f;
+  }, { guard: { space: "report.edit" } })
+  .get("/v1/spaces/:spaceId/reports/files", ({ ctx, query }) => reportFilePage(ctx, query),
+    { query: ReportFileListQuery, guard: { space: "report.view" } })
+  .get("/v1/spaces/:spaceId/reports/files/:id", ({ ctx, params }) => reportFileDetail(ctx, idParam(params.id, "report file")), { guard: { space: "report.view" } })
+  .get("/v1/spaces/:spaceId/reports/files/:id/download", ({ ctx, params }) => downloadReport(ctx, idParam(params.id, "report file")), { guard: { space: "report.download" } })
   .get("/v1/spaces/:spaceId/reports/datasets", ({ ctx, query }) => datasetPage(ctx, query),
     { query: ReportDatasetListQuery, guard: { space: "report.view" } })
   .get("/v1/spaces/:spaceId/reports/templates", ({ ctx, query }) => templatePage(ctx, query),

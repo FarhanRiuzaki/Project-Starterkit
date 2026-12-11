@@ -12,6 +12,7 @@ export type DatasetProvider = {
   authorizeArtifact(tx: InTx, scope: DatasetScope, context: { policyVersion: number; datasetVersion: number }): Promise<boolean>;
 };
 const providers = new Map<string, DatasetProvider>();
+export const registeredDatasets = () => providers.values();
 export function datasetFor(key: string, version: number) { return providers.get(`${key}@${version}`); }
 export function registerReportDatasets(defs: readonly DatasetProvider[]): void {
   for (const def of defs) {

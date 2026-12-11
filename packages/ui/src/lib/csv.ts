@@ -6,11 +6,12 @@ export function toCsv(rows: Cell[][]): string {
   return rows.map((r) => r.map(cell).join(",")).join("\r\n") + "\r\n";
 }
 
+export const neutralizeCsvText = (s: string) => /^\s*[=+\-@]|^[\t\r]/.test(s) ? "'" + s : s;
+
 function cell(v: Cell): string {
   if (v == null) return "";
   if (typeof v === "number") return Number.isFinite(v) ? String(v) : "";
-  let s = v;
-  if (/^\s*[=+\-@]|^[\t\r]/.test(s)) s = `'${s}`;
+  const s = neutralizeCsvText(v);
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 

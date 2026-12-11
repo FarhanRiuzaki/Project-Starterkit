@@ -5,6 +5,7 @@ import { closeJobs, type JobHandler, type QueueName, startWorker, workerAlive } 
 import { log } from "./kernel/log";
 import { registerModuleDefinitions } from "./modules";
 import { approvalRecipientHandlers, enqueueApprovalRecipients } from "./modules/approvals";
+import { reportHandlers } from "./modules/reports";
 import { notificationHandlers } from "./modules/notifications";
 import { workerDb, workerClient } from "./kernel/worker-db";
 
@@ -15,7 +16,7 @@ const { API_HOST, WORKER_HEALTH_PORT } = loadWorkerConfig(process.env);
  * and it is spread in here; schedules (`scheduleEvery`) go right after startWorker. None yet.
  */
 registerModuleDefinitions();
-const HANDLERS: Partial<Record<QueueName, JobHandler>> = { ...notificationHandlers(workerDb), ...approvalRecipientHandlers(workerDb) };
+const HANDLERS: Partial<Record<QueueName, JobHandler>> = { ...reportHandlers(workerDb), ...notificationHandlers(workerDb), ...approvalRecipientHandlers(workerDb) };
 
 const stopWorker = await startWorker(HANDLERS);
 // Include requests that were already waiting when the worker was deployed.

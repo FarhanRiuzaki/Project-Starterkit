@@ -241,6 +241,7 @@ type Allow = {
  * one record and needs no entry; every other GET pages through pageQuery.
  */
 const NON_LIST_GETS: Record<string, string> = {
+  "GET /v1/spaces/:spaceId/reports/files/:id/download": "streams one authorized completed artifact",
   "GET /v1/notifications/stream": "recipient-only SSE invalidation stream, not a paged list",
   "GET /v1/notifications/summary": "the caller's bounded unread count and read-all snapshot",
   "GET /v1/notifications/preferences": "the caller's notification preferences",

@@ -75,6 +75,9 @@ jobs:
           node-version: 24
       - run: bun install --frozen-lockfile
       - run: bun run audit:dependencies
+      - run: bunx playwright-core install --with-deps chromium
+        working-directory: apps/api
+      - run: sudo apt-get install -y poppler-utils
       - run: bun run check
 
   e2e:

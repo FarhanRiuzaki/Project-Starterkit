@@ -50,9 +50,9 @@ export const reportFiles = pgTable("report_files", {
 
 export const reportWorkRows = pgTable("report_work_rows", {
   spaceId: spaceId(), fileId: uuid("file_id").notNull(), attempt: uuid("attempt").notNull(), ordinal: integer("ordinal").notNull(),
-  sourceId: text("source_id").notNull(), values: jsonb("values").$type<DataValue[]>().notNull(), groupKey: text("group_key").array().notNull(),
+  renderOrdinal: integer("render_ordinal"), sourceId: text("source_id").notNull(), values: jsonb("values").$type<DataValue[]>().notNull(), groupKey: text("group_key").array().notNull(),
 }, t => [
   foreignKey({ columns: [t.spaceId, t.fileId], foreignColumns: [reportFiles.spaceId, reportFiles.id] }).onDelete("cascade"),
   primaryKey({ columns: [t.spaceId, t.fileId, t.attempt, t.ordinal] }), unique().on(t.spaceId, t.fileId, t.attempt, t.sourceId),
-  index("report_work_rows_render_order").on(t.spaceId, t.fileId, t.attempt, t.groupKey, t.ordinal),
+  index("report_work_rows_render_rank").on(t.spaceId, t.fileId, t.attempt, t.renderOrdinal),
 ]);

@@ -10,7 +10,7 @@ import { notificationsController, registerNotifications } from "./notifications"
 import { oauthController } from "./oauth";
 import { projectsController, projectTriggers } from "./projects";
 import { rbacController } from "./rbac";
-import { registerReportDatasets, reportsController } from "./reports";
+import { registerReportDatasets, reportNotifications, reportsController } from "./reports";
 import { spaceMembersDataset, spacesController } from "./spaces";
 import { usersController } from "./users";
 
@@ -21,7 +21,7 @@ export type AppDeps = { db?: Pingable };
 export function registerModuleDefinitions() {
   registerReportDatasets([spaceMembersDataset]);
   registerTriggers(projectTriggers());
-  registerNotifications(workflowNotifications());
+  registerNotifications([...workflowNotifications(), ...reportNotifications]);
 }
 
 /**

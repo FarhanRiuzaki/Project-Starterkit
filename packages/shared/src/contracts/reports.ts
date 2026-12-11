@@ -76,3 +76,20 @@ export const ReportPreviewDto = z.object({
   masking: z.enum(["masked", "full"]), problems: z.array(z.object({ path: z.string(), message: z.string() })),
 });
 export type ReportPreviewDto = z.infer<typeof ReportPreviewDto>;
+
+const artifactInput = z.strictObject({ parameters: ReportParameters.default({}), masking: z.enum(["masked", "full"]), idempotencyKey: z.string().trim().min(1).max(128) });
+export const GenerateReportBody = artifactInput.extend({ templateId: z.uuid() });
+export type GenerateReportBody = z.infer<typeof GenerateReportBody>;
+export const SampleReportBody = artifactInput.extend({ revision: z.int().positive() });
+export type SampleReportBody = z.infer<typeof SampleReportBody>;
+export const ReportFileListQuery = ListQuery.extend({ sort: sortParam(["createdAt", "state"] as const),
+  state: z.enum(["queued", "running", "ready", "failed", "expired"]).optional() });
+export type ReportFileListQuery = z.infer<typeof ReportFileListQuery>;
+export const ReportFileDto = z.object({
+  id: z.uuid(), templateId: z.uuid(), versionId: z.uuid(), version: z.int(), revision: z.int(), name: z.string(), filename: z.string(),
+  dataset, masking: z.enum(["masked", "full"]), format: z.enum(REPORT_FORMATS), sample: z.boolean(),
+  state: z.enum(["queued", "running", "ready", "failed", "expired"]), readConsistency: z.literal("Data read during generation"),
+  capturedAt: z.string().nullable(), createdAt: z.string(), expiresAt: z.string(),
+  scanned: z.int(), detailRows: z.int(), bytes: z.int(), checksum: z.string().nullable(), error: z.string().nullable(),
+});
+export type ReportFileDto = z.infer<typeof ReportFileDto>;

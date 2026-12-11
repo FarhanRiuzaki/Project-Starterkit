@@ -10,6 +10,8 @@ const key32 = z.string().refine((v) => /^[A-Za-z0-9+/]{43}=$/.test(v) && Buffer.
 const Fields = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   API_HOST: z.string().default("127.0.0.1"),
+  REPORT_ROOT: z.string().min(1).default(".report-files"),
+  REPORT_CHROMIUM_PATH: z.string().min(1).optional(),
   API_PORT: int(1, 65535, 4000),
   DATABASE_URL: z.string(),
   MIGRATION_DATABASE_URL: z.string().optional(),
@@ -72,6 +74,8 @@ const WorkerFields = Fields.pick({
   DATABASE_URL: true, JOBS_POOL_MAX: true, API_HOST: true, WORKER_DB_POOL_MAX: true, JOB_STATEMENT_TIMEOUT_MS: true, WORKER_HEALTH_PORT: true,
 });
 /** The key of encryptSecret/decryptSecret (kernel/crypto.ts), read alone so the worker decrypts without the API's secrets. */
+const ReportFields = Fields.pick({ REPORT_ROOT: true, REPORT_CHROMIUM_PATH: true });
+export const reportConfig = () => loadPicked(ReportFields, process.env);
 const KeyFields = Fields.pick({ DATA_ENCRYPTION_KEY: true });
 
 export type Config = z.output<typeof Schema>;

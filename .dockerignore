@@ -20,3 +20,4 @@ apps/api/test
 # Test-only configs that import tests/e2e (type-checked by next build when present).
 apps/web/playwright.config.ts
 apps/web/playwright.capture.config.ts
+**/.report-files
