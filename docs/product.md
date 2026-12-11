@@ -194,3 +194,8 @@ Developer fullcheck1619 dan browser18 lulus; QA independen API/shared dan R2 UI 
 Semua22route≤256000byte, Activity255997/Users255965/Auth255742: margin3/35/258byte diterima sebagai risiko lokal dan wajib diukur ulang pada perubahan berikutnya. Lima failure CI main lama tetap terbuka; localGO tidak mengubahnya menjadi pass. Tidak ada dependency/migration/index/env produksi baru, Figma edit atau commit/merge/push. Frontend tetap localhost3000, API internal4000; data/akun dev dipertahankan.
 
 Setelah seluruh slot dikembalikan, verification Docker workbench+Postgres dihentikan tanpa menghapus volume, compiled images atau evidence. Pemeriksaan akhir login3000/ready4000 tetap200; hanya frontend host3000 dan APIinternal4000 milik dev yang dipertahankan. GitHEAD tetapc459bb0; tidak ada commit/merge/push.
+
+
+## Adopsi space, reporting dan mapping — 11 Desember 2026
+
+Pemilik menyetujui arah adopsi generik dari recon-system dan meminta Superpowers. Scope program: role space dinamis, komponen editor bersama, report generator dan mapping OpenAPI; urutan A → B → C → D. Rincian perilaku dan batas awal berada di [desain adopsi shared builders](superpowers/specs/2026-12-11-shared-builders-design.md), masih usulan untuk review pemilik; bukan klaim fitur sudah dibangun. Roster anggota space diusulkan sebagai dataset/source pertama agar fondasinya langsung dapat digunakan.

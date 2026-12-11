@@ -1267,3 +1267,8 @@ rekomendasi GO lokal scope NEXT-AUD-002 dikirim ke Product Lead. QA mengikat com
 `.superpowers/scratch/qa-audit-2/r2/completion.json`; source/build tetap frozen. Tidak ada koreksi visual atau
 product failure terbuka yang dilaporkan dalam scope R2 ini. Keputusan penggunaan lokal belum disimpulkan dari
 rekomendasi QA; keputusan Product Lead dan status remote CI tetap terpisah.
+
+
+## Usulan editor report dan mapping — 11 Desember 2026
+
+[desain adopsi shared builders](superpowers/specs/2026-12-11-shared-builders-design.md) menetapkan arah reuse DS saat ini: field catalog, preview/canvas, inspector, alternatif list untuk keyboard/touch, history, status autosave dan conflict recovery. Komponen baru dipamerkan pada halaman DS sebelum dipakai feature. Referensi recon adalah perilaku editor, sementara token, badge, toast, notice, filter dan shell mengikuti starterkit terbaru. Desain masih menunggu review pemilik; belum ada perubahan Figma atau visual acceptance.

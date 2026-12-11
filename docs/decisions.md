@@ -492,3 +492,8 @@ Tidak di-port: outbox aksi approval (panggilan connector yang dipicu event appro
 - Dicabut saat password diganti atau di-reset, reset oleh admin, two-factor dinyalakan atau dimatikan, dan penonaktifan; oleh user (halaman Sessions) dan admin (halaman user); "Forget on this device" di sign-in. Setiap pembuatan dan pencabutan masuk sign-in log (`device_trusted`, `device_revoked`), setiap pemakaian adalah sign-in dengan metode `device`.
 - Akun direktori (LDAP): aplikasi tidak menyimpan hash password-nya, jadi tidak ada yang berubah di aplikasi saat password direktori diganti atau akun direktori dinonaktifkan. Trust-nya dibatasi 12 jam sejak dibuat, tanpa perpanjangan (`TRUST_LDAP_CAP_HOURS`, review 28 November 2026). Dalam 12 jam itu perubahan di direktori masih belum sampai ke trust yang hidup; penonaktifan di aplikasi mengakhirinya saat itu juga.
 - Langkah akun di browser tepercaya mencatat `password_ok` dengan metode `device` di sign-in log, seperti langkah password.
+
+
+## Arah adopsi yang diminta — 11 Desember 2026
+
+Pemilik: “oke gas, pake superpowers ya”, setelah review space management, report generator dan OpenAPI mapping recon-system. Arah yang diterima adalah ekstraksi generik dan integrasi ke fondasi starterkit. [desain adopsi shared builders](superpowers/specs/2026-12-11-shared-builders-design.md) membedakan arah tersebut dari keputusan teknis usulan (delegation scope, publication review, dataset awal, bounded preview dan opt-in delivery); rincian usulan belum disetujui.
