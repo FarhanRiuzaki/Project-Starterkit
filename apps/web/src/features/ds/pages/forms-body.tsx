@@ -1,7 +1,8 @@
 "use client";
 
 import { loginIdentifierBadge } from "@starterkit/shared/login-identifier";
-import { AuthCard, BlockedButton, Calendar, CalendarDay, CategoryChip, DatePicker, DateRangeControl, Field, Fieldset, FormLayout, InputAffix, Panel, RefreshControl, Segmented, type RefreshInterval } from "@starterkit/ui/ds";
+import { AuthCard, BlockedButton, Calendar, CalendarDay, CategoryChip, ColumnFormatFields, DatePicker, DateRangeControl, Field, Fieldset, FormLayout, InputAffix, Panel, RefreshControl, Segmented, type RefreshInterval } from "@starterkit/ui/ds";
+import { type ColumnFormat, DEFAULT_COLUMN_FORMATS } from "@starterkit/ui/lib/column-format";
 import { formatNumber } from "@starterkit/ui/lib/format";
 import { Button } from "@starterkit/ui/ui/button";
 import { Input } from "@starterkit/ui/ui/input";
@@ -23,6 +24,7 @@ export function FormsSections() {
   const [selected, setSelected] = useState(date), [range, setRange] = useState({ from: "2026-11-10", to: "2026-11-16" }), [start, setStart] = useState(true);
   const [timeSelection, setTimeSelection] = useState({ start: "now-15m", end: "now" });
   const [interval, setIntervalValue] = useState<RefreshInterval>(0), [refreshCount, setRefreshCount] = useState(0);
+  const [columnFormat, setColumnFormat] = useState<ColumnFormat>({ ...DEFAULT_COLUMN_FORMATS.number, decimals: 2 });
   const [previewLogin, setPreviewLogin] = useState("");
   const previewBadge = loginIdentifierBadge(previewLogin);
   const [authState, setAuthState] = useState("Password"), [previewDate, setPreviewDate] = useState("");
@@ -40,6 +42,9 @@ export function FormsSections() {
       <section id="ds-compositions" className="grid scroll-mt-20 gap-6" aria-label="Form compositions">
         <FormLayout title="Two-column form layout" columns={2} actions={<Button type="submit">Save example</Button>} onSubmit={e => { e.preventDefault(); sample(); }}><Fieldset legend="Identity" description="Fields are composed from the same global inputs."><Field id="library-name" label="Name"><Input id="library-name" defaultValue="Alex Morgan" /></Field></Fieldset><Fieldset legend="Contact"><Field id="library-email" label="Email"><Input id="library-email" type="email" defaultValue="alex@example.com" /></Field></Fieldset></FormLayout>
         <Panel title="Sign-in card states" description="The shared authentication surface with local preview data. Credentials are never sent from this example." toolbar={<div className="scroll-quiet max-w-full overflow-x-auto py-1"><Segmented label="Sign-in preview state" value={authState} onChange={value => { setAuthState(value); setPreviewLogin(value === "LDAP" ? "22020283" : ""); }} options={["Password", "LDAP", "Pending", "Error", "Unavailable"].map(value => ({ value, label: value }))} /></div>}><AuthCard headingLevel={2} title="Sign in" description="Use your email, username or NIP and password."><Field id="library-login" label="Email, username or NIP"><InputAffix id="library-login" autoComplete="off" autoCapitalize="none" spellCheck={false} value={previewLogin} onChange={e => setPreviewLogin(e.target.value)} suffix={previewBadge ? <CategoryChip key={previewBadge} label={previewBadge} slot="neutral" className="animate-swap" /> : undefined} /></Field><Field id="library-password" label="Password"><PasswordInput id="library-password" autoComplete="off" /></Field>{authState === "Error" && <p role="alert" className="rounded-md bg-down-soft p-3 text-body-sm text-down-ink">Email, username or password is incorrect. Try again.</p>}<Button disabled={authState === "Pending"} onClick={sample}>{authState === "Pending" ? "Signing in…" : "Sign in"}</Button><BlockedButton reason={authState === "Unavailable" ? "Provider unavailable. Sign in another way." : null} variant="secondary" onClick={sample}>Continue with Google</BlockedButton><p className="text-caption text-fg-3">Every sign-in is logged.</p></AuthCard></Panel>
+        <Panel title="Column format" description="Change how a sample value appears.">
+          <ColumnFormatFields value={columnFormat} onChange={setColumnFormat} />
+        </Panel>
       </section>
 
       <SectionTitle>Forms and flows</SectionTitle>

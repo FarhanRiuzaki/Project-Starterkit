@@ -86,3 +86,6 @@ export { DropZone } from "./drop-zone";
 export { ToggleChips } from "./toggle-chips";
 export { FormatExample } from "./format-example";
 export { Inspector, InspectorSection, SwitchRow } from "./inspector";
+export { EditorLayout, type EditorLayoutProps } from "./editor-layout";
+export { ColumnFormatFields, type ColumnFormatFieldsProps } from "./column-format-fields";
+export { SortableList, type SortableListProps } from "./sortable-list";

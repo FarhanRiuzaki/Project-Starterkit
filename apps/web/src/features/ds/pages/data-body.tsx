@@ -1,18 +1,21 @@
 "use client";
 
+import type { DataField, DataValue } from "@starterkit/shared/data-fields";
 import { selectionValues } from "@starterkit/shared/filter-selection";
 import { BarChart, BreakdownCard, CHART_HEIGHT, HBarChart, Heatmap } from "@starterkit/ui/charts";
 import {
-  ActionMenu, Avatar, BlockedButton, BulkActionBar, CategoryChip, type ColumnChoice, ColumnsMenu, CompareCard, ConfirmActionDialog, CopyValue, DataRegion, DataTable, FilterChecks, FilterLayout,
-  LazyMount, Notice, Panel, ProgressBar, RelativeTime, Segmented, StatusChip, Toolbar, Truncate, UserCard,
+  ActionMenu, Avatar, BlockedButton, BulkActionBar, CategoryChip, type ColumnChoice, ColumnsMenu, ColumnFormatFields, CompareCard, ConfirmActionDialog, CopyValue, DataRegion, DataTable, EditorLayout, FieldList, FilterChecks, FilterLayout, focusBack, InspectorSection,
+  LazyMount, Notice, Panel, ProgressBar, RelativeTime, Segmented, SortableList, StatusChip, Toolbar, Truncate, UserCard,
   type Column, type SortDir,
 } from "@starterkit/ui/ds";
+import { type ColumnFormat, DEFAULT_COLUMN_FORMATS, formatColumnValue } from "@starterkit/ui/lib/column-format";
 import { APP_TIME_ZONE_LABEL, formatCompact, formatNumber } from "@starterkit/ui/lib/format";
 import { HEALTH, type Health, toStatusTone } from "@starterkit/ui/lib/status";
 import { Button } from "@starterkit/ui/ui/button";
 import { Icon } from "@starterkit/ui/ui/icon";
 import { HeatmapIcon, MoreIcon, SessionsIcon, UsersIcon } from "@starterkit/ui/ui/icons";
-import { useState } from "react";
+import dynamic from "next/dynamic";
+import { useRef, useState } from "react";
 import { PermissionMatrix } from "@/components/permission-matrix";
 import { AffectGroup } from "../affect/gallery";
 import { BREAKDOWN_REQUESTS, BREAKDOWN_ROLES, BREAKDOWN_SIGN_INS, DAYS, HEAT, MATRIX_MODULES, RESULTS, ROWS, type Row, TOP_ERRORS } from "../fixtures";
@@ -34,6 +37,64 @@ const STATUS_OPTIONS = [
   { value: "all", label: "All", count: ROWS.length },
   ...(["healthy", "degraded", "down"] as const).map((h) => ({ value: h, label: HEALTH[h].label, count: ROWS.filter((r) => r.status === h).length })),
 ] as const;
+
+const FullScreenEditor = dynamic(() => import("@starterkit/ui/ds/full-screen-editor").then(module => module.FullScreenEditor), { ssr: false });
+const EDITOR_FIELDS = [
+  { key: "name", label: "Name", type: "text", sensitive: false, sample: "Alex Morgan" },
+  { key: "amount", label: "Amount", type: "number", sensitive: false, sample: 1234.5 },
+  { key: "date", label: "Date", type: "date", sensitive: false, sample: "2026-11-05" },
+] as const satisfies readonly (DataField & { sample: DataValue })[];
+type EditorField = (typeof EDITOR_FIELDS)[number];
+type EditorKey = EditorField["key"];
+const EDITOR_START: EditorKey[] = ["name", "amount"];
+
+function EditorSample() {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [order, setOrder] = useState<string[]>(EDITOR_START);
+  const [selected, setSelected] = useState<EditorKey>("amount");
+  const [formats, setFormats] = useState<Partial<Record<EditorKey, ColumnFormat>>>({ amount: { ...DEFAULT_COLUMN_FORMATS.number, decimals: 2 } });
+  const opener = useRef<HTMLButtonElement>(null);
+  const field = EDITOR_FIELDS.find(item => item.key === selected)!;
+  const columns = order.map(id => EDITOR_FIELDS.find(item => item.key === id)!);
+  const groups = [{ label: "Available fields", fields: EDITOR_FIELDS.map(item => ({
+    ref: item.key, label: item.label, type: item.type, customer: item.sensitive,
+  })) }];
+  function close() {
+    setOpen(false);
+    requestAnimationFrame(() => focusBack(opener.current));
+  }
+
+  return (
+    <Panel title="Editor layout" description="Add fields, change their order, and format a sample value.">
+      <Button ref={opener} type="button" variant="secondary" onClick={() => setOpen(true)}>Open editor example</Button>
+      {open && (
+        <FullScreenEditor open onOpenChange={next => { if (!next) close(); }} title="Arrange sample columns" description="Changes apply to this example."
+          actions={<Button onClick={close}>Done</Button>}>
+          <EditorLayout selectionLabel={field.label}
+            catalog={<FieldList groups={groups} query={query} onQuery={setQuery} onAdd={key => {
+              setOrder(current => current.includes(key) ? current : [...current, key]);
+              setSelected(EDITOR_FIELDS.find(item => item.key === key)!.key);
+            }} />}
+            canvas={<SortableList items={columns} getKey={item => item.key} onReorder={setOrder} renderItem={item => (
+              <div className="grid min-w-0 justify-items-start gap-1">
+                <Button type="button" size="sm" variant="ghost" aria-pressed={selected === item.key}
+                  className="max-w-full aria-pressed:bg-primary-soft aria-pressed:text-primary-ink" onClick={() => setSelected(item.key)}>
+                  <span className="truncate">{item.label}</span>
+                </Button>
+                <span className="max-w-full wrap-anywhere px-2.5 text-body-sm text-fg-3">{formatColumnValue(item.sample, formats[item.key] ?? DEFAULT_COLUMN_FORMATS[item.type])}</span>
+              </div>
+            )} />}
+            inspector={<InspectorSection title="Display">
+              <ColumnFormatFields value={formats[selected] ?? DEFAULT_COLUMN_FORMATS[field.type]} sample={field.sample}
+                onChange={format => setFormats(current => ({ ...current, [selected]: format }))} />
+            </InspectorSection>}
+          />
+        </FullScreenEditor>
+      )}
+    </Panel>
+  );
+}
 
 /** /ds/data below the first screen: the data table with its states, the permission matrix, charts, data compositions, affectUI's content group. */
 export function DataSections() {
@@ -124,6 +185,7 @@ export function DataSections() {
         <div className="grid min-w-0 grid-cols-1 gap-6 xl:grid-cols-2"><UserCard name="Alex Morgan" email="alex@example.com" badges={<CategoryChip label="Admin" slot={1} />} detail="Password + 2FA" activity={`Today, 09:41 ${APP_TIME_ZONE_LABEL}`} actions={<Button variant="ghost" size="icon" aria-label="Sample user actions" onClick={sample}><Icon icon={MoreIcon} /></Button>} /><Panel title="Values and progress"><div className="grid gap-5"><CopyValue label="sample key" value="sample-key-7K2A" /><RelativeTime at={Date.UTC(2026, 10, 7, 2, 41)} now={Date.UTC(2026, 10, 7, 2, 46)} /><ProgressBar label="Import progress" value={64} /><div className="flex items-center gap-3"><Avatar name="Alex Morgan" /><Avatar name="Priya Shah" /><Avatar name="Noor Chen" /></div></div></Panel></div>
         <BulkActionBar selectionLabel={`${count} users selected`} scope="Selection applies to this page. Deactivation requires confirmation." onClear={() => setCount(0)}><BlockedButton reason={count ? null : "Select at least one user."} variant="destructive" onClick={() => setConfirm(true)}>Deactivate sample</BlockedButton><Button variant="secondary" onClick={() => setCount(3)}>Select sample rows</Button></BulkActionBar>
         <ConfirmActionDialog open={confirm} onOpenChange={setConfirm} title={`Deactivate ${count} sample users?`} description="This changes the preview only. In the app, selected users would lose access." impact={[`${count} sample users lose access.`]} reasons={[]} auditFields={false} actionLabel="Deactivate sample users" onConfirm={async () => { setCount(0); setConfirm(false); sample(); }} />
+        <EditorSample />
         <Panel title="Data region: five states" toolbar={<div className="scroll-quiet max-w-full overflow-x-auto py-1"><Segmented label="Preview data state" value={region} onChange={setRegion} options={REGION_STATES.map(value => ({ value, label: value }))} /></div>}><DataRegion state={region} empty={{ icon: UsersIcon, title: "No users yet", description: "Users appear after an invitation is accepted." }} onRetry={() => setRegion("data")}><p className="text-body">Sample results stay visible when the source is stale.</p></DataRegion></Panel>
       </section>
 

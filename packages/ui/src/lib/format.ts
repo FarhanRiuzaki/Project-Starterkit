@@ -153,13 +153,18 @@ export function formatSignedNumber(n: N): string {
 }
 
 const decimalFmts = new Map<number, Intl.NumberFormat>();
+const fixedDecimalFmts = new Map<number, Intl.NumberFormat>();
 
-/** Number with at most `digits` decimals (latency, cost, rates). Invalid → "–". */
-export function formatDecimal(n: N, digits: number): string {
+/** Number with at most `digits` decimals (latency, cost, rates), or exactly that many when fixed. Invalid → "–". */
+export function formatDecimal(n: N, digits: number, fixed = false): string {
   if (n == null || !Number.isFinite(n)) return "–";
   const d = Math.max(0, Math.min(6, Math.floor(digits)));
-  let f = decimalFmts.get(d);
-  if (!f) { f = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: d }); decimalFmts.set(d, f); }
+  const formats = fixed ? fixedDecimalFmts : decimalFmts;
+  let f = formats.get(d);
+  if (!f) {
+    f = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: d, minimumFractionDigits: fixed ? d : 0 });
+    formats.set(d, f);
+  }
   return f.format(n);
 }
 

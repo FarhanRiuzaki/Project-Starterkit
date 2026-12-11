@@ -1,5 +1,8 @@
-/** Audited against the live design-system component masters on 2026-11-08. */
+/** Figma masters audited on 2026-11-08. Components without a master link to their example. */
 export const COMPONENT_INVENTORY = [
+  { id: null, name: "Editor layout", api: "EditorLayout", source: "ds/editor-layout", section: "data", kind: "Composition" },
+  { id: null, name: "Column format fields", api: "ColumnFormatFields", source: "ds/column-format-fields", section: "compositions", kind: "Component" },
+  { id: null, name: "Sortable list", api: "SortableList", source: "ds/sortable-list", section: "data", kind: "Component" },
   { id: "133:310", name: "Floating filter card", api: "FilterLayout / FilterSearch", source: "ds/filter-layout", section: "tables", kind: "Component" },
   {
     "id": "3:198",
