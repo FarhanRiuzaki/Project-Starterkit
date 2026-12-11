@@ -74,7 +74,8 @@ test("resting actions, phone refresh and selection preserve the base geometry", 
     for (let node: Element | null = e; node; node = node.parentElement) if (getComputedStyle(node).opacity === "0") return false;
     return true;
   })).toBe(true);
-  expect(row!.height).toBe(isMobile ? 131 : 52);
+  // The role and status badges are each 20 px, so the phone row is 4 px shorter.
+  expect(row!.height).toBe(isMobile ? 127 : 52);
   if (isMobile) {
     expect(row!.y).toBeLessThanOrEqual(453);
     expect(await page.locator('[data-shell-header]').evaluate(e => e.getBoundingClientRect().height)).toBeLessThanOrEqual(57);

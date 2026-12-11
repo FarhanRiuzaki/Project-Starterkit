@@ -35,3 +35,9 @@ describe("members table columns: Member · Roles in this space · Status · Last
     expect(cell("lastSignInAt", { ...M, lastSignInAt: "2026-11-18T02:00:00.000Z" })).toContain('dateTime="2026-11-18T02:00:00.000Z"');
   });
 });
+
+it("displays a custom role's current name while using its stable key", () => {
+  const roles = cell("roles", { ...M, roles: ["c9be7fb4-9bd9-46a5-934f-eb9d4e45257f"], roleNames: ["Roster coordinator"] });
+  expect(roles).toContain("Roster coordinator");
+  expect(roles).not.toContain("c9be7fb4");
+});

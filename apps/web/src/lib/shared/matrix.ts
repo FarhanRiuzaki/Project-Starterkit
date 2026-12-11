@@ -1,4 +1,4 @@
-import { MODULES } from "@starterkit/shared/permissions";
+import { isSpacePermission, MODULES } from "@starterkit/shared/permissions";
 
 type Perms = ReadonlySet<string>;
 /** The rows of a matrix: module keys and their actions (the app's MODULES, or a fixed sample in the /ds gallery and tests). */
@@ -24,6 +24,7 @@ export const withDraft = (saved: Perms, d: Draft | null): Set<string> =>
  * modules' first (in their order), then added ones in catalog order; a module × action pair the catalog lacks is not a cell.
  */
 export function matrixFor(catalog: readonly string[] = [], modules: MatrixModules = MODULES) {
+  const views = modules.filter((m) => m.actions.includes("view"));
   const names = [...new Set([...modules.flatMap((m) => m.actions.map((a) => `${m.key}.${a}`)), ...catalog])];
   const actionOf = (p: string) => p.slice(p.indexOf(".") + 1);
   const ACTIONS: readonly string[] = [...new Set([...modules.flatMap((m) => m.actions), ...names.map(actionOf)])];
@@ -51,7 +52,7 @@ export function matrixFor(catalog: readonly string[] = [], modules: MatrixModule
   function closeViews(before: Perms, after: Perms, allowed?: Perms): Set<string> {
     const may = (p: string) => !allowed || allowed.has(p);
     const out = new Set(after);
-    for (const m of modules) {
+    for (const m of views) {
       const view = `${m.key}.view`;
       const others = rowCells(m.key).filter((p) => p !== view);
       if (!others.some((p) => out.has(p))) continue;
@@ -76,7 +77,7 @@ export function matrixFor(catalog: readonly string[] = [], modules: MatrixModule
     toggleAll: (s: Perms, allowed?: Perms) => toggle(s, names, allowed),
     /** A module's view can't be switched off by the actor while an action they don't hold is on (closeViews keeps it). */
     viewLocked: (value: Perms, module: string, allowed?: Perms): boolean =>
-      !!allowed && rowCells(module).some((p) => !p.endsWith(".view") && value.has(p) && !allowed.has(p)),
+      !!allowed && views.some((m) => m.key === module) && rowCells(module).some((p) => !p.endsWith(".view") && value.has(p) && !allowed.has(p)),
     /**
      * Apply one edit to the draft. Used as `setDraft(prev => applyEdit(saved, prev, edit))`, so toggles queued before a
      * render compose instead of each starting from the same stale set.
@@ -88,4 +89,12 @@ export function matrixFor(catalog: readonly string[] = [], modules: MatrixModule
     /** The draft against the server's current set: what it still changes (a refetch may already hold part of it). */
     rebase: (saved: Perms, d: Draft | null): Draft => diff(saved, withDraft(saved, d)),
   };
+}
+
+/** The app and space grids have independent bulk controls over the same role draft. */
+export function permissionGroups(catalog: readonly string[]) {
+  return [
+    { title: "In the app", scope: "app" as const, catalog: catalog.filter((p) => !isSpacePermission(p)) },
+    { title: "In a space", scope: "space" as const, catalog: catalog.filter(isSpacePermission) },
+  ].map((group) => ({ ...group, modules: MODULES.filter((module) => module.scope === group.scope) }));
 }

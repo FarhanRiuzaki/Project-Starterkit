@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
 import { Field } from "@starterkit/ui/ds";
 import { Button } from "@starterkit/ui/ui/button";
@@ -10,10 +10,11 @@ import { SpinnerIcon } from "@starterkit/ui/ui/icons";
 import { Select } from "@starterkit/ui/ui/select";
 import { toast } from "@starterkit/ui/ui/toast";
 import type { Page } from "@starterkit/shared/contracts/common";
-import type { SpaceRole, SpaceRowDto } from "@starterkit/shared/contracts/spaces";
-import { RoleChecklist } from "@/components/role-checklist";
+import type { SpaceRowDto } from "@starterkit/shared/contracts/spaces";
+import { SpaceRolePicker } from "@/components/space-role-picker";
+import { useAfterMembershipChange } from "@/lib/client/use-after-membership-change";
 import { api, errorText } from "@/lib/client/api";
-import { spaceOptions, SPACES_KEY } from "@/lib/shared/queries";
+import { spaceOptions } from "@/lib/shared/queries";
 import { membershipProblems } from "@/lib/shared/membership";
 
 /**
@@ -23,13 +24,13 @@ import { membershipProblems } from "@/lib/shared/membership";
 export function AddToSpaceDialog({ user, joined, onClose, returnFocus }: {
   user: { id: string; name: string }; joined: readonly string[]; onClose: () => void; returnFocus: () => void;
 }) {
-  const qc = useQueryClient();
+  const changed = useAfterMembershipChange();
   const { key, url } = spaceOptions();
   // ponytail: the first 100 spaces by name, as the switcher lists them; search when an app has more.
   const all = useQuery({ queryKey: key, queryFn: () => api<Page<SpaceRowDto>>(url) });
   const open = all.data?.items.filter((s) => !joined.includes(s.id)) ?? [];
   const [spaceId, setSpaceId] = useState("");
-  const [roles, setRoles] = useState<SpaceRole[]>([]);
+  const [roles, setRoles] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const space = open.find((s) => s.id === spaceId);
@@ -46,7 +47,7 @@ export function AddToSpaceDialog({ user, joined, onClose, returnFocus }: {
     try {
       await api(`/api/spaces/${encodeURIComponent(space.id)}/members/${encodeURIComponent(user.id)}`, { method: "PUT", body: JSON.stringify({ roles }) });
       // Refreshed before closing (this panel, the members tables, the switcher), so a reopened dialog no longer offers this space.
-      await qc.invalidateQueries({ queryKey: SPACES_KEY });
+      await changed();
       toast(`Added ${user.name} to ${space.name}.`);
       onClose();
     } catch (err) {
@@ -67,7 +68,7 @@ export function AddToSpaceDialog({ user, joined, onClose, returnFocus }: {
           <DialogBody>
             <fieldset disabled={busy} className="grid min-w-0 gap-4">
             <Field id="add-to-space-space" label="Space" required note={note} error={problems?.target}>
-              <Select id="add-to-space-space" value={spaceId} onChange={(e) => setSpaceId(e.target.value)} disabled={open.length === 0}>
+              <Select id="add-to-space-space" value={spaceId} onChange={(e) => { setSpaceId(e.target.value); setRoles([]); }} disabled={open.length === 0}>
                 <option value="" disabled>Pick a space</option>
                 {open.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
               </Select>
@@ -77,7 +78,7 @@ export function AddToSpaceDialog({ user, joined, onClose, returnFocus }: {
                 Couldn&apos;t load the spaces. <button type="button" className="underline" onClick={() => void all.refetch()}>Try again</button>
               </p>
             )}
-            <RoleChecklist legend={space ? `Roles in ${space.name}` : "Roles"} value={roles} onChange={setRoles} lockedSpaceAdmin={false} />
+            {space && <SpaceRolePicker key={space.id} spaceId={space.id} legend={`Roles in ${space.name}`} value={roles} onChange={setRoles} />}
             {problems?.roles && <p role="alert" className="text-body-sm text-down-ink">{problems.roles}</p>}
             {error && <p role="alert" className="text-body-sm text-down-ink">{error}</p>}
           </fieldset>

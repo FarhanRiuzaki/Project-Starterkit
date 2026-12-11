@@ -2,7 +2,7 @@
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { BlockedButton, Failure, Field, Notice, Panel, Segmented, StatusChip } from "@starterkit/ui/ds";
 import { useDelayedFlag } from "@starterkit/ui/motion";
 import { formatTime } from "@starterkit/ui/lib/format";
@@ -18,10 +18,13 @@ import type { ChainVersionDto, DraftChainSpec, WorkflowDetailDto } from "@starte
 import { type Level, NAME_MAX } from "@starterkit/shared/workflows";
 import { LoadingShape } from "@/components/route-skeleton";
 import { type HeaderAction, PageHeader } from "@/components/shell/page-header";
+import { NotFoundCard } from "@/components/not-found-card";
 import { DetailNotFound } from "@/components/detail-not-found";
-import { api, errorText, isNotFound, retryUnlessNotFound } from "@/lib/client/api";
+import { api, errorText, isAccessDenied, isNotFound, retryUnlessNotFound } from "@/lib/client/api";
 import { APPROVALS_KEY, WORKFLOW_PEOPLE, workflowDetail } from "@/lib/shared/queries";
 import { emptyGroups, Levels } from "./levels-editor";
+import { useWorkflowSpaceRoles } from "./use-workflow-space-roles";
+import { workflowRoleChoices } from "./workflow-role-choices";
 import { useWorkflowAutosave } from "./use-workflow-autosave";
 import { ReviewPanel } from "@/components/review-panel";
 import { LIBRARY_EDITOR_SHAPE } from "./shapes";
@@ -38,10 +41,15 @@ export function LibraryEditor({ id }: { id: string }) {
   const router = useRouter();
   const d = workflowDetail(id);
   const list = "/workflows";
-  const q = useQuery({ queryKey: d.key, queryFn: () => api<WorkflowDetailDto>(d.url), retry: retryUnlessNotFound });
+  const q = useQuery({ queryKey: d.key, queryFn: () => api<WorkflowDetailDto>(d.url), retry: (failures, error) => !isAccessDenied(error) && retryUnlessNotFound(failures, error) });
   const skeleton = useDelayedFlag(!q.data && !q.error);
   // people a group may name: the first 100 active users (a workflow manager usually reads users), plus those named already
   const users = useQuery({ queryKey: WORKFLOW_PEOPLE.key, queryFn: () => api<Page<UserRowDto>>(WORKFLOW_PEOPLE.url), retry: false });
+  const roles = useWorkflowSpaceRoles();
+  const revoked = isAccessDenied(q.error) || isAccessDenied(roles.error);
+  useEffect(() => { if (revoked) router.refresh(); }, [revoked, router]);
+  const roleChoices = useMemo(() => workflowRoleChoices(roles.data ?? []), [roles.data]);
+  const loadingRoles = useDelayedFlag(roles.isPending);
   const w = q.data;
   const draft = w?.open?.status === "draft" ? w.open : null;
   const editing = !!draft && !!w?.canEdit;
@@ -91,6 +99,7 @@ export function LibraryEditor({ id }: { id: string }) {
     } catch (e) { toast.error(errorText(e)); return false; } finally { setBusy(null); }
   }
 
+  if (revoked) return <div className="grid min-h-[50vh] place-items-center"><NotFoundCard /></div>;
   if (isNotFound(q.error)) return <DetailNotFound title="Workflow" noun="workflow" list={{ href: list, label: "Workflows" }} />;
   if (q.error && !w) return <div className="grid gap-section"><PageHeader title="Workflow" /><Panel><Failure title="Couldn't load the workflow" error={q.error} source={BRAND.name} onRetry={() => void q.refetch()} /></Panel></div>;
   if (!w || skeleton) return <LoadingShape sections={LIBRARY_EDITOR_SHAPE} shown={skeleton} />;
@@ -112,7 +121,7 @@ export function LibraryEditor({ id }: { id: string }) {
   ];
   const named = new Map(w.people.map((p) => [p.id, p.name ?? "A removed user"]));
   for (const u of users.data?.items ?? []) named.set(u.id, u.name);
-  const options = { people: [...named].map(([pid, pname]) => ({ id: pid, name: pname })), roles: w.roles };
+  const options = { people: [...named].map(([pid, pname]) => ({ id: pid, name: pname })), roles: roleChoices };
   const readOnly = !(editing && view === "open") || !!busy;
 
   return (
@@ -155,6 +164,10 @@ export function LibraryEditor({ id }: { id: string }) {
           <Field id="wf-name" label="Name" required error={!readOnly && nameChecked && !hasName ? "Name the workflow." : null}>
             <Input id="wf-name" value={name} maxLength={NAME_MAX} disabled={readOnly} onChange={(e) => setName(e.target.value)} placeholder="Two-person check" />
           </Field>
+          {roles.error && <Notice tone="warn" live>Couldn&apos;t refresh role options. {roles.data && "Showing the last options. "}
+            <button type="button" className="underline" onClick={() => void roles.refetch()}>Try again</button>
+          </Notice>}
+          {loadingRoles && <p role="status" className="text-caption text-fg-2">Loading role options…</p>}
           <Levels levels={levels} onChange={setLevels} options={options} disabled={readOnly} reveal={reveal} />
         </div>
         <div id="used-by" className="min-w-0 scroll-mt-(--topbar-h) xl:sticky xl:top-(--topbar-h)">

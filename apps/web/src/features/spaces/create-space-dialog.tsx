@@ -61,7 +61,7 @@ export function CreateSpaceDialog({ onClose }: { onClose: () => void }) {
         <form onSubmit={save} noValidate>
           <DialogHeader>
             <DialogTitle>Create space</DialogTitle>
-            <DialogDescription>A space holds one team&apos;s work. Add its first space admin on the members page next.</DialogDescription>
+            <DialogDescription>You become the first member who can manage access. Add people and assign their roles on the Members page.</DialogDescription>
           </DialogHeader>
           <DialogBody>
             <fieldset disabled={busy} className="grid min-w-0 gap-4">

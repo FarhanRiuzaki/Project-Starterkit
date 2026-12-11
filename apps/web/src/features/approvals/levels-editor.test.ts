@@ -5,11 +5,12 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Group, Level } from "@starterkit/shared/workflows";
 import { emptyGroups, LevelCard, Levels } from "./levels-editor";
+import { workflowRoleChoices } from "./workflow-role-choices";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const group = (g: Partial<Group> = {}): Group => ({ roles: ["Approver"], users: [], need: { kind: "any" }, ...g });
-const options = { people: [{ id: "u1", name: "Rina" }], roles: ["Approver"] };
+const options = { people: [{ id: "u1", name: "Rina" }], roles: workflowRoleChoices([{ key: "approver", name: "Approver", can: [], assignable: true, blockedReason: null }]) };
 const card = (level: Level, editing: boolean, checked = false) => renderToStaticMarkup(h(LevelCard, {
   level, index: 0, count: 2, options, editing, checked, readOnly: false,
   onChange: () => {}, onEdit: () => {}, onDone: () => {}, onRemove: () => {},
@@ -167,4 +168,18 @@ describe("Levels: one open level, closed only once every group names someone; fo
     const blocks = [...document.querySelectorAll('[data-slot="group-block"]')].map((b) => b.classList.contains("animate-enter"));
     expect(blocks).toEqual([false, true]);
   });
+});
+
+it("offers readable scopes, keeps reserved keys, and preserves historical prefixed app names", () => {
+  const custom = "c9be7fb4-9bd9-46a5-934f-eb9d4e45257f";
+  const choices = workflowRoleChoices([
+    { key: "checker", name: "Renamed checker", can: [], assignable: true, blockedReason: null },
+    { key: custom, name: "Roster coordinators", can: [], assignable: true, blockedReason: null },
+    { key: "legacy", name: `space:${custom}`, can: [], assignable: false, blockedReason: "This role is locked." },
+  ]);
+  expect(choices.find((r) => r.selector === "space:checker")).toMatchObject({ label: "Renamed checker", space: true });
+  expect(choices.filter((r) => r.selector === `space:${custom}`)).toEqual([
+    expect.objectContaining({ space: false, description: "In the app" }),
+  ]);
+  expect(choices.find((r) => r.selector === "space:legacy")).toMatchObject({ description: "In a space", disabled: true, reason: "This role is locked." });
 });

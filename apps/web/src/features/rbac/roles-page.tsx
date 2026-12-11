@@ -3,16 +3,17 @@
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ActionMenu, type Column, ColumnsMenu, DataTable, FilterLayout, FilterSurface, Notice, Panel, Toolbar } from "@starterkit/ui/ds";
 import { formatNumber, plural } from "@starterkit/ui/lib/format";
 import { Button } from "@starterkit/ui/ui/button";
 import { Icon } from "@starterkit/ui/ui/icon";
 import { AddIcon, KeyIcon } from "@starterkit/ui/ui/icons";
 import { toast } from "@starterkit/ui/ui/toast";
+import { NotFoundCard } from "@/components/not-found-card";
 import { SavedViewsMenu } from "@/components/saved-views-menu";
 import { PageHeader } from "@/components/shell/page-header";
-import { api, errorText } from "@/lib/client/api";
+import { api, errorText, isAccessDenied } from "@/lib/client/api";
 import { useAuth } from "@/lib/client/auth-context";
 import { useTableQuery } from "@/lib/client/use-table-query";
 import type { RoleDto } from "@starterkit/shared/contracts/rbac";
@@ -42,15 +43,19 @@ export function RolesPage() {
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
   const [deleting, setDeleting] = useState<RoleDto | null>(null);
+  const revoked = isAccessDenied(t.query.error);
+  useEffect(() => { if (revoked) router.refresh(); }, [revoked, router]);
+  if (revoked) return <div className="grid min-h-[50vh] place-items-center"><NotFoundCard /></div>;
 
   const columns: Column<RoleDto>[] = [
     { key: "name", header: "Role", sortable: true, mobile: "title", cell: (r) => (
       <span className="flex items-center gap-2"><Link href={rolePage(r.id)} className={LINK}>{r.name}</Link>{r.locked && <span className="text-caption text-fg-3">Locked</span>}</span>
     ) },
     { key: "permissions", header: "Permissions", sortable: true, align: "right", cell: (r) => formatNumber(r.permissions.length) },
-    { key: "users", header: "Users", sortable: true, cell: (r) => (can("user.view") && r.userCount > 0
+    { key: "users", header: "App users", sortable: true, cell: (r) => (can("user.view") && r.userCount > 0
       ? <Link href={`/users?role=${encodeURIComponent(r.name)}`} className="text-fg hover:underline">{plural(r.userCount, "user", "users")}</Link>
       : plural(r.userCount, "user", "users")) },
+    { key: "spaces", header: "Space memberships", cell: (r) => `${formatNumber(r.memberCount)} across ${plural(r.spaceCount, "space", "spaces")}` },
   ];
 
   async function create() {
@@ -102,7 +107,7 @@ export function RolesPage() {
       )}
       {deleting && (
         <ConfirmActionDialog open onOpenChange={(o) => { if (!o) setDeleting(null); }} auditFields={false} reasons={[]} destructive title={`Delete ${deleting.name}`}
-          description="No user has this role." impact={["The role and its permission set are removed.", "This can't be undone."]} actionLabel="Delete role"
+          description="No user or space member has this role." impact={["The role and its permission set are removed.", "This can't be undone."]} actionLabel="Delete role"
           onConfirm={() => remove(deleting)} />
       )}
     </div>

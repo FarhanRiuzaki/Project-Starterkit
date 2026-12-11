@@ -365,20 +365,11 @@ const BRAND_HOME = `${SHARED}brand.ts`;
 const NAME = new RegExp(`\\b${BRAND.name}\\b`);
 const brandViolations = (fs: F[]) => fs.filter(({ r, src }) => r !== BRAND_HOME && NAME.test(src)).map(({ r }) => `${r}: write BRAND.name, not the product name`);
 
-/** Each signed-in page.tsx guards with the permission pagePerm gives its path (the layout's 404 check uses pagePerm). */
-/**
- * Space action checks read the capability list supplied by the API. Preset names are only for the temporary
- * assignment controls and last-admin protection.
- */
+/** Space action checks read the capability list supplied by the API. */
 const SPACE_ROLE_LITERAL = new RegExp(`["'\`](${SPACE_ROLES.join("|")})["'\`]`, "g");
-const SPACE_ROLE_LITERAL_ALLOWED: Record<string, string> = {
-  [`${WEB}features/spaces/members-page.tsx space_admin`]: "the last active space admin can't be removed (LAST_SPACE_ADMIN), the API's 409",
-  [`${WEB}components/role-checklist.tsx space_admin`]: "the last space admin's role is locked (LAST_SPACE_ADMIN)",
-};
-const spaceRoleLiteralHits = (fs: F[]) => fs
+const spaceRoleLiteralViolations = (fs: F[]) => fs
   .filter(({ r }) => /\.tsx?$/.test(r) && !/\.test\.tsx?$/.test(r) && [`${WEB}features/`, `${WEB}components/`, `${WEB}app/`].some((p) => r.startsWith(p)) && !r.startsWith(`${WEB}features/ds/`))
-  .flatMap(({ r, src }) => strip(src).split("\n").flatMap((l, i) => [...l.matchAll(SPACE_ROLE_LITERAL)].map((m) => ({ key: `${r} ${m[1]}`, at: `${r}:${i + 1} "${m[1]}"` }))));
-const spaceRoleLiteralViolations = (fs: F[]) => spaceRoleLiteralHits(fs).filter((h) => !(h.key in SPACE_ROLE_LITERAL_ALLOWED)).map((h) => `${h.at}: check the space can list`);
+  .flatMap(({ r, src }) => strip(src).split("\n").flatMap((l, i) => [...l.matchAll(SPACE_ROLE_LITERAL)].map((m) => `${r}:${i + 1} "${m[1]}": check the space can list`)));
 
 /** Each signed-in page.tsx: its route ("/users/x/edit" for /users/[id]/edit) and the permission it guards with. */
 const pageGuards = (fs: F[]) => fs.filter(({ r }) => r.startsWith(`${WEB}app/(main)/`) && r.endsWith("/page.tsx")).map(({ r, src }) => {
@@ -473,10 +464,8 @@ describe("architecture", () => {
     expect(zoneViolations(files)).toEqual([]);
   });
 
-  it("a space permission decision reads the space can list, never a role literal; the allowlist has no stale entry", () => {
+  it("a space permission decision reads the space can list, never a role literal", () => {
     expect(spaceRoleLiteralViolations(files)).toEqual([]);
-    const hit = new Set(spaceRoleLiteralHits(files).map((h) => h.key));
-    expect(Object.keys(SPACE_ROLE_LITERAL_ALLOWED).filter((k) => !hit.has(k))).toEqual([]);
   });
 
   it("each signed-in page guards with the permission pagePerm gives its path", () => {
@@ -955,7 +944,7 @@ import { INTENTS } from "@starterkit/ui/ds";\nimport x from "bunyan";`),
     ])).toEqual([`${WEB}features/b/list.tsx: a defaultHidden column without ColumnsMenu`, `${WEB}features/c/list.tsx: a defaultHidden column (${WEB}features/c/c-columns.tsx) without ColumnsMenu`]);
   });
 
-  it("fixture: a role literal deciding a space permission is caught in features, components and pages; capability checks, labels, ds samples, tests and allowlisted rules pass", () => {
+  it("fixture: a role literal deciding a space permission is caught in features, components and pages; capability checks, labels, ds samples and tests pass", () => {
     expect(spaceRoleLiteralViolations([
       f(`${WEB}features/x/a.tsx`, `const canEdit = roles.some((r) => r === "space_admin" || r === 'checker');`),
       f(`${WEB}components/x/b.ts`, "const maker = roles.includes(`maker`);"),
@@ -967,6 +956,7 @@ import { INTENTS } from "@starterkit/ui/ds";\nimport x from "bunyan";`),
     ])).toEqual([
       `${WEB}features/x/a.tsx:1 "space_admin": check the space can list`, `${WEB}features/x/a.tsx:1 "checker": check the space can list`,
       `${WEB}components/x/b.ts:1 "maker": check the space can list`, `${WEB}app/(main)/x/page.tsx:1 "space_admin": check the space can list`,
+      `${WEB}features/spaces/members-page.tsx:1 "space_admin": check the space can list`,
       `${WEB}features/spaces/members-page.tsx:1 "maker": check the space can list`,
     ]);
   });

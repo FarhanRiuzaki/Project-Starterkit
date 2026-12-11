@@ -15,7 +15,7 @@ test("an added permission gets its own column in a role's matrix and can be gran
   expect(added.status()).toBe(200);
   const viewer = (await (await page.request.get("/api/roles?q=Viewer")).json()) as { items: { id: string; name: string }[] };
   await page.goto(`/roles/${viewer.items.find((r) => r.name === "Viewer")!.id}`);
-  const grid = page.getByRole("grid", { name: "Permissions of Viewer" });
+  const grid = page.getByRole("grid", { name: "Permissions of Viewer · In the app" });
   const label = action.charAt(0).toUpperCase() + action.slice(1);
   await expect(grid.getByRole("columnheader", { name: new RegExp(label) })).toBeVisible();
   const cell = grid.getByRole("checkbox", { name: `${label} user`, exact: true });

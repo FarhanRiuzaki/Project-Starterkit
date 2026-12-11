@@ -1,3 +1,4 @@
+import { permissionLabel } from "@starterkit/shared/permissions";
 import type { CategorySlot, StatusChipProps } from "@starterkit/ui/ds";
 import { type Health, type StatusTone, toStatusTone } from "@starterkit/ui/lib/status";
 import type { Environment } from "@starterkit/shared/integrations";
@@ -56,3 +57,10 @@ export function categoryChip(domain: CategoryDomain, value: string, fallback: Ca
 
 /** A chip's content: a status as a StatusChip, any other value as a CategoryChip (`components/state-chip.tsx` draws either). */
 export type Chip = { health: StatusChipProps["health"]; label: string } | { slot: CategorySlot; label: string };
+
+/** The action text used in a role picker and permission confirmation. */
+export function permissionActionLabel(permission: string): string {
+  if (permission === "member.manage") return "Manage members";
+  const [module, action] = permission.split(".");
+  return action && module ? `${permissionLabel(action.replaceAll("_", " "))} ${module}` : permission;
+}

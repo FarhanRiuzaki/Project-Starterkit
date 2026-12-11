@@ -10,6 +10,8 @@ export class ApiError extends Error {
 
 /** The record asked for doesn't exist (404): final, so detail screens don't retry it and show their not-found state. */
 export const isNotFound = (e: unknown): boolean => e instanceof ApiError && e.status === 404;
+/** A refetch denied access: cached data must no longer be shown. */
+export const isAccessDenied = (e: unknown): boolean => e instanceof ApiError && e.status === 403;
 /** React Query `retry` for a detail query: once for anything but a 404. */
 export const retryUnlessNotFound = (failures: number, e: Error): boolean => !isNotFound(e) && failures < 1;
 

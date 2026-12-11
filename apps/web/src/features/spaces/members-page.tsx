@@ -1,25 +1,27 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ActionMenu, activeElement, ColumnsMenu, DataTable, FilterLayout, FilterSurface, focusBack, Notice, Panel, StatusChip, Toolbar } from "@starterkit/ui/ds";
 import { HEALTH } from "@starterkit/ui/lib/status";
 import { Button } from "@starterkit/ui/ui/button";
 import { Icon } from "@starterkit/ui/ui/icon";
 import { AddIcon, UsersIcon } from "@starterkit/ui/ui/icons";
+import { NotFoundCard } from "@/components/not-found-card";
 import { SavedViewsMenu } from "@/components/saved-views-menu";
 import { PageHeader } from "@/components/shell/page-header";
-import { api, errorText } from "@/lib/client/api";
+import { api, errorText, isAccessDenied, isNotFound } from "@/lib/client/api";
 import { toast } from "@starterkit/ui/ui/toast";
 import { useQueryClient } from "@tanstack/react-query";
 import type { SpaceDto, SpaceMemberDto } from "@starterkit/shared/contracts/spaces";
 import { spaceMore } from "./space-settings";
 import { useAuth } from "@/lib/client/auth-context";
 import { useTableQuery } from "@/lib/client/use-table-query";
-import { SPACE_ACTION, LAST_SPACE_ADMIN } from "@starterkit/shared/spaces";
+import { SPACE_ACTION } from "@starterkit/shared/spaces";
 import { activityInvestigationHref } from "@/lib/shared/activity-links";
-import { SPACE_MEMBERS } from "@/lib/shared/queries";
+import { SPACE_MEMBERS, spaceOptions } from "@/lib/shared/queries";
 import { MEMBER_COLUMNS } from "./member-columns";
 import { SPACES_KEY, useSpace } from "./use-spaces";
 import { statusTone } from "@/lib/shared/categories";
@@ -43,7 +45,8 @@ const LEGEND = [{ health: statusTone("active"), label: "Active", description: "C
 export function MembersPage({ id }: { id: string }) {
   const { can } = useAuth();
   const router = useRouter();
-  const space = useSpace(id).data;
+  const spaceQuery = useSpace(id);
+  const space = spaceQuery.data;
   const t = useTableQuery<SpaceMemberDto, { q: string }>(SPACE_MEMBERS(id));
   const name = space?.name ?? "";
   const manage = can("space.manage") || (space?.can.includes(SPACE_ACTION.manageMembers) ?? false);
@@ -71,14 +74,16 @@ export function MembersPage({ id }: { id: string }) {
       '[role="region"][aria-label^="Members,"]',
     ] });
   };
-  // ponytail: the only active space admin is known only while the table holds every member (no search, one page);
-  // otherwise nothing is locked here and the API's 409 last_space_admin shows in the dialog. A role filter on the
-  // members API would lift that ceiling.
-  const complete = !t.state.q && !t.totalCapped && t.rows.length === t.total;
-  const activeAdmin = (m: SpaceMemberDto) => m.active && m.roles.includes("space_admin");
-  const lastAdmin = (m: SpaceMemberDto) => complete && activeAdmin(m) && !t.rows.some((o) => o.userId !== m.userId && activeAdmin(o));
-  /** Why "Remove from space" is off for `m`, or null. */
-  const removeBlocked = (m: SpaceMemberDto) => (lastAdmin(m) ? LAST_SPACE_ADMIN : null);
+  const revoked = [spaceQuery.error, t.query.error].some((error) => isAccessDenied(error) || isNotFound(error));
+  useEffect(() => {
+    if (!revoked) return;
+    void qc.invalidateQueries({ queryKey: spaceOptions().key });
+    router.refresh();
+  }, [qc, revoked, router]);
+  if (revoked) {
+    return <div className="grid min-h-[50vh] place-items-center"><NotFoundCard /></div>;
+  }
+  const canAssign = manage && !!space;
 
   const setStatus = async (status: SpaceDto["status"]) => {
     await api<SpaceDto>(`/api/spaces/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ status }) });
@@ -96,41 +101,39 @@ export function MembersPage({ id }: { id: string }) {
       <PageHeader title="Members" more={more.length ? more : undefined}
         status={space?.status === "archived" ? <StatusChip health={statusTone("archived")} label="Archived" /> : undefined}
         description="People in this space and their roles."
-        actions={manage ? <Button variant="create-solid" onClick={() => open({ kind: "add" })}><Icon icon={AddIcon} />Add member</Button> : undefined} />
+        actions={canAssign ? <Button variant="create-solid" onClick={() => open({ kind: "add" })}><Icon icon={AddIcon} />Add member</Button> : undefined} />
       <FilterSurface>
       {t.staleError && <Notice tone="warn" live>Couldn&apos;t refresh the members; showing the ones loaded before. {errorText(t.staleError)}</Notice>}
       {t.viewNotRemembered && <Notice>This filter selection works at this URL, but is too long to remember in navigation. Save a named view to reopen it.</Notice>}
       <FilterLayout search={{ key: "q", label: "Search members", placeholder: "Name or username" }} busy={t.paging.busy} values={{ q: t.state.q }} defaults={FILTER_DEFAULTS} fields={FILTER_FIELDS}
         onApply={(values, options) => t.set(values, options)} filters={() => null}>
       {({ summary }) => <Panel toolbar={<Toolbar end={<><SavedViewsMenu /><ColumnsMenu columns={MEMBER_COLUMNS} hidden={t.hidden} onChange={t.setHidden} /></>}>{null}</Toolbar>}
-        flush icon={UsersIcon} title="All members" count={t.count} legend={LEGEND}>
+        flush icon={UsersIcon} title="All members" count={t.count} legend={LEGEND}
+        description={can("role.view") ? <>View the permissions for each role on the <Link className="underline" href="/roles">Roles</Link> page.</> : undefined}>
         {summary}
         <DataTable label="Members" rowHeight="identity" columns={MEMBER_COLUMNS} hidden={t.hidden} rows={t.rows} rowKey={(m) => m.userId} loading={t.loading}
           sort={t.sort} onSortChange={t.onSortChange} paging={t.paging}
           error={t.loadError ? { title: "Couldn't load members", cause: errorText(t.loadError), onRetry: () => void t.query.refetch() } : null}
           empty={t.state.q
             ? { icon: UsersIcon, title: "No members match", description: "Change the search, or clear it to see every member." }
-            : { icon: UsersIcon, title: "No members yet", description: "Members appear here after a space admin adds them." }}
-          rowActions={can("audit.view") || manage ? (m) => {
-            const blocked = removeBlocked(m);
-            return (
-              <ActionMenu label={`Actions for ${m.name} (${m.username})`} actions={[
+            : { icon: UsersIcon, title: "No members yet", description: "Add an active member with permission to manage members to get this space started." }}
+          rowActions={can("audit.view") || canAssign ? (m) => (
+            <ActionMenu label={`Actions for ${m.name} (${m.username})`} actions={[
                 ...(can("audit.view") ? [{ id: "activity", label: "View activity", onSelect: () => router.push(activityInvestigationHref("range=90d", { actorId: m.userId })) }] : []),
-                ...(manage ? [
+                ...(canAssign ? [
                   { id: "roles", label: "Change roles", onSelect: () => open({ kind: "roles", member: m }) },
-                  { id: "remove", label: "Remove from space", destructive: true, disabled: !!blocked, hint: blocked ?? undefined, onSelect: () => open({ kind: "remove", member: m }) },
+                  { id: "remove", label: "Remove from space", destructive: true, onSelect: () => open({ kind: "remove", member: m }) },
                 ] : []),
               ]} />
-            );
-          } : undefined} />
+          ) : undefined} />
       </Panel>}
       </FilterLayout>
       </FilterSurface>
-      {space && dialog?.kind === "add" && <AddMemberDialog space={space} onClose={close} returnFocus={returnFocus} />}
-      {space && dialog?.kind === "roles" && (
-        <ChangeRolesDialog space={space} member={dialog.member} lockedSpaceAdmin={lastAdmin(dialog.member)} onClose={close} returnFocus={returnFocus} />
+      {space && canAssign && dialog?.kind === "add" && <AddMemberDialog space={space} onClose={close} returnFocus={returnFocus} />}
+      {space && canAssign && dialog?.kind === "roles" && (
+        <ChangeRolesDialog space={space} member={dialog.member} onClose={close} returnFocus={returnFocus} />
       )}
-      {space && dialog?.kind === "remove" && <RemoveMemberDialog space={space} member={dialog.member} onClose={close} returnFocus={returnFocus} />}
+      {space && canAssign && dialog?.kind === "remove" && <RemoveMemberDialog space={space} member={dialog.member} onClose={close} returnFocus={returnFocus} />}
       {space && settings && <SpaceSettingsDialog space={space} onClose={() => setSettings(false)} />}
     </div>
   );

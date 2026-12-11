@@ -208,7 +208,7 @@ test.describe("phone: stacked rows", () => {
 
   test("the matrix scrolls inside its card with the header row and module column held, 44 px rows", async ({ page, baseURL }) => {
     await open(page, await withIds("/roles/{adminRole}", baseURL));
-    const grid = page.getByRole("grid", { name: /^Permissions of / });
+    const grid = page.getByRole("grid", { name: /^Permissions of .* · In the app$/ });
     const box = grid.locator("xpath=..");
     expect(await box.evaluate((el) => el.scrollWidth > el.clientWidth), "wider than the phone: it scrolls in its box").toBe(true);
     const moduleCell = grid.getByRole("rowheader").first();
@@ -340,7 +340,7 @@ test.describe("tablet and desktop: the table stays a table", () => {
 
   test("the matrix fits and has no phone rule on the module column", async ({ page, baseURL }) => {
     await open(page, await withIds("/roles/{adminRole}", baseURL));
-    const cell = page.getByRole("grid", { name: /^Permissions of / }).getByRole("rowheader").first();
+    const cell = page.getByRole("grid", { name: /^Permissions of .* · In the app$/ }).getByRole("rowheader").first();
     expect(await cell.evaluate((el) => getComputedStyle(el).borderRightWidth)).toBe("0px");
   });
 

@@ -21,5 +21,6 @@ export function assertRoleName(name: string): void {
 export function deleteBlock(r: RoleDto): string | null {
   if (r.locked) return "The Superadmin role can't be deleted.";
   if (r.userCount > 0) return `${plural(r.userCount, "user has", "users have")} this role. Remove it from them first.`;
+  if (r.memberCount > 0) return `${plural(r.memberCount, "space membership uses", "space memberships use")} this role. Change those memberships first.`;
   return null;
 }

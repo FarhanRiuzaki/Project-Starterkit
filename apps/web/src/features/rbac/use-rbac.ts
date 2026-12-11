@@ -1,6 +1,6 @@
 import { hashKey, type QueryKey, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { api, retryUnlessNotFound } from "@/lib/client/api";
+import { api, isAccessDenied, retryUnlessNotFound } from "@/lib/client/api";
 import type { RoleDetailDto } from "@starterkit/shared/contracts/rbac";
 import { RBAC_KEY, roleKey, roleUrl } from "@/lib/shared/queries";
 
@@ -10,7 +10,8 @@ export const rolePage = (id: string) => `/roles/${encodeURIComponent(id)}`;
 
 /** A 404 is final (no retry); `enabled: false` once the role is deleted from its own page. */
 export const useRole = (id: string, enabled = true) => useQuery({
-  queryKey: roleKey(id), queryFn: () => api<RoleDetailDto>(roleUrl(id)), enabled, retry: retryUnlessNotFound,
+  queryKey: roleKey(id), queryFn: ({ signal }) => api<RoleDetailDto>(roleUrl(id), { signal }), enabled,
+  retry: (failures, error) => !isAccessDenied(error) && retryUnlessNotFound(failures, error),
 });
 
 /**

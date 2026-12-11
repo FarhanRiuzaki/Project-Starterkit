@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cellState, type Draft, matrixFor, withDraft } from "./matrix";
+import { cellState, type Draft, matrixFor, permissionGroups, withDraft } from "./matrix";
 
 /** A fixed catalog (the app's four modules when this was written), so a new module in MODULES changes nothing here. */
 const SAMPLE = [
@@ -144,4 +144,16 @@ describe("permission matrix over a catalog with added names", () => {
   it("toggleAll covers the added names too, but only those the actor holds", () => {
     expect([...m.toggleAll(new Set(), new Set(["user.view", "user.export"]))].sort()).toEqual(["user.export", "user.view"]);
   });
+});
+
+it("each scope's bulk controls affect only its permissions, including custom actions", () => {
+  const [app, space] = permissionGroups(["user.custom", "member.custom", "member.view"] as const);
+  const appGrid = matrixFor(app!.catalog, app!.modules);
+  const spaceGrid = matrixFor(space!.catalog, space!.modules);
+  expect(appGrid.names).toContain("user.custom");
+  expect(appGrid.names).not.toContain("member.custom");
+  expect(spaceGrid.names).toEqual(["member.manage", "member.custom", "member.view"]);
+  expect(appGrid.toggleAll(set(...appGrid.names, "member.custom"))).toEqual(set("member.custom"));
+  const all = matrixFor(["member.custom", "member.view"]);
+  expect(all.applyEdit(set(), null, (v) => spaceGrid.toggleCell(v, "member.manage"))).toEqual({ added: ["member.manage"], removed: [] });
 });

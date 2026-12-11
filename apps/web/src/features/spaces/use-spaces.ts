@@ -1,12 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
-import { api, retryUnlessNotFound } from "@/lib/client/api";
+import { api, isAccessDenied, retryUnlessNotFound } from "@/lib/client/api";
 import type { Page } from "@starterkit/shared/contracts/common";
 import type { SpaceRowDto } from "@starterkit/shared/contracts/spaces";
 import type { SpacePage } from "@/lib/shared/nav";
 import { spaceDetail, spaceOptions, SPACES_KEY } from "@/lib/shared/queries";
 
 export { SPACES_KEY };
-export { ROLE_DESCRIPTION, ROLE_LABEL } from "@starterkit/shared/spaces";
 
 export const spaceHref = (id: string, page: SpacePage) => `/spaces/${encodeURIComponent(id)}/${page}`;
 
@@ -19,5 +18,5 @@ export function useSpaces() {
 /** The space with the caller's roles in it ([] when let in through space.view). A 404 is final (no retry). */
 export function useSpace(id: string) {
   const { key, url } = spaceDetail(id);
-  return useQuery({ queryKey: key, queryFn: () => api<SpaceRowDto>(url), retry: retryUnlessNotFound });
+  return useQuery({ queryKey: key, queryFn: ({ signal }) => api<SpaceRowDto>(url, { signal }), retry: (failures, error) => !isAccessDenied(error) && retryUnlessNotFound(failures, error) });
 }

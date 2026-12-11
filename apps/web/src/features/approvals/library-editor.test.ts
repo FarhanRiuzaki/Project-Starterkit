@@ -17,6 +17,9 @@ vi.mock("@/components/route-skeleton", () => ({ LoadingShape: () => null }));
 vi.mock("@/lib/client/api", () => ({
   api: async (url: string, init?: { method?: string; body?: string }) => {
     calls.push({ url, init });
+    if (url.startsWith("/api/workflows/space-roles?")) return {
+      items: [{ key: "approver", name: "Approver", can: [], assignable: true, blockedReason: null }], total: 1, page: 1, pageSize: 100,
+    };
     if (url.startsWith("/api/users")) return { items: [], total: 0, page: 1, pageSize: 100 };
     if (init?.method === "PATCH") {
       const { spec } = JSON.parse(init.body!) as { spec: { name: string; levels: Level[] } };
@@ -25,7 +28,7 @@ vi.mock("@/lib/client/api", () => ({
     }
     return init?.method ? null : detail;
   },
-  errorText: (e: unknown) => String(e), isNotFound: () => false, retryUnlessNotFound: () => false,
+  errorText: (e: unknown) => String(e), isAccessDenied: () => false, isNotFound: () => false, retryUnlessNotFound: () => false,
 }));
 const { LibraryEditor } = await import("./library-editor");
 

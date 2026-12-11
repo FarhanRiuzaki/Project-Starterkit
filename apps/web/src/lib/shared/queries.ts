@@ -62,6 +62,7 @@ export const SUPERADMINS = { key: [...USERS_KEY, "superadmins"] as const, url: "
 
 export const RBAC_KEY = ["rbac"] as const;
 export const roleUrl = (id: string) => `/api/roles/${encodeURIComponent(id)}`;
+export const roleImpact = (id: string) => `${roleUrl(id)}/impact`;
 export const roleKey = (id: string) => [...RBAC_KEY, "role", id] as const;
 export const ROLES: TableDef<{ q: string }> = {
   key: RBAC_KEY[0], path: "/api/roles", spec: { sorts: ROLE_SORTS, defaultSort: "name", search: ["q"], filters: { q: text(200) } },
@@ -102,12 +103,20 @@ export const workflowDetail = (id: string) => ({ key: [...APPROVALS_KEY, "workfl
 export const WORKFLOW_OPTIONS = { key: [...APPROVALS_KEY, "workflow-options"] as const, url: "/api/workflows?pageSize=100" };
 /** Every registered trigger with its binding (a fixed list, not paged). */
 export const APPROVAL_TRIGGERS = { key: [...APPROVALS_KEY, "triggers"] as const, url: "/api/approval-triggers" };
+/** Role choices that can be named in a workflow, from the approvals catalog. */
+export const WORKFLOW_SPACE_ROLES = [...APPROVALS_KEY, "space-roles"] as const;
+export const workflowSpaceRoles = (page: number) => `/api/workflows/space-roles?pageSize=100&page=${page}&sort=name`;
 /** Who a workflow's group may name: the first 100 active users, name A–Z. */
 export const WORKFLOW_PEOPLE = { key: [...APPROVALS_KEY, "people"] as const, url: "/api/users?pageSize=100&status=active" };
 
 export const SPACES_KEY = ["spaces"] as const;
 /** The switcher's list: all the caller's spaces, not the URL state of any table. */
 export const spaceOptions = () => ({ key: [...SPACES_KEY, "options"] as const, url: "/api/spaces?pageSize=100" });
+export const SPACE_ROLE_PAGE_SIZE = 15;
+export const spaceRoleOptions = (id: string, q: string, page: number) => ({
+  key: [...SPACES_KEY, "role-options", id, q, page] as const,
+  url: `/api/spaces/${encodeURIComponent(id)}/roles?${new URLSearchParams({ pageSize: String(SPACE_ROLE_PAGE_SIZE), page: String(page), sort: "name", ...(q ? { q } : {}) })}`,
+});
 export const spaceDetail = (id: string) => ({ key: [...SPACES_KEY, "detail", id] as const, url: `/api/spaces/${encodeURIComponent(id)}` });
 /** One spec object for every space (useTableQuery memoizes on it); `q` matches the name or the username. */
 const SPACE_MEMBERS_SPEC: TableSpec<{ q: string }> = { sorts: SPACE_MEMBER_SORTS, defaultSort: "name", search: ["q"], filters: { q: text(200) } };

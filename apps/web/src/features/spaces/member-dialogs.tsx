@@ -10,48 +10,45 @@ import { Icon } from "@starterkit/ui/ui/icon";
 import { SpinnerIcon } from "@starterkit/ui/ui/icons";
 import { toast } from "@starterkit/ui/ui/toast";
 import type { Page } from "@starterkit/shared/contracts/common";
-import type { SpaceCandidateDto, SpaceMemberDto, SpaceRole } from "@starterkit/shared/contracts/spaces";
-import { SPACE_ROLES } from "@starterkit/shared/spaces";
-import { RoleChecklist } from "@/components/role-checklist";
-import { api, ApiError, errorText } from "@/lib/client/api";
+import type { SpaceCandidateDto, SpaceMemberDto } from "@starterkit/shared/contracts/spaces";
+import { SpaceRolePicker } from "@/components/space-role-picker";
+import { api, errorText, isAccessDenied } from "@/lib/client/api";
 import { useAuth } from "@/lib/client/auth-context";
-import { spaceCandidates, spaceOptions } from "@/lib/shared/queries";
+import { spaceCandidates, SPACES_KEY } from "@/lib/shared/queries";
 import { membershipProblems } from "@/lib/shared/membership";
-import { SPACES_KEY } from "./use-spaces";
+import { useAfterMembershipChange } from "@/lib/client/use-after-membership-change";
 
 type Space = { id: string; name: string };
 const memberUrl = (spaceId: string, userId: string) => `/api/spaces/${encodeURIComponent(spaceId)}/members/${encodeURIComponent(userId)}`;
 const ERROR = "text-body-sm text-down-ink";
-const lastAdminText = (name: string) =>
-  `Space admin can't be removed: ${name} is the only space admin, and a space needs at least one. Make someone else a space admin first.`;
-/** The dialog's failure line: the final copy for a 409 last_space_admin (the table could not tell beforehand), else the server's text. */
-export const memberError = (err: unknown, name: string): string =>
-  err instanceof ApiError && err.code === "last_space_admin" ? lastAdminText(name) : errorText(err);
+/** The role set uses catalog keys, regardless of how the names are ordered. */
+export const sameRoles = (left: readonly string[], right: readonly string[]): boolean =>
+  left.length === right.length && left.every((key) => right.includes(key));
 
-/** PUT the member's whole role set, then refresh everything under "spaces" (the members table, candidates, the caller's own roles). */
 function useSetRoles(space: Space) {
+  const changed = useAfterMembershipChange();
   const qc = useQueryClient();
-  return async (userId: string, roles: SpaceRole[]) => {
-    await api(memberUrl(space.id, userId), { method: "PUT", body: JSON.stringify({ roles }) });
-    await qc.invalidateQueries({ queryKey: SPACES_KEY });
+  return async (userId: string, roles: string[]) => {
+    try {
+      await api(memberUrl(space.id, userId), { method: "PUT", body: JSON.stringify({ roles }) });
+    } catch (error) {
+      if (isAccessDenied(error)) void qc.invalidateQueries({ queryKey: SPACES_KEY });
+      throw error;
+    }
+    await changed();
   };
 }
 
 /** A role dialog: title, description, the fields, an inline failure beside the submit, Cancel and the submit button. */
-function RolesDialog({ title, description, phone, busy, error, submitLabel, canSubmit, create = false, onClose, onSubmit, returnFocus, focusRole, children }: {
+function RolesDialog({ title, description, phone, busy, error, submitLabel, canSubmit, create = false, onClose, onSubmit, returnFocus, children }: {
   title: string; description: string; phone?: "top"; busy: boolean; error: string | null; submitLabel: string; canSubmit: boolean;
   /** The submit adds something (create intent, green). */
   create?: boolean;
-  onClose: () => void; onSubmit: () => void; returnFocus: () => void; focusRole?: boolean; children: ReactNode;
+  onClose: () => void; onSubmit: () => void; returnFocus: () => void; children: ReactNode;
 }) {
   return (
     <Dialog open onOpenChange={(o) => { if (!o && !busy) onClose(); }}>
-      <DialogContent phone={phone} className="max-h-[calc(100dvh-2rem)] grid-rows-[minmax(0,1fr)]" onCloseAutoFocus={(e) => { e.preventDefault(); returnFocus(); }}
-        onOpenAutoFocus={focusRole ? (e) => {
-          // The first role that can change, not a locked one: its reason tooltip would take the first Escape.
-          const first = (e.currentTarget as HTMLElement).querySelector<HTMLElement>('[role="checkbox"]:not([aria-readonly="true"])');
-          if (first) { e.preventDefault(); first.focus(); }
-        } : undefined}>
+      <DialogContent phone={phone} className="max-h-[calc(100dvh-2rem)] grid-rows-[minmax(0,1fr)]" onCloseAutoFocus={(e) => { e.preventDefault(); returnFocus(); }}>
         <form noValidate className="flex min-h-0 flex-col" onSubmit={(e: FormEvent) => { e.preventDefault(); if (canSubmit && !busy) onSubmit(); }}>
           <DialogHeader className="shrink-0">
             <DialogTitle>{title}</DialogTitle>
@@ -74,7 +71,7 @@ function RolesDialog({ title, description, phone, busy, error, submitLabel, canS
 }
 
 /** Runs `fn` with the dialog busy; a failure stays in the dialog (the API's 403 / 409 message). */
-function useRun(onDone: () => void, name = "") {
+function useRun(onDone: () => void) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const run = async (fn: () => Promise<void>) => {
@@ -84,33 +81,26 @@ function useRun(onDone: () => void, name = "") {
       await fn();
       onDone();
     } catch (err) {
-      setError(memberError(err, name));
+      setError(errorText(err));
       setBusy(false);
     }
   };
   return { busy, error, run };
 }
 
-/**
- * Change roles: Save roles is off until the set changes; no role picked → the inline
- * reason, and Save stays off; `lockedSpaceAdmin` → the full "only space admin" line under the roles.
- */
-export function ChangeRolesDialog({ space, member, lockedSpaceAdmin, onClose, returnFocus }: {
-  space: Space; member: SpaceMemberDto; lockedSpaceAdmin: boolean; onClose: () => void; returnFocus: () => void;
+export function ChangeRolesDialog({ space, member, onClose, returnFocus }: {
+  space: Space; member: SpaceMemberDto; onClose: () => void; returnFocus: () => void;
 }) {
-  const [roles, setRoles] = useState<SpaceRole[]>(SPACE_ROLES.filter((role) => member.roles.includes(role)));
+  const [roles, setRoles] = useState(member.roles);
   const setMember = useSetRoles(space);
-  const { busy, error, run } = useRun(onClose, member.name);
+  const { busy, error, run } = useRun(onClose);
   const none = roles.length === 0;
-  const changed = roles.join() !== member.roles.join(); // both in SPACE_ROLES order
+  const changed = !sameRoles(roles, member.roles);
   return (
     <RolesDialog title={`Change roles for ${member.name}`} description={`Roles apply to the ${space.name} space only.`} busy={busy} error={error}
-      submitLabel="Save roles" canSubmit={changed && !none} onClose={onClose} returnFocus={returnFocus} focusRole
+      submitLabel="Save roles" canSubmit={changed && !none} onClose={onClose} returnFocus={returnFocus}
       onSubmit={() => void run(async () => { await setMember(member.userId, roles); toast(`Changed the roles of ${member.name} (${member.username}).`); })}>
-      <RoleChecklist legend={`Roles in ${space.name}`} value={roles} onChange={setRoles} lockedSpaceAdmin={lockedSpaceAdmin} />
-      {lockedSpaceAdmin && (
-        <p className="text-body-sm text-fg-2">{lastAdminText(member.name)}</p>
-      )}
+      <SpaceRolePicker spaceId={space.id} legend={`Roles in ${space.name}`} value={roles} onChange={setRoles} initialNames={member.roleNames} />
       {none && <p role="alert" className={ERROR}>Pick at least one role. To take {member.name} out of this space, use Remove from space.</p>}
     </RolesDialog>
   );
@@ -124,7 +114,7 @@ export function ChangeRolesDialog({ space, member, lockedSpaceAdmin, onClose, re
 export function AddMemberDialog({ space, onClose, returnFocus }: { space: Space; onClose: () => void; returnFocus: () => void }) {
   const qc = useQueryClient();
   const [person, setPerson] = useState<ComboOption | null>(null);
-  const [roles, setRoles] = useState<SpaceRole[]>([]);
+  const [roles, setRoles] = useState<string[]>([]);
   const [tried, setTried] = useState(false);
   const setMember = useSetRoles(space);
   const { busy, error, run } = useRun(onClose);
@@ -147,7 +137,7 @@ export function AddMemberDialog({ space, onClose, returnFocus }: { space: Space;
         <Combobox id="add-member-person" label="Person" placeholder="Name or username" value={person} onChange={setPerson} loadOptions={loadOptions}
           emptyText="No one matches. Try another name or username." />
       </Field>
-      <RoleChecklist legend={`Roles in ${space.name}`} value={roles} onChange={setRoles} lockedSpaceAdmin={false} />
+      <SpaceRolePicker spaceId={space.id} legend={`Roles in ${space.name}`} value={roles} onChange={setRoles} />
       {problems?.roles && <p role="alert" className={ERROR}>{problems.roles}</p>}
     </RolesDialog>
   );
@@ -155,29 +145,30 @@ export function AddMemberDialog({ space, onClose, returnFocus }: { space: Space;
 
 /**
  * Remove from space: destructive confirm; the API's 403 / 409 stays in the dialog.
- * Removing yourself ends your access here: go where /spaces sends you next, refreshing only the switcher's list (this
- * space's members and detail would now answer 403 and flash an error before the page leaves).
  */
 export function RemoveMemberDialog({ space, member, onClose, returnFocus }: {
   space: Space; member: SpaceMemberDto; onClose: () => void; returnFocus: () => void;
 }) {
   const qc = useQueryClient();
   const router = useRouter();
-  const self = member.userId === useAuth().user.id;
+  const auth = useAuth();
+  const leavesSpace = member.userId === auth.user.id && !auth.can("space.view");
+  const changed = useAfterMembershipChange();
   async function remove() {
     try {
       await api(memberUrl(space.id, member.userId), { method: "DELETE" });
     } catch (err) {
-      throw new Error(memberError(err, member.name));
+      if (isAccessDenied(err)) void qc.invalidateQueries({ queryKey: SPACES_KEY });
+      throw new Error(errorText(err));
     }
     toast(`Removed ${member.name} (${member.username}) from ${space.name}.`);
-    if (self) router.push("/spaces");
-    await qc.invalidateQueries({ queryKey: self ? spaceOptions().key : SPACES_KEY });
+    if (leavesSpace) router.push("/spaces");
+    await changed();
   }
   return (
     <ConfirmActionDialog open onOpenChange={(o) => { if (!o) onClose(); }} auditFields={false} reasons={[]} destructive impact={[]}
       title={`Remove ${member.name} from ${space.name}?`}
-      description={`${member.name} loses access to ${space.name} right away. ${member.name}'s past actions stay in the activity log.`}
+      description={`${member.name} loses the space roles on this membership. Past actions stay in the activity log.`}
       actionLabel="Remove from space" onConfirm={remove} onCloseAutoFocus={(e) => { e.preventDefault(); returnFocus(); }} />
   );
 }

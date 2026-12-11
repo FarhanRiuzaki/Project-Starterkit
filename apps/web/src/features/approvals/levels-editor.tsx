@@ -10,14 +10,15 @@ import { Icon } from "@starterkit/ui/ui/icon";
 import { AddIcon, CloseIcon, FailedIcon } from "@starterkit/ui/ui/icons";
 import { Input } from "@starterkit/ui/ui/input";
 import { Select } from "@starterkit/ui/ui/select";
-import { type Group, GROUPS_MAX, type Level, LEVELS_MAX, NAME_MAX, type Need, PEOPLE_MAX, roleLabel, spaceRoleOf } from "@starterkit/shared/workflows";
+import { type Group, GROUPS_MAX, type Level, LEVELS_MAX, NAME_MAX, type Need, PEOPLE_MAX, roleLabel } from "@starterkit/shared/workflows";
 import { categoryChip } from "@/lib/shared/categories";
+import type { WorkflowRoleChoice } from "./workflow-role-choices";
 import { needWords } from "./use-approvals";
 
 // A workflow's levels (DEC-052): the cards the workflow editor edits and the request chain mirrors.
 
 /** Who a group may name: people and roles. */
-export type Options = { people: { id: string; name: string }[]; roles: string[] };
+export type Options = { people: { id: string; name: string }[]; roles: readonly WorkflowRoleChoice[] };
 
 const newGroup = (): Group => ({ roles: [], users: [], need: { kind: "any" } });
 export const newLevel = (): Level => ({ name: "", groups: [newGroup()] });
@@ -30,7 +31,14 @@ const enc = { role: (r: string) => `role:${r}`, user: (u: string) => `user:${u}`
 /** A group's approvers as chips: a role in its colour (the role chip map), people neutral. */
 function approvers(g: Group, options: Options): ComboOption[] {
   return [
-    ...g.roles.map((r) => ({ value: enc.role(r), label: roleLabel(r), slot: categoryChip("role", r) })),
+    ...g.roles.map((r) => {
+      const choice = options.roles.find((option) => option.selector === r)
+        ?? options.roles.find((option) => !option.space && option.selector.toLowerCase() === r.toLowerCase());
+      return {
+        value: enc.role(r), label: choice ? (choice.space ? `${choice.label} in the space` : choice.label) : roleLabel(r),
+        slot: choice?.slot ?? categoryChip("role", r),
+      };
+    }),
     ...g.users.map((u) => ({ value: enc.user(u), label: options.people.find((p) => p.id === u)?.name ?? "A removed user", slot: "neutral" as const })),
   ];
 }
@@ -38,7 +46,10 @@ function approvers(g: Group, options: Options): ComboOption[] {
 /** Who may approve a group: roles and people in one searchable multi-pick, the chips inside the field. */
 function ApproverPicker({ g, onChange, options, label, invalid, describedBy }: { g: Group; onChange: (g: Group) => void; options: Options; label: string; invalid: boolean; describedBy?: string }) {
   const opts: ComboOption[] = [
-    ...options.roles.map((r) => ({ value: enc.role(r), label: roleLabel(r), description: spaceRoleOf(r) ? "Space role: counts only in a space's request" : "Role", slot: categoryChip("role", r) })),
+    ...options.roles.map((role): ComboOption => ({
+      value: enc.role(role.selector), label: role.label, description: role.disabled ? role.reason ?? role.description : role.description,
+      slot: role.slot, disabled: role.disabled, tone: role.disabled ? "bad" : undefined,
+    })),
     ...options.people.map((p) => ({ value: enc.user(p.id), label: p.name, description: "Person", slot: "neutral" as const })),
   ];
   return (

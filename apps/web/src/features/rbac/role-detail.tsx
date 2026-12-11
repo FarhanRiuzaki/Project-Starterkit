@@ -12,16 +12,17 @@ import { Button } from "@starterkit/ui/ui/button";
 import { Icon } from "@starterkit/ui/ui/icon";
 import { ArrowRightIcon, KeyIcon } from "@starterkit/ui/ui/icons";
 import { toast } from "@starterkit/ui/ui/toast";
+import { NotFoundCard } from "@/components/not-found-card";
 import { DetailNotFound } from "@/components/detail-not-found";
 import { LoadingShape } from "@/components/route-skeleton";
 import { PageHeader } from "@/components/shell/page-header";
-import { api, isNotFound } from "@/lib/client/api";
+import { api, isAccessDenied, isNotFound } from "@/lib/client/api";
 import { useAuth } from "@/lib/client/auth-context";
 import type { RoleDetailDto, RoleDto } from "@starterkit/shared/contracts/rbac";
 import { BRAND } from "@starterkit/shared/brand";
 import { useLeaveGuard } from "@/lib/client/use-leave-guard";
 import { type Draft, matrixFor, withDraft } from "@/lib/shared/matrix";
-import { PermissionMatrix } from "@/components/permission-matrix";
+import { PermissionGroups } from "./permission-groups";
 import { assertRoleName, deleteBlock, RoleNameField } from "./role-name";
 import { roleKey, roleUrl, useAfterRbacChange, useRole } from "./use-rbac";
 import { ROLE_DETAIL_SHAPE } from "./shapes";
@@ -34,10 +35,9 @@ type Dialog = "save" | "rename" | null;
  */
 const loadDialog = () => import("@starterkit/ui/ds");
 const ConfirmActionDialog = dynamic(() => loadDialog().then((m) => m.ConfirmActionDialog), { ssr: false });
-const preloadDialog = () => void loadDialog();
-
-
-const list = (ps: readonly string[]) => ps.join(", ");
+const loadImpact = () => import("./role-impact-dialog");
+const RoleImpactDialog = dynamic(() => loadImpact().then((m) => m.RoleImpactDialog), { ssr: false });
+const preloadDialog = () => { void loadDialog(); void loadImpact(); };
 
 export function RoleDetail({ id }: { id: string }) {
   const { can, grantablePermissions } = useAuth();
@@ -59,6 +59,9 @@ export function RoleDetail({ id }: { id: string }) {
   const guard = useLeaveGuard(effective.added.length + effective.removed.length > 0);
   useEffect(() => () => { if (deleted) qc.removeQueries({ queryKey: roleKey(id) }); }, [deleted, id, qc]);
 
+  const revoked = isAccessDenied(q.error);
+  useEffect(() => { if (revoked) router.refresh(); }, [revoked, router]);
+  if (revoked) return <div className="grid min-h-[50vh] place-items-center"><NotFoundCard /></div>;
   if (isNotFound(q.error)) return <DetailNotFound title="Role" noun="role" list={{ href: "/roles", label: "Roles" }} />;
   if (q.error && !q.data) return <div className="grid gap-section"><PageHeader title="Role" /><Panel><Failure title="Couldn't load this role" error={q.error} source={BRAND.name} onRetry={() => void q.refetch()} /></Panel></div>;
   const r = q.data;
@@ -71,7 +74,7 @@ export function RoleDetail({ id }: { id: string }) {
   const value = withDraft(saved, draft);
   const dirty = added.length + removed.length > 0;
   const readOnly = r.locked
-    ? "Superadmin always holds every permission, so this matrix can't be changed."
+    ? "Superadmin always holds every permission, so this role can't be changed."
     : !can("role.edit") ? "You can view this role. Changing it needs the role edit permission." : null;
   const editBlock = r.locked ? "The Superadmin role can't be renamed." : null;
 
@@ -100,16 +103,16 @@ export function RoleDetail({ id }: { id: string }) {
   return (
     <div className="grid gap-section" onPointerDown={preloadDialog} onFocus={preloadDialog}>
       <PageHeader title={r.name}
-        description={`${plural(r.userCount, "user", "users")} · ${formatNumber(r.permissions.length)} of ${formatNumber(r.catalog.length)} permissions${r.locked ? " · Locked" : ""}`}
+        description={`${plural(r.userCount, "app user", "app users")} · ${plural(r.memberCount, "space membership", "space memberships")} across ${plural(r.spaceCount, "space", "spaces")} · ${formatNumber(r.permissions.length)} of ${formatNumber(r.catalog.length)} permissions${r.locked ? " · Locked" : ""}`}
         actions={can("user.view") && r.userCount > 0 && <Button asChild variant="link"><Link href={`/users?role=${encodeURIComponent(r.name)}`}>View users<Icon icon={ArrowRightIcon} /></Link></Button>}
         more={[
           ...(can("role.edit") ? [{ label: "Rename role", reason: editBlock, onSelect: () => { setName(r.name); setDialog("rename"); } }] : []),
           ...(can("role.delete") ? [{ label: "Delete role", reason: deleteBlock(r), destructive: true as const, confirm: {
-            title: `Delete ${r.name}`, description: "No user has this role.", impact: ["The role and its permission set are removed.", "This can't be undone."], onConfirm: () => remove(r),
+            title: `Delete ${r.name}`, description: "No user or space member has this role.", impact: ["The role and its permission set are removed.", "This can't be undone."], onConfirm: () => remove(r),
           } }] : []),
         ]} />
       {q.error && <Notice tone="warn" live>Couldn&apos;t refresh this role; showing the last loaded permissions.</Notice>}
-      <Panel flush icon={KeyIcon} title="Permissions" description="Header checkboxes switch a whole module, an action in every module, or everything"
+      <Panel flush icon={KeyIcon} title="Permissions" description="Header checkboxes change a module, an action, or every permission in that scope."
         notice={readOnly && <Notice>{readOnly}</Notice>}
         actions={!readOnly && (
           <div className="flex flex-wrap items-center gap-2">
@@ -118,20 +121,13 @@ export function RoleDetail({ id }: { id: string }) {
             <Button size="sm" disabled={!dirty} onClick={() => setDialog("save")}>Save permissions</Button>
           </div>
         )}>
-        <PermissionMatrix label={`Permissions of ${r.name}`} value={value} allowed={grantablePermissions} catalog={r.catalog}
+        <PermissionGroups name={r.name} value={value} allowed={grantablePermissions} catalog={r.catalog}
           onChange={readOnly ? undefined : (edit) => setDraft((d) => mx.applyEdit(saved, d, edit, grantablePermissions))} />
       </Panel>
 
-      {dialog === "save" && (
-        <ConfirmActionDialog open onOpenChange={(o) => { if (!o) setDialog(null); }} auditFields={false} reasons={[]} title={`Save permissions for ${r.name}`}
-          description={`${plural(added.length, "permission", "permissions")} added, ${plural(removed.length, "permission", "permissions")} removed.`}
-          impact={[
-            ...(added.length ? [`Adds ${list(added)}`] : []),
-            ...(removed.length ? [`Removes ${list(removed)}`] : []),
-            "Other permissions of this role stay as they are now, including changes someone else made after you opened this page.",
-            `${plural(r.userCount, "user gets", "users get")} the change on their next request.`,
-          ]}
-          actionLabel="Save permissions" onConfirm={save} />
+      {dialog === "save" && dirty && (
+        <RoleImpactDialog key={JSON.stringify([id, added, removed])} id={id} name={r.name} userCount={r.userCount}
+          added={added} removed={removed} onClose={() => setDialog(null)} onConfirm={save} />
       )}
       {guard.leaving && (
         <ConfirmActionDialog open onOpenChange={(o) => { if (!o) guard.stay(); }} auditFields={false} reasons={[]} destructive title="Leave without saving"
