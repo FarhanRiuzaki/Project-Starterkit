@@ -273,3 +273,164 @@ test("automatic preview coalesces edits at 400ms and preserves the 800ms save", 
   await page.clock.runFor(1);
   await expect.poll(() => requests).toEqual(["POST Latest","PATCH Latest"]);
 });
+
+function latch() {
+  let release!: () => void;
+  const wait = new Promise<void>(resolve => { release = resolve; });
+  return { wait, release };
+}
+
+async function dashboardLink(page: Page) {
+  const link = page.getByRole("link",{ name: "Dashboard",exact: true }).last();
+  if (!await link.isVisible()) await page.getByRole("button",{ name: "Open navigation" }).click();
+  return page.getByRole("link",{ name: "Dashboard",exact: true }).filter({ visible: true }).last();
+}
+
+test("review lifecycle: a parameter edit wins over an explicit preview awaiting a save", async ({ page }) => {
+  const { root } = await fixture(page);
+  const version = await create(page,root,"Delayed preview");
+  await pane(page,"Settings",async () => page.getByLabel("Report title",{ exact: true }).fill("Region {param.region}"));
+  const param = page.getByLabel("region",{ exact: true });
+  await param.fill("Old");
+  const save = latch(), started = latch();
+  await page.route(`**/api${version}`, async route => {
+    if (route.request().method() !== "PATCH") return route.continue();
+    started.release(); await save.wait; await route.continue();
+  });
+  await headingEdit(page,"Member");
+  try {
+    await page.getByRole("button",{ name: "Preview sample" }).click();
+    await started.wait;
+    await param.fill("Latest");
+    await expect(page.getByRole("region",{ name: "Sample preview" })).toContainText("Region Latest");
+  } finally { save.release(); }
+  await expect(page.getByRole("button",{ name: "Preview sample" })).toBeEnabled();
+  await expect(page.getByRole("region",{ name: "Sample preview" })).toContainText("Region Latest");
+});
+
+test("review lifecycle: restored edit access saves retained changes before activation", async ({ page,browser }) => {
+  const { root,space,headers } = await fixture(page);
+  const version = await create(page,root,"Restore editor");
+  const viewer = (await (await page.request.get("/api/users?q=viewer%40example.com")).json()).items[0];
+  const newRole = await page.request.post("/api/roles",{ headers,data: { name: `Report reader ${crypto.randomUUID().slice(0,8)}`,permissions: ["report.view"] } });
+  expect(newRole.status()).toBe(201);
+  const reader = (await newRole.json()).id;
+  const grant = async (role: string) => expect((await page.request.put(`/api/spaces/${space}/members/${viewer.id}`,{ headers,data: { roles: [role] } })).status()).toBe(200);
+  await grant("demo_report_editor");
+  const ctx = await browser.newContext({ baseURL: new URL(page.url()).origin,viewport: page.viewportSize(),storageState: { cookies: [],origins: [] } });
+  const other = await ctx.newPage();
+  try {
+    await signIn(other,"viewer"); await other.waitForURL(u => u.pathname === "/");
+    await other.goto(version);
+    await expect(other.getByRole("button",{ name: "Activate version" })).toBeVisible();
+    await other.getByRole("region",{ name: "Canvas" }).getByRole("button",{ name: /Display name/ }).first().click();
+    const settings = other.getByRole("button",{ name: "Settings",exact: true });
+    if (await settings.isVisible()) await settings.click();
+    const now = new Date();
+    await other.clock.install({ time: now }); await other.clock.pauseAt(new Date(now.getTime()+1500));
+    await other.getByLabel("Column heading").fill("Retained heading");
+    await grant(reader);
+    await other.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+    await expect.poll(async () => {
+      await other.clock.runFor(10);
+      return other.getByText("This version is now read-only",{ exact: false }).count();
+    }).toBe(1);
+    await grant("demo_report_editor");
+    await other.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+    await other.clock.resume();
+    if (await other.getByRole("dialog",{ name: "Settings" }).isVisible()) await other.keyboard.press("Escape");
+    await other.getByRole("button",{ name: "Activate version" }).click();
+    await expect(other.getByRole("button",{ name: "Activate version" })).toHaveCount(0);
+    expect((await (await page.request.get(`/api${version}`)).json()).spec.columns[0].header).toBe("Retained heading");
+  } finally { await ctx.close(); }
+});
+
+test("review lifecycle: dirty preview holds navigation until the save acknowledges", async ({ page }) => {
+  const { root } = await fixture(page);
+  const version = await create(page,root,"Guarded preview");
+  const started = latch(), release = latch();
+  await page.route(`**/api${version}`,async route => {
+    if (route.request().method() !== "PATCH") return route.continue();
+    started.release(); await release.wait; await route.continue().catch(() => {});
+  });
+  try {
+    await headingEdit(page,"Still local");
+    await page.getByRole("button",{ name: "Preview sample" }).click(); await started.wait;
+    await (await dashboardLink(page)).click();
+    await expect(page.getByRole("heading",{ name: "Leave without saving" })).toBeVisible({ timeout: 3000 });
+  } finally { release.release(); }
+});
+
+test("review lifecycle: a file response cannot navigate after leaving its designer", async ({ page }) => {
+  const { root } = await fixture(page);
+  const version = await create(page,root,"Late file");
+  const started = latch(), release = latch();
+  await page.route(`**/api${version}/sample`,async route => {
+    const response = await route.fetch(); started.release(); await release.wait;
+    await route.fulfill({ response });
+  });
+  try {
+    await page.getByRole("button",{ name: "Generate sample file" }).click(); await started.wait;
+    await (await dashboardLink(page)).click();
+    await page.waitForURL(u => u.pathname === "/");
+    const received = page.waitForResponse(r => r.url().endsWith(`${version}/sample`));
+    release.release(); await received;
+    await expect(page.getByRole("heading",{ name: "Dashboard",exact: true })).toBeVisible();
+    await settleAnimations(page);
+    expect(new URL(page.url()).pathname).toBe("/");
+  } finally { release.release(); }
+});
+
+test("review lifecycle: parameter errors stay correctable and removing the last token clears hidden errors", async ({ page }) => {
+  const { root } = await fixture(page);
+  await create(page,root,"Recover parameter");
+  const title = page.getByLabel("Report title",{ exact: true });
+  await pane(page,"Settings",async () => title.fill("For {param.region}"));
+  const field = page.getByLabel("region",{ exact: true });
+  await field.fill("x".repeat(10_001));
+  await expect(field).toBeEnabled();
+  await expect(field).toHaveAttribute("aria-invalid","true");
+  await field.fill("West");
+  const preview = page.getByRole("region",{ name: "Sample preview" });
+  await expect(preview).toContainText("For West");
+  await page.getByText("Advanced parameter values",{ exact: true }).click();
+  await page.getByLabel("Parameter JSON").fill("{");
+  await pane(page,"Settings",async () => title.fill("New roster"));
+  await expect(field).toHaveCount(0);
+  await expect(preview).toContainText("New roster");
+  await page.getByRole("button",{ name: "Preview sample" }).click();
+  await expect(preview).toContainText("New roster");
+  await page.getByRole("button",{ name: "Generate sample file" }).click();
+  await expect(page.getByRole("link",{ name: "Download file" })).toBeVisible({ timeout: 30_000 });
+});
+
+test("review lifecycle: the global entry and current scope find a grant beyond the first 100 spaces", async ({ page,browser }) => {
+  test.setTimeout(90_000);
+  const { space,headers } = await fixture(page);
+  await page.goto("/");
+  const existing = (await (await page.request.get("/api/spaces?q=AA%20Report%20scope&pageSize=100")).json()).total;
+  for (let i = existing; i < 100; i++) {
+    expect((await page.request.post("/api/spaces",{ headers,data: { code: `nav-${crypto.randomUUID().slice(0,8)}`,name: `AA Report scope ${i}` } })).status()).toBe(201);
+  }
+  const admin = (await (await page.request.get("/api/users?q=admin%40example.com")).json()).items.find((u: { username: string }) => u.username === "admin");
+  const member = `/api/spaces/${space}/members/${admin.id}`;
+  expect((await page.request.put(member,{ headers,data: { roles: ["demo_report_editor"] } })).status()).toBe(200);
+  const ctx = await browser.newContext({ baseURL: new URL(page.url()).origin,viewport: page.viewportSize(),storageState: { cookies: [],origins: [] } });
+  const other = await ctx.newPage();
+  try {
+    await signIn(other,"admin"); await other.waitForURL(u => u.pathname === "/");
+    const first = await (await other.request.get("/api/spaces?pageSize=100")).json();
+    expect(first.items).toHaveLength(100);
+    expect(first.items.every((s: { can: string[] }) => !s.can.includes("report.view"))).toBe(true);
+    await other.goto("/reports");
+    await expect(other).toHaveURL(new RegExp(`/spaces/${space}/reports$`));
+    const openMenu = other.getByRole("button",{ name: "Open navigation" });
+    if (await openMenu.isVisible()) await openMenu.click();
+    await expect(other.getByRole("link",{ name: "Reports",exact: true }).filter({ visible: true }).first()).toHaveAttribute("href",`/spaces/${space}/reports`);
+    await other.goto("/reports");
+    await expect(other).toHaveURL(new RegExp(`/spaces/${space}/reports$`));
+  } finally {
+    await ctx.close();
+    await page.request.delete(member,{ headers });
+  }
+});

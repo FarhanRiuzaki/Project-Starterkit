@@ -111,7 +111,7 @@ export const WORKFLOW_PEOPLE = { key: [...APPROVALS_KEY, "people"] as const, url
 
 export const SPACES_KEY = ["spaces"] as const;
 /** The switcher's list: all the caller's spaces, not the URL state of any table. */
-export const spaceOptions = () => ({ key: [...SPACES_KEY, "options"] as const, url: "/api/spaces?pageSize=100" });
+export const spaceOptions = (page = 1) => ({ key: [...SPACES_KEY, "options", ...(page === 1 ? [] : [String(page)])] as const, url: `/api/spaces?pageSize=100${page === 1 ? "" : `&page=${page}`}` });
 export const SPACE_ROLE_PAGE_SIZE = 15;
 export const spaceRoleOptions = (id: string, q: string, page: number) => ({
   key: [...SPACES_KEY, "role-options", id, q, page] as const,

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { PreviewReportBody, ReportPreviewDto, ReportSpec } from "@starterkit/shared/contracts/reports";
 import { api, errorText } from "@/lib/client/api";
-import { parameterKeys, parseParameters } from "./parameters";
+import { parameterKeys, reportParameters } from "./parameters";
 import { accessLost } from "./use-reports";
 
 export function useReportPreview(path: string, spec: ReportSpec, raw: string, savedRevision: number | undefined, canFull: boolean, savedName: string) {
@@ -18,7 +18,9 @@ export function useReportPreview(path: string, spec: ReportSpec, raw: string, sa
   // A change of grants, masking or draft/read-only context retires the protected sample immediately.
   if (sample && (!allowed || sample.scope !== scope)) setSample(null);
 
+  const generation = useRef(0);
   const cancel = useCallback(() => {
+    generation.current++;
     clearTimeout(timer.current);
     controller.current?.abort();
   }, []);
@@ -47,7 +49,7 @@ export function useReportPreview(path: string, spec: ReportSpec, raw: string, sa
   useEffect(() => {
     if (!allowed) return;
     let parameters: PreviewReportBody["parameters"];
-    try { parameters = parseParameters(raw); } catch { return; }
+    try { parameters = reportParameters(spec,raw); } catch { return; }
     if ([...parameterKeys(spec)].some(key => !Object.hasOwn(parameters, key))) return;
     const input = savedRevision === undefined ? { spec, parameters } : { revision: savedRevision, parameters };
     timer.current = setTimeout(() => { void run(input); }, 400);
@@ -55,9 +57,16 @@ export function useReportPreview(path: string, spec: ReportSpec, raw: string, sa
   }, [allowed, cancel, raw, run, savedRevision, sectionName, spec]);
   useEffect(() => cancel, [allowed, cancel, scope]);
 
+  async function previewSaved(parameters: PreviewReportBody["parameters"], flush: () => Promise<number>) {
+    cancel();
+    const input = generation.current;
+    const revision = await flush();
+    if (generation.current === input) void run({ revision, parameters });
+  }
+
   function clear() {
     cancel();
     setStale(true); setError(""); setBusy(false);
   }
-  return { result: sample?.result ?? null, error, busy, stale, clear, cancel, run };
+  return { result: sample?.result ?? null, error, busy, stale, clear, previewSaved };
 }

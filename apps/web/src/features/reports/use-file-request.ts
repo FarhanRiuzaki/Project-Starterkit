@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import type { ReportFileDto, PreviewReportBody } from "@starterkit/shared/contracts/reports";
@@ -11,13 +11,20 @@ export function useFileRequest(space: string) {
   const router = useRouter();
   const client = useQueryClient();
   const pending = useRef<{ signature: string; key: string } | null>(null);
+  const scope = useRef<object | null>(null);
+  useEffect(() => {
+    scope.current = {};
+    return () => { scope.current = null; };
+  }, [space]);
   return async (path: string, input: FileInput, masking: ReportFileDto["masking"], parameters: PreviewReportBody["parameters"]) => {
+    const origin = scope.current;
+    const pathname = window.location.pathname;
     const body = { ...input, masking, parameters };
     const signature = JSON.stringify([path,body]);
     if (pending.current?.signature !== signature) pending.current = { signature, key: crypto.randomUUID() };
     const file = await api<ReportFileDto>(path, { method: "POST", body: JSON.stringify({ ...body, idempotencyKey: pending.current.key }) });
-    pending.current = null;
+    if (origin === scope.current) pending.current = null;
     void client.invalidateQueries({ queryKey: REPORTS_KEY });
-    router.push(`${reportHref(space)}/files/${file.id}`);
+    if (origin && origin === scope.current && pathname === window.location.pathname) router.push(`${reportHref(space)}/files/${file.id}`);
   };
 }

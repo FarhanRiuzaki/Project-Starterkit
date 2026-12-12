@@ -6,19 +6,27 @@ import type { SpaceRowDto } from "@starterkit/shared/contracts/spaces";
 import { backendJson, v1Path } from "@/lib/server/backend";
 import { guardedTitle, requirePagePermission } from "@/lib/server/page-guard";
 import { getSession } from "@/lib/server/session";
-import { spaceEntry } from "@/lib/shared/nav";
+import { resolveReportSpace } from "@/lib/shared/report-space";
 import { PREFS_COOKIE, parsePrefs, viewHref } from "@/lib/shared/prefs";
-import { spaceOptions } from "@/lib/shared/queries";
+import { spaceDetail, spaceOptions } from "@/lib/shared/queries";
 
 export const generateMetadata = (): Promise<Metadata> => guardedTitle("Reports");
 
 export default async function Page() {
   await requirePagePermission(null);
   const { token } = await getSession();
-  const { status, data } = await backendJson<Paged<SpaceRowDto>>(v1Path(spaceOptions().url)!, { token, req: { headers: await headers() } });
-  if (status !== 200 || !data) throw new Error(`GET /v1/spaces answered ${status}`);
+  const request = { token, req: { headers: await headers() } };
   const prefs = parsePrefs((await cookies()).get(PREFS_COOKIE)?.value);
-  const to = spaceEntry("reports", data.items.filter(space => space.can.includes("report.view")), prefs.space);
-  if (to) redirect(viewHref(to, prefs));
+  const id = await resolveReportSpace(null, prefs.space, async preferred => {
+    const { status, data } = await backendJson<SpaceRowDto>(v1Path(spaceDetail(preferred).url)!, request);
+    if (status === 403 || status === 404) return null;
+    if (status !== 200 || !data) throw new Error(`GET /v1/spaces/:id answered ${status}`);
+    return data;
+  }, async page => {
+    const { status, data } = await backendJson<Paged<SpaceRowDto>>(v1Path(spaceOptions(page).url)!, request);
+    if (status !== 200 || !data) throw new Error(`GET /v1/spaces answered ${status}`);
+    return data;
+  });
+  if (id) redirect(viewHref(`/spaces/${encodeURIComponent(id)}/reports`, prefs));
   notFound();
 }

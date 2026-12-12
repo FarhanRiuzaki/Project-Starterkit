@@ -1,6 +1,6 @@
 "use client";
 
-import { useReportNavigation } from "./use-report-navigation";
+import { useReportNavigation, useReportSpaceId } from "./use-report-navigation";
 import { Kbd } from "@starterkit/ui/ds/kbd";
 import { Brand } from "@starterkit/ui/ds";
 import { cn } from "@starterkit/ui/lib/cn";
@@ -46,11 +46,13 @@ export function useNoSpace(): boolean {
 export function useNavHref(): (href: string) => string {
   const { prefs } = usePrefs();
   const spaces = useSpaceList()?.items;
+  const reports = useReportSpaceId();
   const current = /^\/spaces\/([^/]+)/.exec(usePathname())?.[1] ?? null;
   return useCallback((href) => {
+    if (href === "/reports") return viewHref(reports ? `/spaces/${encodeURIComponent(reports)}/reports` : href, prefs);
     const page = NAV.find((n) => n.href === href)?.space;
     return viewHref((page && spaces && spaceEntry(page, spaces, prefs.space, current && decodeURIComponent(current))) || href, prefs);
-  }, [prefs, spaces, current]);
+  }, [prefs, spaces, current, reports]);
 }
 
 /**

@@ -28,7 +28,7 @@ import { InspectorPane } from "./inspector-pane";
 import { ReportCanvas } from "./report-canvas";
 import { DocumentSettings } from "./document-settings";
 import { Choice, TextField } from "./controls";
-import { ParameterFields, parseParameters } from "./parameters";
+import { ParameterFields, reportParameters } from "./parameters";
 import { PreviewPanel } from "./preview-panel";
 import { addColumn, duplicateColumn, moveColumns, removeColumn, replaceColumn, type ReportColumn } from "./spec-model";
 import { useReportPreview } from "./use-report-preview";
@@ -73,7 +73,7 @@ function Designer({ space, access, editable, dataset, template, version }: {
   const [state, setState] = useState<DraftSaveState<Draft>>({ kind: "saved", revision: seed.revision });
   const [activeAction,setActiveAction] = useState<string | null>(null);
   const busy = activeAction !== null;
-  const guard = useLeaveGuard(state.kind !== "saved" && !busy);
+  const guard = useLeaveGuard(state.kind !== "saved");
   const [requestedMasking, setRequestedMasking] = useState<"masked" | "full" | null>(null);
   const [problem,setProblem] = useState("");
   const [params,setParams] = useState("{}");
@@ -82,21 +82,36 @@ function Designer({ space, access, editable, dataset, template, version }: {
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const saver = useRef<ReturnType<typeof createDraftSaver<Draft>> | null>(null);
   const revision = useRef(seed.revision);
+  const retained = useRef<Draft | null>(null);
   const status = useRef<HTMLHeadingElement>(null);
   const templateName = useRef<HTMLInputElement>(null);
   const locked = useRef(false);
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
-    if (editable) saver.current = createDraftSaver<Draft>({ revision: seed.revision,
-      async save(draft, expected) {
-        const result = await api<{ revision: number }>(path, { method: "PATCH", body: JSON.stringify({ ...draft, revision: expected }) });
-        if (alive.current) setSavedName(draft.name);
-        return result;
-      },
-      onState(s) { revision.current = s.revision; setState(s); },
-    });
-    return () => { alive.current = false; clearTimeout(timer.current); saver.current?.dispose(); };
+    let current = true;
+    if (editable) {
+      const writer = createDraftSaver<Draft>({ revision: revision.current,
+        async save(draft, expected) {
+          const result = await api<{ revision: number }>(path, { method: "PATCH", body: JSON.stringify({ ...draft, revision: expected }) });
+          if (current) {
+            if (retained.current === draft) retained.current = null;
+            setSavedName(draft.name);
+          }
+          return result;
+        },
+        onState(s) { revision.current = s.revision; setState(s); },
+      });
+      saver.current = writer;
+      if (retained.current) {
+        writer.push(retained.current);
+        timer.current = setTimeout(() => void writer.flush().catch(() => {}), 800);
+      }
+    }
+    return () => {
+      current = false; alive.current = false;
+      clearTimeout(timer.current); saver.current?.dispose(); saver.current = null;
+    };
   }, [seed, path, editable]);
   const { spec, name } = editable ? doc.now : { spec: version.spec, name: template.name };
   const preview = useReportPreview(path, spec, params, editable ? undefined : version.revision, access.canFull, editable ? savedName : template.name);
@@ -107,6 +122,7 @@ function Designer({ space, access, editable, dataset, template, version }: {
     setDoc(next);
     if (next.now.spec !== doc.now.spec) preview.clear();
     setProblem("");
+    retained.current = next.now;
     saver.current?.push(next.now);
     clearTimeout(timer.current);
     timer.current = setTimeout(() => void saver.current?.flush().catch(() => {}), 800);
@@ -132,6 +148,7 @@ function Designer({ space, access, editable, dataset, template, version }: {
   async function reload() {
     const [saved, header] = await Promise.all([api<ReportVersionDto>(path), api<ReportTemplateDetail>(reportTemplate(space,template.id).path)]);
     const draft = { name: header.name, spec: saved.spec };
+    revision.current = saved.revision; retained.current = null;
     setSavedName(header.name); setSeed({ ...draft, revision: saved.revision }); setDoc(edits.start(draft)); setState({ kind: "saved", revision: saved.revision }); select(null); preview.clear();
     client.setQueryData(reportVersion(space,template.id,version.id).key,saved); client.setQueryData(reportTemplate(space,template.id).key,header);
     status.current?.focus();
@@ -183,10 +200,10 @@ function Designer({ space, access, editable, dataset, template, version }: {
       <Choice label="File data" value={fileMasking} options={access.canFull ? [["masked","Masked"],["full","Full data"]] : [["masked","Masked"]]} onChange={setRequestedMasking} />
       <div className="flex flex-wrap gap-2">
         <Button variant="secondary" pending={activeAction === "preview" || preview.busy} disabled={busy && activeAction !== "preview" || (spec.output.masking === "full" && !access.canFull)} onClick={() => void run("preview", async () => {
-          const values = parseParameters(params); preview.cancel(); const expected = await flush(); void preview.run({ revision: expected, parameters: values });
+          await preview.previewSaved(reportParameters(spec,params), flush);
         })}>Preview sample</Button>
         {(editable || (access.canGenerate && !template.archived && version.status === "active")) && <Button variant="secondary" pending={activeAction === "file"} disabled={busy && activeAction !== "file"} onClick={() => void run("file", async () => {
-          const values = parseParameters(params); const expected = await flush();
+          const values = reportParameters(spec,params); const expected = await flush();
           await file(editable ? `${path}/sample` : `${reportRoot(space)}/files`, editable ? { revision: expected } : { templateId: template.id }, fileMasking, values);
         })}>{editable ? "Generate sample file" : "Generate report"}</Button>}
       </div>

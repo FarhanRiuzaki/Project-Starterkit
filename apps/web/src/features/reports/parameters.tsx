@@ -21,18 +21,31 @@ export function parameterKeys(spec: ReportSpec) {
     [...pattern.matchAll(/\{param\.([A-Za-z][A-Za-z0-9_]{0,63})\}/g)].map(match => match[1]!)));
 }
 
+export function reportParameters(spec: ReportSpec, raw: string) {
+  return parameterKeys(spec).size ? parseParameters(raw) : {};
+}
+
 export function ParameterFields({ spec, raw, onChange }: { spec: ReportSpec; raw: string; onChange: (s: string) => void }) {
   const id = useId();
   const keys = parameterKeys(spec);
   if (!keys.size) return null;
-  let values: PreviewReportBody["parameters"] = {};
+  let values: Record<string,unknown> | null = null;
   let invalid = false;
-  try { values = parseParameters(raw); } catch { invalid = true; }
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) values = parsed as Record<string,unknown>;
+    parseParameters(raw);
+  } catch { invalid = true; }
   return <fieldset className="grid min-w-0 gap-list">
     <legend className="mb-2 text-label">Report parameters</legend>
-    {[...keys].map(key => <Field key={key} id={`${id}-${key}`} label={key}>
-      <Input id={`${id}-${key}`} value={String(Object.hasOwn(values,key) ? values[key] ?? "" : "")} disabled={invalid} onChange={e => onChange(JSON.stringify({ ...values,[key]: e.target.value }))} />
-    </Field>)}
+    {[...keys].map(key => {
+      const value = values && Object.hasOwn(values,key) ? String(values[key] ?? "") : "";
+      const error = value.length > REPORT_LIMITS.resultLength ? `Enter at most ${REPORT_LIMITS.resultLength.toLocaleString("en-US")} characters.` :
+        !values ? "Correct the JSON under Advanced parameter values." : undefined;
+      return <Field key={key} id={`${id}-${key}`} label={key} error={error}>
+        <Input id={`${id}-${key}`} value={value} disabled={!values} onChange={e => onChange(JSON.stringify({ ...values,[key]: e.target.value }))} />
+      </Field>;
+    })}
     <details><summary className="cursor-pointer py-2 text-body-sm">Advanced parameter values</summary>
       <TextField label="Parameter JSON" note="Use JSON to supply numbers, booleans or null." value={raw} error={invalid ? "Enter a JSON object with scalar values." : undefined} onChange={onChange} />
     </details>
