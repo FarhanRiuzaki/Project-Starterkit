@@ -35,6 +35,7 @@ const spaceOf = (path: string) => /^\/spaces\/([^/]+)/.exec(path)?.[1];
  */
 export function switchHref(path: string, id: string, capabilities: readonly string[] = []): string {
   const page = /^\/spaces\/[^/]+\/([^/]+)/.exec(path)?.[1];
+  if (page === "mappings" && !capabilities.includes("mapping.view")) return spaceHref(id, "members");
   if (page === "reports" && !capabilities.includes("report.view")) return spaceHref(id, "members");
   return spaceHref(id, SPACE_PAGES.includes(page as SpacePage) ? (page as SpacePage) : "members");
 }

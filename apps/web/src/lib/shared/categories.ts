@@ -41,7 +41,12 @@ export function statusChips<K extends string>(table: Record<K, readonly [StatusM
  * the status pills beside them (Superadmin violet, Admin blue, Viewer grey: design-system §3.3). Space roles take the
  * category hues, apart from the app roles' chart slots.
  */
+export const MAPPING_MODE_LABEL = { mapped: "Mapped", fixed: "Fixed", automatic: "Automatic" } as const;
+export const executionChip = statusChips({ queued: ["queued","Queued"], running: ["running","Running"], succeeded: ["success","Succeeded"], failed: ["failed","Failed"], unknown: ["unknown","Unknown"] });
+export const mappingVersionChip = statusChips({ draft: ["draft","Draft"], in_review: ["in_review","In review"], published: ["published","Published"], retired: ["retired","Retired"] });
+
 export const CATEGORIES = {
+  mappingMode: { mapped: "neutral", fixed: "teal", automatic: "violet" } satisfies Record<keyof typeof MAPPING_MODE_LABEL, CategorySlot>,
   role: { Superadmin: 4, Admin: 1, Viewer: "neutral" },
   spaceRole: { space_admin: "violet", maker: "teal", checker: "pink", viewer: "neutral" } satisfies Record<SpaceRole, CategorySlot>,
   environment: { dev: "neutral", prod: "violet" } satisfies Record<Environment, CategorySlot>,

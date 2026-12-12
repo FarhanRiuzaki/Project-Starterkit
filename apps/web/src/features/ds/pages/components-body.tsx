@@ -17,6 +17,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@starterkit/ui/ui/tabs
 import { Tooltip, TooltipContent, TooltipTrigger } from "@starterkit/ui/ui/tooltip";
 import dynamic from "next/dynamic";
 import { useCallback, useState } from "react";
+import { MAPPING_MODE_LABEL, categoryChip } from "@/lib/shared/categories";
 import { AffectGroup } from "../affect/gallery";
 import { sample } from "../sample-toast";
 import { useHashScroll } from "../use-hash-scroll";
@@ -87,6 +88,7 @@ export function ComponentsSections() {
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <CategoryChip label="api" slot={1} /><CategoryChip label="web" slot={4} /><CategoryChip label="worker" slot={6} /><CategoryChip label="Simulated" slot="neutral" /><CountBadge>312</CountBadge>
+              {Object.entries(MAPPING_MODE_LABEL).map(([key, label]) => <CategoryChip key={key} label={label} slot={categoryChip("mappingMode", key)} />)}
             </div>
             <Tabs defaultValue="overview">
               <TabsList aria-label="Sample sections">

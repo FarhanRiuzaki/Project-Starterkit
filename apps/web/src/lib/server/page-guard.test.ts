@@ -99,7 +99,8 @@ describe("openSpace and spaceIdOf", () => {
     await sealCookie(jar);
     const seen = fakeApi(() => Response.json({ id, name: "Ops", roles: ["viewer"], roleNames: ["Space viewer"], can: [] }));
     expect(await openSpace(id)).toMatchObject({ id, roles: ["viewer"] });
-    expect(seen.map(pathOf)).toEqual([`/v1/spaces/${id}`]);
+    expect(await openSpace(id.toUpperCase())).toMatchObject({ id });
+    expect(seen.map(pathOf)).toEqual([`/v1/spaces/${id}`, `/v1/spaces/${id}`]);
     for (const status of [403, 404]) {
       fakeApi(() => Response.json({ error: { code: "x", message: "x" } }, { status }));
       expect(await openSpace(`${id.slice(0, -1)}${status % 10}`), String(status)).toBeNull();

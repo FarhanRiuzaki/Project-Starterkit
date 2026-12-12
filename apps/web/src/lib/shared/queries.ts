@@ -215,3 +215,24 @@ export const reportDatasets = (space: string) => reportRead(`${reportRoot(space)
 export const reportTemplate = (space: string, id: string) => reportRead(`${reportRoot(space)}/templates/${encodeURIComponent(id)}`);
 export const reportVersion = (space: string, id: string, version: string) => reportRead(`${reportTemplate(space, id).path}/versions/${encodeURIComponent(version)}`);
 export const reportFile = (space: string, id: string) => reportRead(`${reportRoot(space)}/files/${encodeURIComponent(id)}`);
+
+export const MAPPINGS_KEY = ["mappings"] as const;
+export const mappingHref = (space: string) => `/spaces/${encodeURIComponent(space.toLowerCase())}/mappings` as const;
+export const mappingRoot = (space: string) => `/api${mappingHref(space)}` as const;
+const mappingListSpec: TableSpec<{ q:string }> = { sorts:["name","createdAt"],defaultSort:"name",search:["q"],filters:{q:text(200)} };
+export const mappingsList = (space: string): TableDef<{ q:string }> => ({ key:MAPPINGS_KEY[0],path:mappingRoot(space),spec:mappingListSpec });
+const executionListSpec: TableSpec<NoFilters> = { sorts:["createdAt","status"],defaultSort:"-createdAt",filters:{} };
+export const mappingExecutions = (space:string,id:string): TableDef<NoFilters> => ({ key:MAPPINGS_KEY[0],path:`${mappingRoot(space)}/${encodeURIComponent(id)}/executions`,spec:executionListSpec });
+export const mappingRead = (path: string) => ({ key:[...MAPPINGS_KEY,path],path });
+export const bindingPath = (space:string) => `/api/spaces/${encodeURIComponent(space.toLowerCase())}/integration-bindings` as const;
+const bindingSpec: TableSpec<{q:string}> = { ...mappingListSpec, sorts:["name"] };
+export const adminBindings = (space:string): TableDef<{q:string}> => ({ key:INTEGRATIONS_KEY[0],path:`${bindingPath(space)}/admin`,spec:bindingSpec });
+
+export function catalogRead(key:readonly string[],path:string,page=1) {
+  const url=`${path}?pageSize=100&page=${page}`;
+  return {key:[...key,"catalog",url],path:url};
+}
+export function memberSampleRead(space:string,q="",page=1) {
+  const url=`/api/spaces/${encodeURIComponent(space)}/members?${new URLSearchParams({q,page:String(page),sort:"name",pageSize:"25"})}`;
+  return mappingRead(url);
+}

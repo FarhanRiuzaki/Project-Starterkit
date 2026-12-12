@@ -31,6 +31,7 @@ export function MobileNav({ wordmark, space }: { wordmark: ReactNode; space?: Re
   const sp = useSearchParams();
   const { perms, showcase } = useAuth();
   const reports = useReportNavigation();
+  const mappings = useReportNavigation("mapping.view");
   const navHref = useNavHref();
   const noSpace = useNoSpace();
   const paletteNext = useRef(false);
@@ -61,7 +62,7 @@ export function MobileNav({ wordmark, space }: { wordmark: ReactNode; space?: Re
           </DrawerClose>
         </div>
         <nav data-slot="sidebar-nav" aria-label="Menu" className="scroll-quiet flex-1 overflow-y-auto px-3 pb-4">
-          {navFor(perms, noSpace, showcase, reports).map((s, si) => (
+          {navFor(perms, noSpace, showcase, reports, mappings).map((s, si) => (
             <div key={s.id} role="group" aria-labelledby={`drawer-section-${s.id}`} className={cn("grid gap-0.5", si > 0 && "mt-4")}>
               <span id={`drawer-section-${s.id}`} className="eyebrow px-2.5 pt-2 pb-2 text-fg-3">{s.label}</span>
               {s.items.map((n) => {

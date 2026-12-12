@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { accessEnded, useScopedRead } from "@/lib/client/use-space-catalog";
 import Link from "next/link";
 import { type ReactNode, useState } from "react";
 import { CategoryChip, CopyValue, Failure, Notice, ScrollFade, StatusChip } from "@starterkit/ui/ds";
@@ -16,7 +16,7 @@ import { toast } from "@starterkit/ui/ui/toast";
 import { BRAND } from "@starterkit/shared/brand";
 import type { ConnectorCallDto, ConnectorCallFullDto } from "@starterkit/shared/contracts/integrations";
 import { ENVIRONMENT_LABEL } from "@starterkit/shared/integrations";
-import { api, errorText, retryUnlessNotFound } from "@/lib/client/api";
+import { api, errorText } from "@/lib/client/api";
 import { categoryChip } from "@/lib/shared/categories";
 import { connectorCall } from "@/lib/shared/queries";
 import { callBy, callChip, callName, originKey, originLabel } from "./call-model";
@@ -50,16 +50,18 @@ function Part({ label, value }: { label: string; value: unknown }) {
  */
 export function CallDialog({ id, canDebug, onClose }: { id: string; canDebug: boolean; onClose: () => void }) {
   const d = connectorCall(id);
-  const q = useQuery({ queryKey: d.key, queryFn: () => api<ConnectorCallDto>(d.url), retry: retryUnlessNotFound });
-  const [full, setFull] = useState<ConnectorCallFullDto | null>(null);
+  const q = useScopedRead<ConnectorCallDto>(d.key, d.url);
+  const [revealed, setRevealed] = useState<{ data: ConnectorCallFullDto; at: number } | null>(null);
   const [revealing, setRevealing] = useState(false);
   const [revealError, setRevealError] = useState<string | null>(null);
-  const c = q.data;
+  const c = accessEnded(q.error) ? undefined : q.data;
+  const full = canDebug && c?.full && revealed?.at === q.dataUpdatedAt ? revealed.data : null;
   const skeleton = useDelayedFlag(!c && !q.error);
   async function reveal() {
     setRevealing(true); setRevealError(null);
     try {
-      setFull(await api<ConnectorCallFullDto>(`/api/integrations/calls/${encodeURIComponent(id)}/reveal`, { method: "POST" }));
+      const data = await api<ConnectorCallFullDto>(`/api/integrations/calls/${encodeURIComponent(id)}/reveal`, { method: "POST" });
+      setRevealed({ data, at: q.dataUpdatedAt });
       toast("Showing the full request and response.", { description: "This view is recorded in the activity log." });
     } catch (e) { setRevealError(errorText(e)); }
     finally { setRevealing(false); }

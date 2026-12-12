@@ -25,3 +25,12 @@ describe("scoped delivery history views", () => {
       expect(accepts(invalid)).toEqual([false, false]);
   });
 });
+
+it("accepts only the scoped mapping history shape beyond the general path bound", () => {
+  const id = "ab040000-0000-7000-8000-000000000001";
+  const path = `/spaces/${id}/mappings/${id}`;
+  for (const [route,ok] of [[path,true],[path+"/executions",false],[path.replace("/mappings/","/mappingx/"),false],[path.replace(id,"z"+id.slice(1)),false],[path+"/../x",false],[path.replace("/mappings/","/%2fmappings/"),false]] as const) {
+    expect(CreateSavedViewBody.safeParse({path:route,name:"History",query:""}).success).toBe(ok);
+    expect(SavedViewListQuery.safeParse({path:route}).success).toBe(ok);
+  }
+});

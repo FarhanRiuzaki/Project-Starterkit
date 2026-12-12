@@ -7,7 +7,8 @@ import type { z } from "zod";
 import { Hydrate } from "@/lib/client/hydrate";
 import { ApprovalListQuery } from "@starterkit/shared/contracts/approvals";
 import { ActivityQuery, AuthLogQuery } from "@starterkit/shared/contracts/audit";
-import { CallListQuery, ConnectorListQuery } from "@starterkit/shared/contracts/integrations";
+import { MappingListQuery, MappingExecutionListQuery } from "@starterkit/shared/contracts/mappings";
+import { ConnectorBindingListQuery, CallListQuery, ConnectorListQuery } from "@starterkit/shared/contracts/integrations";
 import { ReportSendListQuery, ReportDestinationListQuery, ReportFileListQuery, ReportTemplateListQuery } from "@starterkit/shared/contracts/reports";
 import { SessionListQuery } from "@starterkit/shared/contracts/me";
 import { ProjectListQuery } from "@starterkit/shared/contracts/projects";
@@ -16,7 +17,7 @@ import { SpaceMemberListQuery } from "@starterkit/shared/contracts/spaces";
 import { UserListQuery } from "@starterkit/shared/contracts/users";
 import { WorkflowListQuery } from "@starterkit/shared/contracts/workflows";
 import {
-  reportSends, reportDestinations, reportTemplates, reportFiles, reportDatasets, reportFile, reportTemplate, reportVersion,
+  mappingsList, mappingExecutions, adminBindings, reportSends, reportDestinations, reportTemplates, reportFiles, reportDatasets, reportFile, reportTemplate, reportVersion,
   NOTIFICATION_SUMMARY, NOTIFICATION_PREFERENCES,
   APPROVAL_TRIGGERS, approvalRequest, APPROVALS, WORKFLOW_OPTIONS, WORKFLOWS, workflowDetail,
   ACTIVITY, AUTH_LOG, activityEntry, CONNECTOR_CALLS, CONNECTOR_OPTIONS, connectorDetail, CONNECTORS, dashboardRead, ME_KEY, MY_DEVICES, MY_SESSIONS, PERMISSIONS_TABLE, projectDetail, PROJECTS, roleKey, roleOptions, roleUrl, ROLES,
@@ -56,6 +57,9 @@ export function table<F extends Record<string, string>, Q>(def: TableDef<F>, sp:
 
 /** What each screen reads first (app/(main)/** page.tsx lists its own), each the GET its browser hook sends. */
 export const reads = {
+  mappings: (space:string, sp:URLSearchParams) => table(mappingsList(space),sp,MappingListQuery),
+  mappingExecutions: (space:string,id:string,sp:URLSearchParams) => table(mappingExecutions(space,id),sp,MappingExecutionListQuery),
+  adminBindings: (space:string,sp:URLSearchParams) => table(adminBindings(space),sp,ConnectorBindingListQuery),
   reportDatasets, reportFile, reportTemplate, reportVersion,
   reportSends: (space:string, id:string, sp:URLSearchParams) => table(reportSends(space,id),sp,ReportSendListQuery),
   reportDestinations: (space:string, sp:URLSearchParams) => table(reportDestinations(space),sp,ReportDestinationListQuery),

@@ -21,7 +21,7 @@ describe("navFor", () => {
     const all = NAV.map((n) => n.label);
     expect(all.filter((l) => BRIEF.includes(l))).toEqual(BRIEF);
     expect([all[0], ...all.slice(-2)]).toEqual(["Dashboard", "Design system", "Profile"]);
-    expect(navFor(new Set(PERMISSIONS), false, true, true).flatMap(s => s.items.map(n => n.label))).toEqual(all);
+    expect(navFor(new Set(PERMISSIONS), false, true, true, true).flatMap(s => s.items.map(n => n.label))).toEqual(all);
     expect(labels(new Set(PERMISSIONS))).not.toContain("Reports");
   });
 
@@ -199,7 +199,7 @@ describe("groups (W2-2)", () => {
     // @ts-expect-error "settings" is not a NavGroup: an item in an unknown group fails typecheck instead of vanishing from the sidebar.
     const unknown: NavItem = { href: "/settings", label: "Settings", icon: "ds", shortcut: "", group: "settings", perm: null };
     expect(unknown.group).toBe("settings");
-    expect(navFor(new Set(PERMISSIONS), false, true, true).flatMap((s) => s.items)).toEqual([...NAV]);
+    expect(navFor(new Set(PERMISSIONS), false, true, true, true).flatMap((s) => s.items)).toEqual([...NAV]);
   });
 });
 

@@ -37,6 +37,7 @@ export default async function MainLayout({ children }: { children: React.ReactNo
   const spaceId = spaceIdOf(path);
   if (spaceId && h.get("rsc") !== "1") {
     const space = await openSpace(spaceId);
+    if (/^\/spaces\/[^/]+\/mappings(?:[/?#]|$)/.test(path) && !space?.can.includes(/^\/spaces\/[^/]+\/mappings\/bindings(?:[?#]|$)/.test(path) ? "member.manage" : "mapping.view")) notFound();
     if (!space || (/^\/spaces\/[^/]+\/reports(?:[/?#]|$)/.test(path) && !space.can.includes("report.view"))) notFound();
   }
   const prefs = parsePrefs((await cookies()).get(PREFS_COOKIE)?.value);

@@ -58,13 +58,13 @@ export default defineConfig({
   use: { baseURL: `http://localhost:${PORT}`, trace: "retain-on-failure" },
   projects: [
     { name: "desktop", use: { viewport: { width: 1440, height: 900 } } },
-    { name: "tablet", testMatch: /(?:^|\/)(responsive|responsive-data|a11y|palette-keyboard|approval-decision|list-toolbar|list-history|scope-labels|space-access|approvals-queue|density-text|detail-composition|wave1-a11y|notifications|audit-readable|editor-foundations|reports|report-delivery|global-feedback|filter-menu)\.spec\.ts/, use: { viewport: { width: 834, height: 1112 } } },
-    { name: "mobile", testMatch: /(?:^|\/)(responsive|responsive-data|a11y|palette-keyboard|no-flicker|ds|reauth|approval-decision|list-toolbar|list-history|scope-labels|space-access|approvals-queue|density-text|detail-composition|wave1-a11y|notifications|audit-readable|editor-foundations|reports|report-delivery|global-feedback|filter-menu)\.spec\.ts/, use: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 3 } },
+    { name: "tablet", testMatch: /(?:^|\/)(responsive|responsive-data|a11y|palette-keyboard|approval-decision|list-toolbar|list-history|scope-labels|space-access|approvals-queue|density-text|detail-composition|wave1-a11y|notifications|audit-readable|editor-foundations|mappings|reports|report-delivery|global-feedback|filter-menu)\.spec\.ts/, use: { viewport: { width: 834, height: 1112 } } },
+    { name: "mobile", testMatch: /(?:^|\/)(responsive|responsive-data|a11y|palette-keyboard|no-flicker|ds|reauth|approval-decision|list-toolbar|list-history|scope-labels|space-access|approvals-queue|density-text|detail-composition|wave1-a11y|notifications|audit-readable|editor-foundations|mappings|reports|report-delivery|global-feedback|filter-menu)\.spec\.ts/, use: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 3 } },
   ],
   webServer: [
     {
       // From the repo root: create the database when missing, drop + migrate + seed it, then serve.
-      command: `bun -e 'await (await import("./apps/api/src/db/migrate.ts")).createDatabase(process.env.DATABASE_URL)' && bun run --filter @starterkit/api db:reset && bun apps/api/src/modules/reports/volume.ts && (bun apps/api/src/worker.ts & bun apps/api/src/index.ts)`,
+      command: `bun -e 'await (await import("./apps/api/src/db/migrate.ts")).createDatabase(process.env.DATABASE_URL)' && bun run --filter @starterkit/api db:reset && bun apps/api/src/modules/reports/volume.ts && (INTEGRATION_ALLOW_PRIVATE=true bun apps/api/src/worker.ts & bun apps/api/src/index.ts)`,
       cwd: ROOT,
       url: `http://127.0.0.1:${API_PORT}/readyz`,
       reuseExistingServer: process.env.E2E_REUSE === "1",

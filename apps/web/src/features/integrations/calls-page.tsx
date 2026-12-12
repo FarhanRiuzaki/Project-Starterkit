@@ -14,6 +14,7 @@ import { ENVIRONMENT_LABEL, ENVIRONMENTS } from "@starterkit/shared/integrations
 import { SavedViewsMenu } from "@/components/saved-views-menu";
 import { PageHeader } from "@/components/shell/page-header";
 import { api, errorText } from "@/lib/client/api";
+import { accessEnded } from "@/lib/client/use-space-catalog";
 import { useTableQuery } from "@/lib/client/use-table-query";
 import { categoryChip } from "@/lib/shared/categories";
 import { type CallFilters, CONNECTOR_CALLS, CONNECTOR_OPTIONS } from "@/lib/shared/queries";
@@ -74,6 +75,7 @@ export function CallsPage({ canDebug }: { canDebug: boolean }) {
     if (id) next.set("call", id); else next.delete("call");
     router.replace(`${path}${next.size ? `?${next}` : ""}`, { scroll: false });
   };
+  if (accessEnded(t.query.error)) return <Notice tone="warn">Call log access is unavailable.</Notice>;
   const columns = callColumns(setOpened, (id) => connectors.find((c) => c.id === id)?.name);
   const origins = Object.keys(t.facets?.origin ?? {}).sort().map((value) => ({ value, label: originLabel(value) }));
   const filtered = !!(t.state.q || t.state.connector || t.state.environment || t.state.outcome || t.state.origin);
@@ -112,7 +114,7 @@ export function CallsPage({ canDebug }: { canDebug: boolean }) {
           )}
         </FilterLayout>
       </FilterSurface>
-      {opened && <CallDialog id={opened} canDebug={canDebug} onClose={() => setOpened(null)} />}
+      {opened && <CallDialog key={opened} id={opened} canDebug={canDebug} onClose={() => setOpened(null)} />}
     </div>
   );
 }

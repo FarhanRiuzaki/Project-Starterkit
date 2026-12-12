@@ -102,6 +102,7 @@ export function MembersPage({ id }: { id: string }) {
     unarchive: () => { setStatus("active").catch((e: unknown) => toast.error(errorText(e))); },
   }) : [];
 
+  if (space?.can.includes("member.manage") && can("integration.manage")) more.push({ label:"Connector bindings",href:`/spaces/${encodeURIComponent(id.toLowerCase())}/mappings/bindings` });
   return (
     <div className="grid gap-section" onPointerDown={manage ? preloadDialogs : undefined} onFocus={manage ? preloadDialogs : undefined}>
       <PageHeader title="Members" more={more.length ? more : undefined}

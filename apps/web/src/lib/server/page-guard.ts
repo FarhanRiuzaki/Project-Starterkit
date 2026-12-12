@@ -75,7 +75,7 @@ export const spaceIdOf = (pathname: string): string | null => /^\/spaces\/([^/?#
  * can't open. Another answer throws (error.tsx).
  */
 export const openSpace = cache(async (id: string): Promise<SpaceRowDto | null> => {
-  const path = v1Path(spaceDetail(id).url);
+  const path = v1Path(spaceDetail(id.toLowerCase()).url);
   if (!path) return null;
   const { status, data } = await backendJson<SpaceRowDto>(path, { token: (await getSession()).token, req: { headers: await headers() } });
   if (status === 403 || status === 404) return null;

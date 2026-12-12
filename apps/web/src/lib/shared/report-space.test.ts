@@ -33,3 +33,11 @@ it("hydrates only conclusive visibility, retaining the permission evidence time"
   expect(cachedReportSpace(allowed.id, null, complete, revoked)).toEqual({ id: null, updatedAt: 120 });
   expect(cachedReportSpace(null, null, { ...complete, isInvalidated: true }, undefined)).toBeUndefined();
 });
+
+it("resolves the mapping grant independently and normalizes uppercase UUID preferences",async()=>{
+  const id="ab000001-0000-4000-a000-000000000001";
+  const row={id,can:["mapping.view"]};
+  const first={items:[row],total:1,pageSize:15,page:1};
+  expect(await resolveReportSpace(null,id.toUpperCase(),async key=>key===id?row:null,async()=>first,"mapping.view")).toBe(id);
+  expect(cachedReportSpace(id.toUpperCase(),null,{data:first,dataUpdatedAt:10,isInvalidated:false},undefined,"mapping.view")?.id).toBe(id);
+});

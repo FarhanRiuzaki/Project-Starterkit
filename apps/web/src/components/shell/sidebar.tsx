@@ -45,12 +45,14 @@ export function useNavHref(): (href: string) => string {
   const { prefs } = usePrefs();
   const spaces = useSpaceList()?.items;
   const reports = useReportSpaceId();
+  const mappings = useReportSpaceId("mapping.view");
   const current = /^\/spaces\/([^/]+)/.exec(usePathname())?.[1] ?? null;
   return useCallback((href) => {
+    if (href === "/mappings") return viewHref(mappings ? `/spaces/${encodeURIComponent(mappings)}/mappings` : href, prefs);
     if (href === "/reports") return viewHref(reports ? `/spaces/${encodeURIComponent(reports)}/reports` : href, prefs);
     const page = NAV.find((n) => n.href === href)?.space;
     return viewHref((page && spaces && spaceEntry(page, spaces, prefs.space, current && decodeURIComponent(current))) || href, prefs);
-  }, [prefs, spaces, current, reports]);
+  }, [prefs, spaces, current, reports, mappings]);
 }
 
 /**
@@ -72,7 +74,8 @@ export function Sidebar({ mark, wordmark, space }: { mark: ReactNode; wordmark: 
   const { prefs } = usePrefs();
   const navHref = useNavHref();
   const reports = useReportNavigation();
-  const sections = navFor(perms, useNoSpace(), showcase, reports);
+  const mappings = useReportNavigation("mapping.view");
+  const sections = navFor(perms, useNoSpace(), showcase, reports, mappings);
   const collapsed = prefs.sidebar === "collapsed";
   // Labels keep `hidden` in the rail (never animated out); on expand they fade in as the width opens.
   const label = (cls: string) => (collapsed ? "hidden" : cn(cls, "animate-reveal-in"));
@@ -94,7 +97,7 @@ export function Sidebar({ mark, wordmark, space }: { mark: ReactNode; wordmark: 
             {/* The rail has no group labels: a hairline separates the groups instead. */}
             {si > 0 && <div aria-hidden="true" className={cn("mx-2 mb-2 border-t border-line", !collapsed && "xl:hidden")} />}
             {/* Hidden in the rail, still names the group (aria-labelledby reads hidden text). */}
-            <span key={`${s.id}-${collapsed}`} id={`nav-section-${s.id}`} className={cn("eyebrow hidden px-2.5 pt-2 pb-2 text-fg-3", label("xl:block"))}>{s.label}</span>
+            <span key={`${s.id}-${collapsed}`} id={`nav-section-${s.id}`} className={cn("eyebrow hidden px-2.5 py-1 text-fg-3", label("xl:block"))}>{s.label}</span>
             {s.items.map((n) => {
               const active = onItem(path, n);
               const child = active ? activeChild(n, path, sp) : null;

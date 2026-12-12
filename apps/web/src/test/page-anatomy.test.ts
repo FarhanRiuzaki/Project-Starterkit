@@ -48,6 +48,7 @@ const renders = (xs: F[], tag: string) => xs.some(({ src }) => new RegExp(`<${ta
 
 /** Pages that render no screen of their own, with the reason. */
 const NO_SCREEN: Record<string, string> = {
+  "/mappings": "an entry: redirects to an authorized space mapping library, or answers 404",
   "/reports": "an entry: redirects to an authorized space report library, or answers 404",
   "/spaces": "an entry: redirects to a space's members; with no space at all, the \"not a member of any space\" card (NoSpace)",
 };
