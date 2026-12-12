@@ -91,6 +91,21 @@ describe("loadConfig", () => {
     for (const v of ["0", "21"]) expect(() => loadJobsConfig({ DATABASE_URL: base.DATABASE_URL, JOBS_POOL_MAX: v })).toThrow("JOBS_POOL_MAX");
   });
 
+  it("worker validates production egress without API settings and refuses invalid CIDRs at boot", () => {
+    const env = { DATABASE_URL: base.DATABASE_URL, NODE_ENV: "production" };
+    expect(() => loadWorkerConfig(env)).not.toThrow();
+    expect(() =>
+      loadWorkerConfig({ ...env, INTEGRATION_ALLOW_PRIVATE: "true" }),
+    ).toThrow("INTEGRATION_ALLOW_PRIVATE");
+    for (const cidr of ["10.0.0.0/33", "999.0.0.0/8", "example.com/8"])
+      expect(() =>
+        loadWorkerConfig({ ...env, INTEGRATION_PRIVATE_CIDRS: cidr }),
+      ).toThrow("INTEGRATION_PRIVATE_CIDRS");
+    expect(() =>
+      loadWorkerConfig({ ...env, INTEGRATION_PRIVATE_CIDRS: "10.20.0.0/16" }),
+    ).not.toThrow();
+  });
+
   it("loadWorkerConfig: the worker reads its pool, timeout and probe port without the API's secrets", () => {
     expect(loadWorkerConfig({ DATABASE_URL: base.DATABASE_URL })).toEqual({
       DATABASE_URL: base.DATABASE_URL, JOBS_POOL_MAX: 3, API_HOST: "127.0.0.1", WORKER_DB_POOL_MAX: 10, JOB_STATEMENT_TIMEOUT_MS: 120_000, WORKER_HEALTH_PORT: 4100,

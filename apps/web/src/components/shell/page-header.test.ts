@@ -12,6 +12,14 @@ vi.mock("next/navigation", () => ({ usePathname: () => route.path }));
 const html = (more: Parameters<typeof PageHeader>[0]["more"]) => renderToStaticMarkup(h(TooltipProvider, null, h(PageHeader, { title: "Website redesign", more })));
 
 describe("PageHeader more actions", () => {
+  it("keeps an optional navigation action in More at every width without promoting a header link", () => {
+    const out = html([{ label: "Connector bindings", href: "/spaces/one/mappings/bindings", menuOnly: true }]);
+    expect(out).not.toContain('href="/spaces/one/mappings/bindings"');
+    const trigger = out.match(/<button[^>]*aria-label="More actions"[^>]*>/)?.[0];
+    expect(trigger).toBeDefined();
+    expect(trigger).not.toContain("md:hidden");
+    expect(html([{ label: "View projects", href: "/projects" }])).toContain('href="/projects"');
+  });
   it("a destructive action that opens its own confirmation (Archive project) is only in the ⋯ menu, never a header button", () => {
     const out = html([{ label: "Restore project", onSelect: () => {} }, { label: "Archive project", destructive: true, onSelect: () => {} }]);
     expect(out).toContain(">Restore project</button>");

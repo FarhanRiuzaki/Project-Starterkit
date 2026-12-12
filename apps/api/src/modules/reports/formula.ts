@@ -22,7 +22,7 @@ export function compileFormula(expression: string, fields: readonly DataField[])
   let nodes = 0, stringPasses = 1, literalChars = 0;
   let checks = 0;
   const checked = (expr: string) => { checks++; return `reportChecked(${expr})`; };
-  function inspect(n: ASTNode, depth: number, conversionPasses = 0): string {
+  function inspect(n: ASTNode, depth: number, conversionPasses = 0, minimumMagnitude = false): string {
     if (++nodes > L.expressionNodes || depth > L.expressionDepth) throw new Error("Reduce the formula to 200 nodes and 20 levels.");
     stringPasses = Math.max(stringPasses, depth + conversionPasses);
     const child = (arg: ASTNode) => inspect(arg, depth + 1, conversionPasses);
@@ -30,7 +30,7 @@ export function compileFormula(expression: string, fields: readonly DataField[])
       case "value":
         if (n.args !== null && !["string", "number", "bigint", "boolean"].includes(typeof n.args)) invalid();
         if ((typeof n.args === "number" && !Number.isFinite(n.args)) ||
-            (typeof n.args === "bigint" && BigInt.asIntN(64, n.args) !== n.args)) throw new Error("Use a finite double or a signed 64-bit integer.");
+            (typeof n.args === "bigint" && BigInt.asIntN(64, n.args) !== n.args && !(minimumMagnitude && n.args === 9223372036854775808n))) throw new Error("Use a finite double or a signed 64-bit integer.");
         if (typeof n.args === "string") literalChars += n.args.length;
         return n.input.slice(n.range.start, n.range.end);
       case ".": {
@@ -53,7 +53,7 @@ export function compileFormula(expression: string, fields: readonly DataField[])
         return name === "size" ? expr : checked(expr);
       }
       case "!_": return `(!${child(n.args)})`;
-      case "-_": return checked(`(-${child(n.args)})`);
+      case "-_": return checked(`(-${inspect(n.args, depth + 1, conversionPasses, n.args.op === "value")})`);
       case "?:": return `(${child(n.args[0])} ? ${child(n.args[1])} : ${child(n.args[2])})`;
       case "&&": case "||": case "==": case "!=": case "<": case ">": case "<=": case ">=":
       case "+": case "-": case "*": case "/": case "%": {

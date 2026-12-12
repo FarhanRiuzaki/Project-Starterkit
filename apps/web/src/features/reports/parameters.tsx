@@ -8,6 +8,8 @@ import { TextField } from "./controls";
 export function parseParameters(raw: string): PreviewReportBody["parameters"] {
   const values: unknown = JSON.parse(raw);
   if (!values || Array.isArray(values) || typeof values !== "object") throw new SyntaxError();
+  // Zod records omit this exact reserved key, including its value, before validation.
+  Reflect.deleteProperty(values, "__proto__");
   for (const [key,value] of Object.entries(values)) {
     if (!/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(key)) throw new SyntaxError();
     if (value === null || typeof value === "boolean" || Number.isFinite(value)) continue;

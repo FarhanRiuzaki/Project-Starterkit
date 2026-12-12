@@ -16,7 +16,7 @@ import { db, type InTx } from "../../kernel/db";
 import { ApiError, isUniqueViolation, notFound } from "../../kernel/errors";
 import { xactLock } from "../../kernel/locks";
 import { recordActivity } from "../audit";
-import { currentMutationActor, rolesOf, type Ctx, type MutationSource } from "../auth";
+import { currentMutationActor, requireMutationSession, rolesOf, type Ctx, type MutationSource } from "../auth";
 import { memberships, withSpace } from "../spaces";
 import { users } from "../users";
 import { belongsToSpace, holdsPermission, namedInGroup } from "./eligibility";
@@ -270,7 +270,13 @@ function decide(actor: Ctx, id: string, source: MutationSource, fn: (tx: InTx, c
     await xactLock(outer, "spaceAdmins");
     const [user] = await outer.select({ id: users.id, roles: rolesOf(users.id) }).from(users).where(and(eq(users.id, actor.user.id), eq(users.isActive, true)));
     if (!user) throw new ApiError("unauthenticated");
-    requireRoles?.(user.roles);
+    try { requireRoles?.(user.roles); }
+    catch (error) {
+      // A denied role must still report an ended request session before revealing the role error.
+      // Permitted actors keep their session check after the request-row wait below.
+      if (source === "request") await requireMutationSession(outer, user.id, actor.sid);
+      throw error;
+    }
     const spaces = await memberships(outer, user);
     return withSpace({ spaceIds: [...spaces.keys()], userId: user.id }, async tx => {
       const [rq] = await tx.select().from(approvalRequests).where(eq(approvalRequests.id, id)).for("update");

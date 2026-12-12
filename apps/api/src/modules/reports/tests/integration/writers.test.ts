@@ -30,19 +30,19 @@ for (const format of ["csv", "txt", "xlsx", "pdf"] as const) it("reads a real " 
     await Bun.write(path, await response.arrayBuffer());
     if (format === "csv") {
       const data = JSON.parse(py('import csv,json,sys\nwith open(sys.argv[1], encoding="utf-8-sig", newline="") as f: print(json.dumps(list(csv.reader(f,delimiter=";"))))', path));
-      expect(data).toEqual([["<b>Roster</b>"], ["Day","Note"], ["2026-12-12"], ["2","'=2+3"], ["3","'=2+3"], ["Subtotal","2",""],
-        ["2026-12-12"], ["1","'=2+3"], ["Subtotal","1",""], ["Total","3",""]]);
+      expect(data).toEqual([["<b>Roster</b>"], ["Day","Note"], ["2026-12-12 07:00:00.000"], ["2","'=2+3"], ["3","'=2+3"], ["Subtotal","2",""],
+        ["2026-12-12 15:00:00.000"], ["1","'=2+3"], ["Subtotal","1",""], ["Total","3",""]]);
     } else if (format === "xlsx") {
       const content = py('import json,sys,zipfile,xml.etree.ElementTree as E\nwith zipfile.ZipFile(sys.argv[1]) as z:\n assert z.testzip() is None and "xl/sharedStrings.xml" not in z.namelist()\n root=E.fromstring(z.read("xl/worksheets/sheet1.xml"))\n assert not root.findall(".//{*}f")\n print(json.dumps([[(c.get("t","n"), "".join(c.itertext())) for c in r] for r in root.findall(".//{*}row")]))', path);
       const cells = JSON.parse(content);
       expect(cells[3]).toEqual([["n","2"],["str","=2+3"]]);
-      expect(cells.filter((r: string[][]) => r[0]?.[1] === "2026-12-12")).toHaveLength(2);
+      expect(cells.filter((r: string[][]) => r[0]?.[1]?.startsWith("2026-12-12")).map((r: string[][]) => r[0]![1])).toEqual(["2026-12-12 07:00:00.000", "2026-12-12 15:00:00.000"]);
       expect(cells.filter((r: string[][]) => r[0]?.[1] === "Subtotal")).toHaveLength(2);
     } else if (format === "txt") {
       const lines = py('import sys,json\nprint(json.dumps(open(sys.argv[1],encoding="utf-8-sig").read().splitlines()))', path);
       const data = JSON.parse(lines) as string[];
       expect(data[3]).toBe("2             |=2+3          ");
-      expect(data.filter(s => s === "2026-12-12")).toHaveLength(2);
+      expect(data.filter(s => s.startsWith("2026-12-12"))).toEqual(["2026-12-12 07:00:00.000", "2026-12-12 15:00:00.000"]);
       expect(data.filter(s => s === "Subtotal")).toHaveLength(2);
     } else {
       const args = Bun.which("pdftotext") ? ["pdftotext", "-layout", path, "-"] : ["swift", "-e",
@@ -51,7 +51,8 @@ for (const format of ["csv", "txt", "xlsx", "pdf"] as const) it("reads a real " 
       const [content, errors, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
       if (code) throw new Error(errors);
       expect(content).toContain("<b>Roster</b>"); expect(content).toContain("=2+3");
-      expect(content.match(/2026-12-12/g)).toHaveLength(2);
+      expect(content).toContain("2026-12-12 07:00:00.000");
+      expect(content).toContain("2026-12-12 15:00:00.000");
       expect(content.match(/Subtotal/g)).toHaveLength(2);
     }
   } finally { await f.cleanup(); }

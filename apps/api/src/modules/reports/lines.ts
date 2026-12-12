@@ -1,3 +1,4 @@
+import { APP_UTC_OFFSET_SEC } from "@starterkit/ui/lib/format";
 import { MASK } from "@starterkit/shared/audit";
 import type { DataValue } from "@starterkit/shared/data-fields";
 import type { ReportLine } from "@starterkit/shared/contracts/reports";
@@ -85,7 +86,9 @@ export function reportLines(report: CompiledReport, context: LineContext) {
       for (let i = same; i < keys.length; i++) {
         const value = JSON.parse(keys[i]!) as DataValue;
         const heading = report.groupHeadings[i]!;
-        const text = value == null || value === "" ? "(empty)" : displayCell(value, heading.format, false, "groups." + i);
+        const text = value == null || value === "" ? "(empty)" : heading.dateFallback
+          ? new Date(Date.parse(String(value)) + APP_UTC_OFFSET_SEC * 1000).toISOString().replace(/T00:00:00\.000Z$/, "").replace("T", " ").replace(/Z$/, "")
+          : displayCell(value, heading.format, false, "groups." + i);
         lines.push(textLine("group", text, heading.label, i));
         groups.push(aggregate(report));
       }

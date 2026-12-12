@@ -235,13 +235,15 @@ Implementasi in-app mencakup header bell, integrasi workflow, dan SSE same-origi
 
 ## Shared builders — 11 Desember 2026
 
-Rujukan: [desain adopsi shared builders](superpowers/specs/2026-12-11-shared-builders-design.md). Owner implementasi: Core/BE/FE sesuai batas tim; review produk tetap pemilik. Desain telah disetujui; [20 tugas implementasi](superpowers/plans/2026-12-11-shared-builders.md) siap direview. Status di bawah bukan completion fitur.
+Rujukan: [desain adopsi shared builders](superpowers/specs/2026-12-11-shared-builders-design.md). Owner implementasi: Core/BE/FE sesuai batas tim; review produk tetap pemilik. Desain telah disetujui; [20 tugas implementasi](superpowers/plans/2026-12-11-shared-builders.md) mencakup delivery A–D. Final combined verification and deployment evidence remains the release gate.
 
 | ID | Prioritas | Status | Dependency | Acceptance |
 | --- | --- | --- | --- | --- |
-| BUILD-A | P1 | Plan review | Review rencana dan metode eksekusi | Custom role per space, migration preserving data, scope isolation, last-manager concurrency protection, dynamic approvers. |
-| BUILD-B | P1 | Plan review | BUILD-A; DS | Shared editor/canvas/inspector, keyboard/touch parity, undo/redo, serialized saves and two-tab conflict handling. |
+| BUILD-A | P1 | Implemented; final release gate | Review rencana dan metode eksekusi | Custom role per space, migration preserving data, scope isolation, last-manager concurrency protection, dynamic approvers. |
+| BUILD-B | P1 | Implemented; final release gate | BUILD-A; DS | Shared editor/canvas/inspector, keyboard/touch parity, undo/redo, serialized saves and two-tab conflict handling. |
 | BUILD-C | P1 | Operational acceptance | BUILD-A/B | Working roster report in four formats, bounded preview, secure generation/download/retention, explicit safe SFTP delivery. |
-| BUILD-D | P1 | Plan review | BUILD-A/B; existing integrations | Working member-source mapping, authorized connector binding, side-effect-free preview, explicit test request and version drift protection. |
+| BUILD-D | P1 | Implemented; final release gate | BUILD-A/B; existing integrations | Working member-source mapping, authorized connector binding, side-effect-free preview, explicit test request and version drift protection. |
 
 The report generator now includes provider registration, bounded previews, requester-private generation and downloads, manual SFTP delivery and operational recovery. Scheduled delivery, additional dataset providers and general-purpose external lookups remain separate backlog items. Review and deployment evidence is recorded in the report-generator task handoff.
+
+Mappings now include member-source registration, controlled connector operations, version pins, redacted preview, review, explicit development sends and owner-module execution. [Registration and first-use guidance](standards/module-data-providers.md) documents permissions and retention. Additional domain sources and new production business actions are module extensions; no persistent mock provider or implicit member synchronization is installed.

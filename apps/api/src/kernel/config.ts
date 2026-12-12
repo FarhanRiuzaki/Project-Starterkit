@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isIPv4 } from "node:net";
 
 const int = (min: number, max: number, dflt: number) => z.coerce.number().int().min(min).max(max).default(dflt);
 const flag = z.enum(["true", "false"]).default("false").transform((v) => v === "true");
@@ -49,7 +50,10 @@ const Fields = z.object({
    * Production too: private IPv4 ranges a connector may call, as CIDRs ("10.20.0.0/16,192.168.5.10/32"), for a provider
    * on the organisation's own network. Loopback and link-local (the metadata service) stay refused (egress.ts).
    */
-  INTEGRATION_PRIVATE_CIDRS: z.string().trim().regex(/^$|^\d{1,3}(\.\d{1,3}){3}\/\d{1,2}(\s*,\s*\d{1,3}(\.\d{1,3}){3}\/\d{1,2})*$/, { message: "must be IPv4 CIDRs separated by commas" }).default(""),
+  INTEGRATION_PRIVATE_CIDRS: z.string().trim().regex(/^$|^\d{1,3}(\.\d{1,3}){3}\/\d{1,2}(\s*,\s*\d{1,3}(\.\d{1,3}){3}\/\d{1,2})*$/, { message: "must be IPv4 CIDRs separated by commas" }).refine(value => value === "" || value.split(",").every(cidr => {
+    const [ip, bits] = cidr.trim().split("/");
+    return isIPv4(ip!) && Number(bits) <= 32;
+  }), { message: "must contain valid IPv4 addresses and prefixes from 0 to 32" }).default(""),
   LDAP_URL: z.string().regex(/^ldaps?:\/\/\S+$/i, { message: "must start with ldap:// or ldaps://" }).optional(),
   LDAP_BIND_DN: z.string().optional(),
   LDAP_BIND_PASSWORD: z.string().optional(),
@@ -78,6 +82,9 @@ const WorkerFields = Fields.pick({
 /** The key of encryptSecret/decryptSecret (kernel/crypto.ts), read alone so the worker decrypts without the API's secrets. */
 const ReportFields = Fields.pick({ REPORT_SFTP_ALLOWED_HOSTS: true, REPORT_ROOT: true, REPORT_CHROMIUM_PATH: true, REPORT_WORKER_ORIGIN: true });
 export const reportConfig = () => loadPicked(ReportFields, process.env);
+const EgressFields = Fields.pick({ NODE_ENV: true, INTEGRATION_ALLOW_PRIVATE: true, INTEGRATION_PRIVATE_CIDRS: true });
+const egressProblems = (e: Record<string, string>) => e.NODE_ENV === "production" && e.INTEGRATION_ALLOW_PRIVATE === "true"
+  ? ["INTEGRATION_ALLOW_PRIVATE (must be false in production)"] : [];
 const KeyFields = Fields.pick({ DATA_ENCRYPTION_KEY: true });
 
 export type Config = z.output<typeof Schema>;
@@ -93,7 +100,7 @@ export const APPLE_KEYS = ["APPLE_CLIENT_ID", "APPLE_TEAM_ID", "APPLE_KEY_ID", "
  * object with field issues). Raw values are the enum strings; anything else is a field issue already.
  */
 function crossKeyProblems(e: Record<string, string>): string[] {
-  const out: string[] = [];
+  const out: string[] = egressProblems(e);
   if (e.MAIL_TRANSPORT === "smtp") {
     if (!e.SMTP_URL) out.push("SMTP_URL (required when MAIL_TRANSPORT=smtp)");
     if (!e.MAIL_FROM) out.push("MAIL_FROM (required when MAIL_TRANSPORT=smtp)");
@@ -108,7 +115,6 @@ function crossKeyProblems(e: Record<string, string>): string[] {
     if (!e.APP_URL) out.push("APP_URL (required in production: the public origin the reset and invitation links point to)");
     if (e.OAUTH_MOCK === "true") out.push("OAUTH_MOCK (must be false in production)");
     if (e.LDAP_MOCK === "true") out.push("LDAP_MOCK (must be false in production)");
-    if (e.INTEGRATION_ALLOW_PRIVATE === "true") out.push("INTEGRATION_ALLOW_PRIVATE (must be false in production)");
     if (/^ldap:\/\//i.test(e.LDAP_URL ?? "") && e.LDAP_STARTTLS !== "true") out.push("LDAP_URL (production needs ldaps:// or LDAP_STARTTLS=true)");
     // smtp:// alone sends the password and the reset links in clear text whenever the server offers no STARTTLS.
     if (e.MAIL_TRANSPORT === "smtp" && e.SMTP_URL && !/^smtps:\/\//i.test(e.SMTP_URL) && !/[?&]requireTLS=true(&|$)/.test(e.SMTP_URL)) {
@@ -151,6 +157,7 @@ export function loadJobsConfig(env: Record<string, string | undefined>): z.outpu
 
 /** Only the keys the worker process reads (WorkerFields), validated the same way. */
 export function loadWorkerConfig(env: Record<string, string | undefined>): z.output<typeof WorkerFields> {
+  loadEgressConfig(env);
   return loadPicked(WorkerFields, env);
 }
 
@@ -167,3 +174,13 @@ export const encryptionKey = (): string => (key ??= loadPicked(KeyFields, proces
 let cached: Config | undefined;
 /** `loadConfig(process.env)`, read once. */
 export const config = (): Config => (cached ??= loadConfig(process.env));
+
+/** Shared API/worker egress settings, independent of API credentials and mail configuration. */
+export function loadEgressConfig(env: Record<string, string | undefined>): z.output<typeof EgressFields> {
+  const set = nonEmpty(env), result = EgressFields.safeParse(set);
+  const why = [...issues(result.error), ...egressProblems(set)];
+  if (result.success && !why.length) return result.data;
+  throw invalid(why);
+}
+let egress: z.output<typeof EgressFields> | undefined;
+export const egressConfig = () => (egress ??= loadEgressConfig(process.env));

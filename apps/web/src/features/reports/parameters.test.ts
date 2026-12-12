@@ -28,14 +28,20 @@ describe("report parameter entry", () => {
 
   it("accepts the same scalar types, field names and lengths as the API", () => {
     const inputs = [
-      '{"toString":"West","period":42,"flag":true,"unassigned":null}',
+      '{"toString":"West","constructor":"Builder","period":42,"flag":true,"unassigned":null}',
+      '{"__proto__":"ignored","region":"West"}',
+      '{"__proto__":{"nested":true},"constructor":7,"toString":"East"}',
       '{"a":1e399}', '{"a":[]}', '[]', 'null', '{"bad-key":"x"}',
       JSON.stringify({ title: "a".repeat(REPORT_LIMITS.resultLength) }),
       JSON.stringify({ title: "a".repeat(REPORT_LIMITS.resultLength + 1) }),
     ];
     for (const raw of inputs) {
       const expected = ReportParameters.safeParse(JSON.parse(raw));
-      if (expected.success) expect(parseParameters(raw)).toEqual(expected.data);
+      if (expected.success) {
+        const actual = parseParameters(raw);
+        expect(actual).toEqual(expected.data);
+        expect(Object.hasOwn(actual, "__proto__")).toBe(false);
+      }
       else expect(() => parseParameters(raw)).toThrow(SyntaxError);
     }
   });

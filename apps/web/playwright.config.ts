@@ -78,12 +78,12 @@ export default defineConfig({
       },
     },
     {
-      command: process.env.E2E_PREBUILT === "1" ? `bun run start -- -p ${PORT}` : `bun run build && bun run start -- -p ${PORT}`,
+      command: process.env.E2E_PREBUILT === "1" ? "node scripts/start-e2e-web.mjs" : "bun run build && node scripts/start-e2e-web.mjs",
       url: `http://localhost:${PORT}/login`,
       reuseExistingServer: process.env.E2E_REUSE === "1",
       timeout: 300_000,
       env: {
-        NEXT_DIST_DIR: DIST, SESSION_SECRET: randomBytes(32).toString("base64url"),
+        NEXT_DIST_DIR: DIST, PORT: String(PORT), SESSION_SECRET: randomBytes(32).toString("base64url"),
         API_BASE_URL: `http://127.0.0.1:${API_PORT}`, APP_URL: `http://localhost:${PORT}`, INTERNAL_API_TOKEN, OAUTH_MOCK: "true",
         // A production build hides the design-system catalog unless told; the /ds specs and baselines need it.
         DESIGN_SYSTEM_PAGES: "true",

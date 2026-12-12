@@ -30,8 +30,8 @@ type Base = { label: string; reason?: string | null; busy?: boolean };
 export type HeaderAction = PlainAction | DestructiveAction;
 type DestructiveAction = Base & { destructive: true } & ({ confirm: HeaderConfirm; onSelect?: never } | { confirm?: never; onSelect: () => void });
 type Confirmed = Extract<DestructiveAction, { confirm: HeaderConfirm }>;
-/** A header action that is not destructive: a link or a command. */
-export type PlainAction = Base & { destructive?: false; href?: string; onSelect?: () => void };
+/** A non-destructive link or command. `menuOnly` keeps a contextual action in More at every width. */
+export type PlainAction = Base & { destructive?: false; menuOnly?: boolean; href?: string; onSelect?: () => void };
 
 /**
  * A dialog opened from a ⋯ item returns focus to the ⋯ trigger when it closes (pass as `onCloseAutoFocus`): the item it
@@ -46,7 +46,7 @@ export function returnToMore(e: Event) {
 
 /** From 768 px: a non-destructive action as a secondary button (its verb's intent: Edit … blue), a BlockedButton when a rule blocks it. */
 function ActionButton({ a }: { a: HeaderAction }) {
-  if (a.destructive) return null;
+  if (a.destructive || a.menuOnly) return null;
   const variant = verbVariant(a.label, "secondary");
   if (a.href && !a.reason) return <Button asChild variant={variant}><Link href={a.href}>{a.label}</Link></Button>;
   return (
@@ -58,14 +58,14 @@ function ActionButton({ a }: { a: HeaderAction }) {
 
 /**
  * The "More actions" menu (a deferred overlay), last in the header: below 768 px every action, from 768 px only the
- * destructive ones (the others are buttons there). A blocked or running item is off, with its reason.
+ * destructive and menu-only ones (the others are buttons there). A blocked or running item is off, with its reason.
  */
 function MoreMenu({ actions, onConfirm }: { actions: HeaderAction[]; onConfirm: (a: Confirmed) => void }) {
-  const danger = actions.some((a) => a.destructive);
+  const persistent = actions.some((a) => a.destructive || a.menuOnly);
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="secondary" size="icon" aria-label="More actions" data-more-actions className={danger ? undefined : "md:hidden"}><Icon icon={MoreIcon} /></Button>
+        <Button variant="secondary" size="icon" aria-label="More actions" data-more-actions className={persistent ? undefined : "md:hidden"}><Icon icon={MoreIcon} /></Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-64">
         {[...actions.filter((a) => !a.destructive), ...actions.filter((a) => a.destructive)].map((a) => {
@@ -73,8 +73,8 @@ function MoreMenu({ actions, onConfirm }: { actions: HeaderAction[]; onConfirm: 
           const body = <span className="grid min-w-0"><span>{a.label}</span>{a.reason && <span className="text-caption text-fg-3">{a.reason}</span>}</span>;
           if (a.destructive) return <DropdownMenuItem key={a.label} disabled={off} onSelect={() => (a.confirm ? onConfirm(a) : a.onSelect?.())} variant="destructive">{body}</DropdownMenuItem>;
           return a.href && !off
-            ? <DropdownMenuItem key={a.label} asChild className="md:hidden"><Link href={a.href}>{body}</Link></DropdownMenuItem>
-            : <DropdownMenuItem key={a.label} disabled={off} onSelect={a.onSelect} className="md:hidden">{body}</DropdownMenuItem>;
+            ? <DropdownMenuItem key={a.label} asChild className={a.menuOnly ? undefined : "md:hidden"}><Link href={a.href}>{body}</Link></DropdownMenuItem>
+            : <DropdownMenuItem key={a.label} disabled={off} onSelect={a.onSelect} className={a.menuOnly ? undefined : "md:hidden"}>{body}</DropdownMenuItem>;
         })}
       </DropdownMenuContent>
     </DropdownMenu>
@@ -89,7 +89,8 @@ function MoreMenu({ actions, onConfirm }: { actions: HeaderAction[]; onConfirm: 
  * is no description. On phone the actions share the title row and the subtitle follows underneath (ui-standard §1).
  * `actions` stay visible at every width; `more`
  * (secondary actions) follow them as buttons from 768 px and fold into a "More actions" menu below, both in the server
- * HTML and switched by CSS. A destructive `more` action is in that menu at every width and opens its confirmation.
+ * HTML and switched by CSS. `menuOnly` keeps an optional action in that menu at every width. A destructive `more`
+ * action is always in the menu and opens its confirmation.
  */
 export function PageHeader({ title, crumb, status, actions, more, description, trail = [] }: {
   title: string;

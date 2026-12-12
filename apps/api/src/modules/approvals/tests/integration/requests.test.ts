@@ -332,6 +332,34 @@ it("rejects an unauthorized override before waiting on a held request row, inclu
   }
 });
 
+it("returns unauthenticated for a denied override logged out behind the shared gate without waiting on its request row", async () => {
+  await bound([one([ids.a1])]);
+  const p = await project("Expired denied override");
+  const rq = (await json<ProjectDto>(archive(p.id))).pendingApproval!;
+  const gate = await holdTx(tx => xactLock(tx, "spaceAdmins"));
+  const row = await holdTx(tx => tx.select().from(approvalRequests).where(eq(approvalRequests.id, rq)).for("update"));
+  try {
+    const blocked = decide(rq, "override", t.viewer, { reason: "Override" });
+    expect(await lockWaiters(1, "%pg_advisory_xact_lock%")).toBe(true);
+    expect((await call("POST", "/v1/auth/logout", { token: t.viewer })).status).toBe(200);
+    await gate.commit();
+    const first = await Promise.race([
+      blocked.then(r => r.status),
+      lockWaiters(1, '%"approval_requests"%for update%').then(waited => waited ? "locked" : "no response"),
+    ]);
+    await row.commit();
+    const response = await blocked;
+    expect(response.status).toBe(401);
+    expect((await err(response)).code).toBe("unauthenticated");
+    expect(first).toBe(401);
+    expect(await statusOf(p.id)).toBe("active");
+    expect(await db.$count(activity, and(eq(activity.targetId, rq), eq(activity.action, "approval.override")))).toBe(0);
+  } finally {
+    await row.rollback();
+    await gate.rollback();
+  }
+});
+
 it.each(["logout", "demotion"])("rechecks the override actor after waiting on the request row: %s", async change => {
   await bound([one([ids.a1])]);
   const p = await project("Override session");

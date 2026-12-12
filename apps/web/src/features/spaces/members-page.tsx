@@ -15,13 +15,14 @@ import { PageHeader } from "@/components/shell/page-header";
 import { api, errorText, isAccessDenied, isNotFound } from "@/lib/client/api";
 import { toast } from "@starterkit/ui/ui/toast";
 import { useQueryClient } from "@tanstack/react-query";
-import type { SpaceDto, SpaceMemberDto } from "@starterkit/shared/contracts/spaces";
+import type { Page } from "@starterkit/shared/contracts/common";
+import type { SpaceDto, SpaceMemberDto, SpaceRowDto } from "@starterkit/shared/contracts/spaces";
 import { spaceMore } from "./space-settings";
 import { useAuth } from "@/lib/client/auth-context";
 import { useTableQuery } from "@/lib/client/use-table-query";
 import { SPACE_ACTION } from "@starterkit/shared/spaces";
 import { activityInvestigationHref } from "@/lib/shared/activity-links";
-import { SPACE_MEMBERS, spaceOptions } from "@/lib/shared/queries";
+import { SPACE_MEMBERS, spaceDetail, spaceOptions } from "@/lib/shared/queries";
 import { MEMBER_COLUMNS } from "./member-columns";
 import { SPACES_KEY, useSpace } from "./use-spaces";
 import { statusTone } from "@/lib/shared/categories";
@@ -53,7 +54,7 @@ export function MembersPage({ id }: { id: string }) {
   type Open = { kind: "add" } | { kind: "roles" | "remove"; member: SpaceMemberDto };
   const [dialog, setDialog] = useState<Open | null>(null);
   const [settings, setSettings] = useState(false);
-  const [deniedSpace, setDeniedSpace] = useState<string | null>(null);
+  const [deniedSpace, setDeniedSpace] = useState<{ id: string } | null>(null);
   const qc = useQueryClient();
   // Focus goes back to what opened the dialog: the row's menu button (its item is gone by then) or Add member; the
   // next row's actions (or the list) when that row was removed (AGENTS.md: focus in a row that goes away moves to the next row).
@@ -76,16 +77,40 @@ export function MembersPage({ id }: { id: string }) {
     ] });
   };
   const accessLost = () => {
-    setDeniedSpace(id);
+    setDeniedSpace({ id });
     setDialog(null);
   };
-  const catalogDenied = deniedSpace === id;
+  const catalogDenied = deniedSpace?.id === id;
   const revoked = catalogDenied || [spaceQuery.error, t.query.error].some((error) => isAccessDenied(error) || isNotFound(error));
   useEffect(() => {
     if (!revoked) return;
-    void qc.invalidateQueries({ queryKey: catalogDenied ? SPACES_KEY : spaceOptions().key });
+    void qc.invalidateQueries({ queryKey: spaceOptions().key });
     router.refresh();
-  }, [catalogDenied, qc, revoked, router]);
+  }, [qc, revoked, router]);
+  const membersUrl = t.selectionContext.pageKey;
+  useEffect(() => {
+    if (!deniedSpace || deniedSpace.id !== id) return;
+    const controller = new AbortController();
+    const detail = spaceDetail(id);
+    const memberKey = [SPACE_MEMBERS(id).key, membersUrl];
+    // Recovery requires two new successful reads for this denial and current page. Cache hydration,
+    // placeholder rows and requests started before the denial cannot authorize showing the roster.
+    void Promise.all([
+      qc.cancelQueries({ queryKey: detail.key, exact: true }),
+      qc.cancelQueries({ queryKey: memberKey, exact: true }),
+    ]).then(async () => {
+      if (controller.signal.aborted) return;
+      const [freshSpace, freshMembers] = await Promise.all([
+        api<SpaceRowDto>(detail.url, { signal: controller.signal }),
+        api<Page<SpaceMemberDto>>(membersUrl, { signal: controller.signal }),
+      ]);
+      if (controller.signal.aborted) return;
+      qc.setQueryData(detail.key, freshSpace);
+      qc.setQueryData(memberKey, freshMembers);
+      setDeniedSpace(previous => previous === deniedSpace ? null : previous);
+    }).catch(() => { /* Keep protected data hidden when either confirmation fails. */ });
+    return () => controller.abort();
+  }, [deniedSpace, id, membersUrl, qc]);
   if (revoked) {
     return <div className="grid min-h-[50vh] place-items-center"><NotFoundCard /></div>;
   }
@@ -102,7 +127,7 @@ export function MembersPage({ id }: { id: string }) {
     unarchive: () => { setStatus("active").catch((e: unknown) => toast.error(errorText(e))); },
   }) : [];
 
-  if (space?.can.includes("member.manage") && can("integration.manage")) more.push({ label:"Connector bindings",href:`/spaces/${encodeURIComponent(id.toLowerCase())}/mappings/bindings` });
+  if (space?.can.includes("member.manage") && can("integration.manage")) more.push({ label:"Connector bindings",menuOnly:true,href:`/spaces/${encodeURIComponent(id.toLowerCase())}/mappings/bindings` });
   return (
     <div className="grid gap-section" onPointerDown={manage ? preloadDialogs : undefined} onFocus={manage ? preloadDialogs : undefined}>
       <PageHeader title="Members" more={more.length ? more : undefined}

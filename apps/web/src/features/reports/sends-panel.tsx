@@ -12,6 +12,7 @@ import { api, errorText } from "@/lib/client/api";
 import { useTableQuery } from "@/lib/client/use-table-query";
 import { statusChip } from "@/lib/shared/categories";
 import { reportRoot, REPORTS_KEY, reportSends } from "@/lib/shared/queries";
+import { AttemptHistory } from "./attempt-history";
 import { SendDialog } from "./send-dialog";
 import { accessLost } from "./use-reports";
 
@@ -46,7 +47,7 @@ export function SendsPanel({ space, file }: { space: string; file: ReportFileDto
       cell: (r) => <StatusChip {...statusChip(r.state === "sent" ? "success" : r.state, labels[r.state])} />,
     },
     { key: "createdAt", header: "Requested", mobile: "meta", sortable: true, cell: (r) => formatDateTime(Date.parse(r.createdAt)) },
-    { key: "attempts", header: "Attempts", mobile: "meta", cell: (r) => r.attempts },
+    { key: "attempts", header: "Attempts", mobile: "meta", cell: (r) => <div className="min-w-0"><span>{r.attempts}</span><AttemptHistory send={r} /></div> },
     { key: "detail", header: "Result", mobile: "meta", cell: (r) => (r.checking ? "Checking delivery…" : (r.detail ?? "—")) },
     {
       key: "actions",

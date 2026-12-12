@@ -1,6 +1,6 @@
 // Which addresses a connector may call (SSRF): public only, unless INTEGRATION_ALLOW_PRIVATE (dev labs).
 import { describe, expect, it } from "bun:test";
-import { config } from "../../../../kernel/config";
+import { egressConfig } from "../../../../kernel/config";
 import { allowedPrivate, egressCheck, parseCidrs, pinned, privateAddress } from "../../egress";
 
 describe("privateAddress", () => {
@@ -60,7 +60,7 @@ describe("pinned: the call goes to the address that was checked (DNS rebinding)"
 
 describe("egressCheck", () => {
   const withPrivate = async (on: boolean, fn: () => Promise<void>) => {
-    const c = config();
+    const c = egressConfig();
     const was = c.INTEGRATION_ALLOW_PRIVATE;
     c.INTEGRATION_ALLOW_PRIVATE = on;
     try { await fn(); } finally { c.INTEGRATION_ALLOW_PRIVATE = was; }
@@ -73,4 +73,22 @@ describe("egressCheck", () => {
   it("returns the resolved address the call is pinned to", () => withPrivate(true, async () => {
     expect((await egressCheck("https://localhost:1")).ip).toMatch(/^(127\.0\.0\.1|::1)$/);
   }));
+});
+
+it("enforces the explicit CIDR allow-list before any literal-address transport", async () => {
+  const c = egressConfig(),
+    before = { ...c };
+  try {
+    c.INTEGRATION_ALLOW_PRIVATE = false;
+    c.INTEGRATION_PRIVATE_CIDRS = "";
+    expect((await egressCheck("https://10.20.3.4")).problem).toBeTruthy();
+    c.INTEGRATION_PRIVATE_CIDRS = "10.20.0.0/16,127.0.0.0/8,169.254.0.0/16";
+    expect((await egressCheck("https://10.20.3.4")).problem).toBeNull();
+    for (const host of ["127.0.0.1", "169.254.169.254"])
+      expect((await egressCheck("https://" + host)).problem).toContain(
+        "private or internal network",
+      );
+  } finally {
+    Object.assign(c, before);
+  }
 });

@@ -186,7 +186,7 @@ function Designer({ space, access, editable, dataset, template, version }: {
       <EditorLayout readOnly={!editable} selectionLabel={column?.header || "Report settings"}
         catalog={<DataPane {...{ dataset, spec, add }} />}
         canvas={<ReportCanvas {...{ spec, selected, select, dataset, add }} readOnly={!editable} reorder={ids => edit(moveColumns(spec,ids))} />}
-        inspector={column ? <InspectorPane problems={columnProblems} column={column} fields={dataset.fields} atLimit={spec.columns.length >= 100}
+        inspector={column ? <InspectorPane format={spec.output.format} problems={columnProblems} column={column} fields={dataset.fields} atLimit={spec.columns.length >= 100}
           change={(c,k) => edit(replaceColumn(spec,c), k && `${c.id}.${k}`)}
           duplicate={() => { const id = crypto.randomUUID(); edit(duplicateColumn(spec,column.id,id)); select(id); }}
           remove={() => { edit(removeColumn(spec,column.id)); select(null); requestAnimationFrame(() => templateName.current?.focus()); }} /> : <div className="grid min-w-0 gap-list">

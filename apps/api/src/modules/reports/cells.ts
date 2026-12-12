@@ -9,7 +9,7 @@ import { compileFormula } from "./formula";
 export type RenderedRow = { cells: DataValue[]; masked: boolean[]; groupKey: string[] };
 export type CompiledReport = {
   ok: true; spec: ReportSpec; refs: ReadonlySet<string>; masked: boolean[];
-  groupHeadings: readonly { label: string; format: ColumnFormat }[];
+  groupHeadings: readonly { label: string; format: ColumnFormat; dateFallback: boolean }[];
   matches(values: Values): boolean; renderRow(values: Values, ordinal?: number): RenderedRow;
 };
 type Column = ReportSpec["columns"][number];
@@ -116,7 +116,7 @@ export function compileReport(spec: ReportSpec, fields: readonly DataField[]): C
     const col = spec.columns.find(c => c.content.kind === "field" && c.content.ref === field.key);
     const format: ColumnFormat = field.type === "date" && col?.format.kind !== "date"
       ? { kind: "date", pattern: "yyyy-MM-dd" } : col?.format ?? DEFAULT_COLUMN_FORMATS.text;
-    return { label: col?.header ?? field.key, format };
+    return { label: col?.header ?? field.key, format, dateFallback: field.type === "date" && col?.format.kind !== "date" };
   });
   return { ok: true, spec, refs, masked, groupHeadings, matches: values => predicates.every(p => p(values)), renderRow(values, ordinal = 1) {
     const budget = { remaining: Number(L.stepsPerRow) };

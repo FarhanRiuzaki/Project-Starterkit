@@ -129,10 +129,19 @@ test("confirms a manual delivery, checks a lost reply and confirms a new send", 
         .update(await remote.read(metadata.filename))
         .digest("hex")
     ).toBe(metadata.checksum);
+    const attempts = page.locator("details").filter({ has: page.getByText("View attempts", { exact: true }) }).filter({ visible: true }).first();
+    await attempts.locator("summary").click();
+    await expect(attempts.getByRole("list", { name: "Upload attempts" })).toContainText("Attempt 1 · Unknown");
+    const originalHistory = (await sends())[0].attemptHistory;
+    expect(originalHistory).toHaveLength(1);
+    expect(originalHistory[0].outcome).toBe("unknown");
     await check.click();
     await page.getByRole("button", { name: "Confirm check" }).click();
     const again = page.getByRole("button", { name: "Send again", exact: true }).filter({ visible: true });
     await expect(again).toBeVisible({ timeout: 30000 });
+    expect((await sends())[0].attemptHistory).toEqual(originalHistory);
+    await expect(attempts.getByRole("list", { name: "Upload attempts" })).toContainText("Attempt 1 · Unknown");
+    await expect(attempts).toContainText("Last checked");
     expect(remote.state.links).toBe(1);
     expect(remote.state.uploads).toBe(1);
     await expectNoHorizontalScroll(page);

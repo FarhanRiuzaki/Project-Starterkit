@@ -121,3 +121,26 @@ for (const withDateColumn of [false, true]) {
     if (withDateColumn) expect(lines.filter(l => l.kind === "detail").map(l => l.cells[0])).toEqual(days);
   });
 }
+
+for (const selected of [false, true]) it(`distinguishes fallback date instants in summary output (selected: ${selected})`, () => {
+  const fields = [
+    { key: "day", label: "Day", type: "date", sensitive: false },
+    { key: "name", label: "Name", type: "text", sensitive: false },
+  ] as const;
+  const spec = defaultReportSpec({ key: "days", version: 1, fields });
+  spec.groups = ["day"];
+  spec.totals.summaryOnly = true;
+  spec.columns[1]!.total = "count";
+  if (selected) spec.columns[0]!.format = { kind: "text", case: "as_is" };
+  else spec.columns.shift();
+  const c = compileReport(spec, fields);
+  if (!c.ok) throw new Error(JSON.stringify(c.problems));
+  const engine = reportLines(c, { name: "Days", date: "2026-12-12", parameters: {}, sample: false });
+  const dates = ["2026-12-12", "2026-12-11T17:00:00Z", "2026-12-12T00:00:00.001Z", "2026-12-12T00:00:00.002Z"];
+  const lines = [...dates.flatMap(day => engine.row(c.renderRow({ day, name: "One" }))), ...engine.finish()];
+  expect(lines.filter(l => l.kind === "group").map(l => l.cells)).toEqual([
+    ["2026-12-12"], ["2026-12-12 07:00:00.001"], ["2026-12-12 07:00:00.002"],
+  ]);
+  expect(lines.filter(l => l.kind === "subtotal").map(l => l.values.at(-1))).toEqual([2, 1, 1]);
+  expect(lines.filter(l => l.kind === "detail")).toEqual([]);
+});

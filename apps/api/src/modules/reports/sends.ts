@@ -12,6 +12,8 @@ import { reportActionAvailable } from "./readiness";
 import { visibleFileRows } from "./files";
 import type { DatasetScope } from "./registry";
 import { reportFiles as files, reportSends as sends } from "./schema";
+import { projectAttempts } from "./attempt-events";
+import { withAttemptHistory } from "./attempt-history";
 import { safeFilename } from "./storage";
 
 export type SendRow = typeof sends.$inferSelect;
@@ -23,6 +25,7 @@ export const sendDto = (s: SendRow): ReportSendDto => ({
   filename: s.filename,
   state: s.state,
   attempts: s.attempts,
+  attemptHistory: projectAttempts(s.attempts, s.state, []),
   detail: s.detail,
   checkedAt: s.checkedAt?.toISOString() ?? null,
   checking: !!s.checkId,
@@ -134,7 +137,7 @@ export function sendPage(ctx: Ctx, q: ReportSendListQuery) {
       q.fileId ? eq(sends.fileId, q.fileId) : undefined,
       q.state ? eq(sends.state, q.state) : undefined
     );
-    return pageQuery({
+    const page = await pageQuery({
       rows: tx.select().from(sends).innerJoin(files, eq(files.id, sends.fileId)).where(where).$dynamic(),
       count: tx.select(one).from(sends).innerJoin(files, eq(files.id, sends.fileId)).where(where).$dynamic(),
       on: tx,
@@ -142,6 +145,7 @@ export function sendPage(ctx: Ctx, q: ReportSendListQuery) {
       orderBy: sortSql(q.sort, { createdAt: sends.createdAt, state: sends.state }, "-createdAt", sends.id),
       map: (r) => sendDto(r.report_sends),
     });
+    return { ...page, items: await withAttemptHistory(tx, page.items) };
   });
 }
 export async function checkDelivery(ctx: Ctx, id: string) {

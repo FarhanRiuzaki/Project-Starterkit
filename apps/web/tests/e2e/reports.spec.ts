@@ -82,6 +82,34 @@ test("design, activate and independently read every downloaded roster format", a
       await expect(page.getByLabel("Delimiter")).toHaveCount(format === "csv" ? 1 : 0);
       await expect(page.getByLabel("Column separator")).toHaveCount(format === "txt" ? 1 : 0);
     });
+    const selectColumn = async () => page.getByRole("region", { name: "Canvas" }).getByRole("button", { name: "Member row.name" }).click();
+    const setFormat = async (next: string) => {
+      await page.getByRole("button", { name: "Report settings" }).click();
+      await pane(page, "Settings", async () => { await page.getByLabel("File format").selectOption(next); });
+    };
+    await selectColumn();
+    await pane(page, "Settings", async () => {
+      if (format === "csv") {
+        await expect(page.getByText("CSV has no column width or alignment.", { exact: false })).toBeVisible();
+        await expect(page.getByLabel("Alignment", { exact: true })).toHaveCount(0);
+      } else {
+        const label = { txt: "Character width", xlsx: "Spreadsheet width", pdf: "Relative width" }[format]!;
+        await page.getByLabel(label, { exact: true }).fill("42");
+        await page.getByLabel("Alignment", { exact: true }).selectOption("right");
+      }
+    });
+    if (format !== "csv") {
+      await setFormat("csv"); await selectColumn();
+      await pane(page, "Settings", async () => { await expect(page.getByLabel("Alignment", { exact: true })).toHaveCount(0); });
+      await setFormat(format); await selectColumn();
+      await pane(page, "Settings", async () => {
+        await expect(page.getByLabel({ txt: "Character width", xlsx: "Spreadsheet width", pdf: "Relative width" }[format]!, { exact: true })).toHaveValue("42");
+        await expect(page.getByLabel("Alignment", { exact: true })).toHaveValue("right");
+        // Return to the reference layout used by the independent downloaded-file reader.
+        await page.getByLabel({ txt: "Character width", xlsx: "Spreadsheet width", pdf: "Relative width" }[format]!, { exact: true }).fill("20");
+        await page.getByLabel("Alignment", { exact: true }).selectOption("left");
+      });
+    }
     await page.getByLabel("period",{ exact: true }).fill("December");
     await page.getByRole("button",{ name: "Preview sample" }).click();
     const preview = page.getByRole("region",{ name: "Sample preview" });

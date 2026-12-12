@@ -8,7 +8,9 @@ test("a catalog role keeps its identity across a membership, a rename and a work
   if (isMobile) await page.setViewportSize({ width: 360, height: 800 });
   await page.goto("/roles");
   const headers = { "x-csrf-token": await csrfOf(page) };
-  const label = `Roster coordinator ${info.project.name}`;
+  const prefix = `Roster coordinator ${info.project.name}`;
+  const label = `${prefix} 16`;
+  const fixtureRoles: string[] = [];
   const created = await page.request.post("/api/roles", { headers, data: { name: label } });
   expect(created.status()).toBe(201);
   const role = await created.json();
@@ -21,6 +23,11 @@ test("a catalog role keeps its identity across a membership, a rename and a work
   expect((await page.request.put(memberUrl, { headers, data: { roles: ["viewer"] } })).status()).toBe(200);
 
   try {
+    for (let i = 1; i <= 15; i++) {
+      const response = await page.request.post("/api/roles", { headers, data: { name: `${prefix} ${String(i).padStart(2, "0")}` } });
+      expect(response.status()).toBe(201);
+      fixtureRoles.push((await response.json()).id);
+    }
     await page.goto(`/spaces/${space.id}/members`);
     await expect(page.locator('[data-slot="page-scope"]')).toHaveText("Space: Catalog access");
     await expect(page.getByRole("grid", { name: /role matrix/i })).toHaveCount(0);
@@ -34,20 +41,31 @@ test("a catalog role keeps its identity across a membership, a rename and a work
     await expect(dialog.getByText("No roles match. Try another name.")).toBeVisible();
     const searchRequest = page.waitForRequest((request) => {
       const url = new URL(request.url());
-      return url.pathname === `/api/spaces/${space.id}/roles` && url.searchParams.get("q") === label;
+      return url.pathname === `/api/spaces/${space.id}/roles` && url.searchParams.get("q") === prefix;
     });
-    await search.fill(label);
+    await search.fill(prefix);
     const optionsUrl = new URL((await searchRequest).url());
     expect(optionsUrl.searchParams.get("page")).toBe("1");
     expect(optionsUrl.searchParams.get("sort")).toBe("name");
+    await expect(dialog.getByRole("checkbox", { name: `${prefix} 01`, exact: true })).toBeVisible();
+    const secondPage = page.waitForResponse(response => {
+      const url = new URL(response.url());
+      return url.pathname === `/api/spaces/${space.id}/roles` && url.searchParams.get("q") === prefix && url.searchParams.get("page") === "2";
+    });
+    await dialog.getByRole("navigation", { name: "Roles pages" }).getByRole("button", { name: "Next page" }).click();
+    expect((await secondPage).status()).toBe(200);
     const checkbox = dialog.getByRole("checkbox", { name: label, exact: true });
     await checkbox.focus();
     await page.keyboard.press("Space");
     await expect(checkbox).toBeChecked();
+    await search.fill("Space viewer");
+    await expect(dialog.getByRole("checkbox", { name: "Space viewer", exact: true })).toBeChecked();
     await expectNoHorizontalScroll(page);
     await dialog.getByRole("button", { name: "Save roles" }).click();
     await expect(dialog).toHaveCount(0);
     await expect(menu).toBeFocused();
+    const saved = (await (await page.request.get(`/api/spaces/${space.id}/members?q=${person.username}`)).json()).items[0];
+    expect(saved.roles).toEqual(expect.arrayContaining(["viewer", role.key]));
     await expect(page.getByRole("table", { name: "Members" }).getByText(label, { exact: true })).toBeVisible();
 
     const renamed = `Roster reviewer ${info.project.name}`;
@@ -100,6 +118,7 @@ test("a catalog role keeps its identity across a membership, a rename and a work
   } finally {
     const removed = await page.request.delete(memberUrl, { headers });
     expect([200, 204, 404]).toContain(removed.status());
+    for (const id of fixtureRoles) expect((await page.request.delete(`/api/roles/${id}`, { headers })).status()).toBe(200);
   }
 });
 
@@ -209,14 +228,14 @@ test("a denied members refetch removes the former scope and member data", async 
   }
 });
 
-test("a denied role search closes Change roles and hides the roster before other reads finish", async ({ browser, page, baseURL, isMobile }, info) => {
+for (const restore of [false, true]) test(`a denied role search hides the roster until fresh access is confirmed (restore: ${restore})`, async ({ browser, page, baseURL, isMobile }, info) => {
   await page.goto("/roles");
   const headers = { "x-csrf-token": await csrfOf(page) };
   const users = (await (await page.request.get("/api/users?q=apple%40example.com")).json()).items;
   const manager = users[0];
   const owner = await (await page.request.get("/api/me")).json();
-  const label = `Role search scope ${info.project.name}`;
-  const created = await page.request.post("/api/spaces", { headers, data: { code: `role-search-${info.project.name}`, name: label } });
+  const label = `Role search scope ${info.project.name} ${restore}`;
+  const created = await page.request.post("/api/spaces", { headers, data: { code: `role-search-${info.project.name}-${restore}`, name: label } });
   expect(created.status()).toBe(201);
   const space = await created.json();
   const path = `/spaces/${space.id}/members`;
@@ -229,6 +248,9 @@ test("a denied role search closes Change roles and hides the roster before other
   });
   let release!: () => void;
   const hold = new Promise<void>((resolve) => { release = resolve; });
+  let releaseDetail!: () => void, releaseMembers!: () => void;
+  const detailHold = new Promise<void>(resolve => { releaseDetail = resolve; });
+  const membersHold = new Promise<void>(resolve => { releaseMembers = resolve; });
   try {
     const viewer = await context.newPage();
     await viewer.goto("/api/auth/oauth/apple");
@@ -238,6 +260,8 @@ test("a denied role search closes Change roles and hides the roster before other
     await viewer.getByRole("button", { name: `Actions for ${owner.name} (${owner.username})` }).click();
     await viewer.getByRole("menuitem", { name: "Change roles" }).click();
     const dialog = viewer.getByRole("dialog", { name: `Change roles for ${owner.name}` });
+    // Prior scenarios may grow the catalog beyond one page; selected roles remain searchable.
+    await dialog.getByRole("searchbox", { name: "Search roles" }).fill("Space admin");
     await expect(dialog.getByRole("checkbox", { name: "Space admin", exact: true })).toBeChecked();
 
     // Let the catalog be the first response to report revocation. Keep the other browser reads in flight.
@@ -245,7 +269,9 @@ test("a denied role search closes Change roles and hides the roster before other
     const refreshed = new Set<string>();
     await viewer.route((url) => related.includes(url.pathname), async (route) => {
       refreshed.add(new URL(route.request().url()).pathname);
-      await hold;
+      if (route.request().url().includes(`/api/spaces/${space.id}/members`)) await membersHold;
+      else if (new URL(route.request().url()).pathname === `/api/spaces/${space.id}`) await detailHold;
+      else await hold;
       await route.continue();
     });
     expect((await page.request.delete(member, { headers })).status()).toBe(200);
@@ -262,11 +288,31 @@ test("a denied role search closes Change roles and hides the roster before other
     await expect(viewer.getByRole("table", { name: "Members" })).toHaveCount(0);
     await expect(viewer.getByRole("main").getByText(owner.name, { exact: true })).toHaveCount(0);
     await expect.poll(() => [...refreshed].sort()).toEqual(related.sort());
+    if (restore) {
+      expect((await page.request.put(member, { headers, data: { roles: ["space_admin"] } })).status()).toBe(200);
+      const detailRead = viewer.waitForResponse(response => new URL(response.url()).pathname === `/api/spaces/${space.id}`);
+      releaseDetail();
+      expect((await detailRead).status()).toBe(200);
+      await expect(viewer.getByRole("heading", { name: "Page not found", exact: true })).toBeVisible();
+      await expect(viewer.getByRole("table", { name: "Members" })).toHaveCount(0);
+      await expect(dialog).toHaveCount(0);
+      const membersRead = viewer.waitForResponse(response => new URL(response.url()).pathname === `/api${path}`);
+      releaseMembers();
+      expect((await membersRead).status()).toBe(200);
+      await expect(viewer.getByRole("table", { name: "Members" })).toBeVisible();
+      await expect(viewer.getByRole("main").getByText(owner.name, { exact: true })).toBeVisible();
+      await expect(dialog).toHaveCount(0);
+    } else {
+      releaseDetail();
+      releaseMembers();
+    }
     release();
     expect((await refreshedList).status()).toBe(200);
-    await expect(viewer.getByText(label, { exact: true })).toHaveCount(0);
+    if (!restore) await expect(viewer.getByText(label, { exact: true })).toHaveCount(0);
   } finally {
     release();
+    releaseDetail();
+    releaseMembers();
     await context.close();
     const removed = await page.request.delete(member, { headers });
     expect([200, 204, 404]).toContain(removed.status());

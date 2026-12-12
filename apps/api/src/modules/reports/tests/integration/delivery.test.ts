@@ -1,4 +1,5 @@
 import { expect, it, spyOn } from "bun:test";
+import { ReportSendDto } from "@starterkit/shared/contracts/reports";
 import { call, signIn } from "../../../../../test/helpers/app";
 import { asAppRole } from "../../../../../test/helpers/app-role";
 import { fileFixture } from "./file-fixture";
@@ -92,6 +93,12 @@ async function setupDelivery() {
     reserve,
     run,
     row,
+    history: async (id: string, token = f.token) => {
+      const result = await call("GET", f.base + "/sends?fileId=" + fileId, { token });
+      expect(result.status).toBe(200);
+      const page = await result.json() as { items: unknown[] };
+      return page.items.map(item => ReportSendDto.parse(item)).find(item => item.id === id)!;
+    },
     change,
     destinationId,
     close: async () => {
@@ -180,6 +187,7 @@ for (const mode of ["collision", "identical", "identicalLostReply", "loseReply",
           state: "unknown",
           detail: "Remote contents match. This attempt’s publication is unconfirmed.",
         });
+        expect((await a.history(id)).attemptHistory).toMatchObject([{ ordinal: 1, outcome: "unknown" }]);
         expect(a.remote.state.links).toBe(1);
         expect(a.remote.state.uploads).toBe(1);
         expect((await a.send()).status).toBe(202);
@@ -262,6 +270,10 @@ it("isolates send and destination rows under forced RLS and hides another sender
   const a = await setupDelivery();
   try {
     const id = await a.reserve();
+    await a.run(id);
+    const own = await a.history(id);
+    expect(own.attemptHistory).toMatchObject([{ ordinal: 1, outcome: "sent" }]);
+    expect((await a.history(id, a.superadmin)).attemptHistory).toEqual(own.attemptHistory);
     const list = await call("GET", a.f.base + "/sends", { token: a.f.admin });
     expect(await list.json()).toMatchObject({ items: [], total: 0 });
     expect((await call("POST", a.f.base + "/sends/" + id + "/check", { token: a.f.admin })).status).toBe(404);
@@ -368,6 +380,14 @@ it("limits known-safe retries to 10, 30 and 90 seconds without exposing transpor
     expect(await a.row(id)).toMatchObject({ state: "failed", attempts: 4 });
     expect(a.remote.state.uploads).toBe(0);
     expect(JSON.stringify(await a.row(id))).not.toContain(a.remote.input.password);
+    const history = (await a.history(id)).attemptHistory;
+    expect(history.map(attempt => [attempt.ordinal, attempt.outcome, attempt.retryAfterSeconds])).toEqual([
+      [1, "retry_queued", 10], [2, "retry_queued", 30], [3, "retry_queued", 90], [4, "failed", null],
+    ]);
+    for (const [index, attempt] of history.entries()) {
+      expect(Date.parse(attempt.startedAt!)).toBeLessThanOrEqual(Date.parse(attempt.finishedAt!));
+      if (index) expect(Date.parse(history[index - 1]!.finishedAt!)).toBeLessThanOrEqual(Date.parse(attempt.startedAt!));
+    }
   } finally {
     await a.close();
   }
@@ -547,7 +567,15 @@ it("keeps credential-shaped subsystem errors out of worker logs, history and aud
     expect(s.state).toBe("queued");
     const auditRows = await db.select().from(activity).where(eq(activity.targetId, id));
     expect(records.join("")).toContain("observing delivery worker output");
-    expect(records.join("") + JSON.stringify([s, auditRows])).not.toContain(marker);
+    const publicHistory = await a.history(id);
+    expect(publicHistory.attemptHistory).toMatchObject([{ ordinal: 1, outcome: "retry_queued", retryAfterSeconds: 10 }]);
+    expect(records.join("") + JSON.stringify([s, auditRows, publicHistory])).not.toContain(marker);
+    const projected = JSON.stringify(publicHistory);
+    for (const value of [s.attempt!, a.remote.input.password, a.remote.input.host, a.remote.input.directory, "attemptId", "endpoint", "after"]) expect(projected).not.toContain(value);
+    await db.delete(activity).where(eq(activity.targetId, id));
+    expect((await a.history(id)).attemptHistory).toEqual([
+      { ordinal: 1, startedAt: null, finishedAt: null, outcome: "unavailable", retryAfterSeconds: null },
+    ]);
   } finally {
     log.level = level;
     output.mockRestore();
@@ -579,5 +607,35 @@ it("admits delivery without Chromium and checks remote evidence while local stor
     await a.run(id, (await a.row(id)).checkId!);
     expect((await a.row(id)).state).toBe("unknown");
     expect(a.remote.state.uploads).toBe(1);
+  } finally { await a.close(); }
+});
+
+
+it("keeps the original unknown attempt after later checks and ignores unrelated audit targets and actions", async () => {
+  const a = await setupDelivery();
+  try {
+    a.remote.state.mode = "loseReply";
+    const id = await a.reserve();
+    await a.run(id);
+    const original = (await a.history(id)).attemptHistory;
+    expect(original).toMatchObject([{ ordinal: 1, outcome: "unknown" }]);
+    const check = await call("POST", a.f.base + "/sends/" + id + "/check", { token: a.f.token });
+    expect(check.status).toBe(202);
+    await a.run(id, (await a.row(id)).checkId!);
+    expect((await a.history(id)).attemptHistory).toEqual(original);
+    const row = await a.row(id);
+    await db.insert(activity).values([
+      { id: Bun.randomUUIDv7(), at: new Date(0), actorName: "Test", action: "report.send_result", targetType: "other", targetId: id, targetLabel: "Other", after: { state: "sending", attempt: 1 } },
+      { id: Bun.randomUUIDv7(), at: new Date(1), actorName: "Test", action: "other", targetType: "report_send", targetId: id, targetLabel: "Other", after: { state: "sent", attempts: 1 } },
+    ]);
+    expect((await a.history(id)).attemptHistory).toEqual(original);
+    // A later terminal audit result from a delivery check must not replace the upload result.
+    await db.insert(activity).values({ id: Bun.randomUUIDv7(), actorId: row.actorId, actorName: row.actorName,
+      action: "report.send_result", targetType: "report_send", targetId: id, targetLabel: "Report delivery", after: { state: "sent", attempts: 1 } });
+    expect((await a.history(id)).attemptHistory).toEqual(original);
+    await db.delete(activity).where(and(eq(activity.targetId, id), eq(activity.action, "report.send_result"), sql`${activity.after}->>'state' = 'unknown'`));
+    expect((await a.history(id)).attemptHistory[0]!.outcome).toBe("unavailable");
+    await db.delete(rolePermissions).where(and(eq(rolePermissions.roleId, a.f.roleId), eq(rolePermissions.permission, "report.download")));
+    expect((await call("GET", a.f.base + "/sends", { token: a.f.token })).status).toBe(403);
   } finally { await a.close(); }
 });

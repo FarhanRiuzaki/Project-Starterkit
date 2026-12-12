@@ -58,3 +58,18 @@ it("charges numeric source text before parsing it, even when its normalized doub
   if (!conversion.ok) throw new Error(conversion.error);
   expect(() => conversion.run({ name: "0".repeat(3500) + "1" }, { remaining: 10000 })).toThrow(/budget/i);
 });
+
+it("accepts the signed 64-bit minimum only under direct unary minus and still charges both nodes", () => {
+  const comparison = compileFormula("-9223372036854775808 < 0", fields);
+  if (!comparison.ok) throw new Error(comparison.error);
+  const budget = { remaining: 5 };
+  expect(comparison.run({}, budget)).toBe(true);
+  expect(budget.remaining).toBe(0);
+  expect(() => comparison.run({}, { remaining: 4 })).toThrow(/budget/i);
+  for (const expression of ["9223372036854775808 > 0", "-9223372036854775809 < 0", "-(9223372036854775808 + 0) < 0"]) {
+    expect(compileFormula(expression, fields).ok).toBe(false);
+  }
+  const minimum = compileFormula("-9223372036854775808", fields);
+  if (!minimum.ok) throw new Error(minimum.error);
+  expect(() => minimum.run({}, { remaining: 100 })).toThrow(/safely representable/);
+});

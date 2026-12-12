@@ -120,8 +120,15 @@ export type SendReportBody = z.infer<typeof SendReportBody>;
 const sendState = z.enum(["queued", "sending", "sent", "failed", "unknown"]);
 export const ReportSendListQuery = ListQuery.extend({ sort: sortParam(["createdAt","state"] as const), fileId: z.uuid().optional(), state: sendState.optional() });
 export type ReportSendListQuery = z.infer<typeof ReportSendListQuery>;
+export const ReportSendAttemptDto = z.object({
+  ordinal: z.int().min(1).max(4),
+  startedAt: z.iso.datetime().nullable(), finishedAt: z.iso.datetime().nullable(),
+  outcome: z.enum(["sending", "retry_queued", "sent", "failed", "unknown", "unavailable"]),
+  retryAfterSeconds: z.union([z.literal(10), z.literal(30), z.literal(90)]).nullable(),
+});
+export type ReportSendAttemptDto = z.infer<typeof ReportSendAttemptDto>;
 export const ReportSendDto = z.object({
   id: z.uuid(), fileId: z.uuid(), destinationId: z.uuid(), destination: label, filename: z.string(), state: sendState,
-  attempts: z.int(), detail: z.string().nullable(), createdAt: z.string(), checkedAt: z.string().nullable(), checking: z.boolean(),
+  attempts: z.int(), attemptHistory: z.array(ReportSendAttemptDto).max(4), detail: z.string().nullable(), createdAt: z.string(), checkedAt: z.string().nullable(), checking: z.boolean(),
 });
 export type ReportSendDto = z.infer<typeof ReportSendDto>;

@@ -35,19 +35,20 @@ async function provider() {
     "bun",
     [
       "-e",
-      `import {fakeProvider} from "./apps/api/test/helpers/fake-provider";const p=fakeProvider({clientId:process.env.LOCAL_ID,clientSecret:process.env.LOCAL_SECRET,onOperation:async()=>console.log("operation")});console.log(JSON.stringify({url:p.url,publicKey:p.publicKey}));`,
+      `import {fakeProvider} from "./apps/api/test/helpers/fake-provider";const p=fakeProvider({clientId:process.env.LOCAL_ID,clientSecret:process.env.LOCAL_SECRET,onToken:async()=>console.log("token"),onOperation:async()=>console.log("operation")});console.log(JSON.stringify({url:p.url,publicKey:p.publicKey,cert:p.cert}));`,
     ],
     { cwd: repo, env: { ...process.env, LOCAL_ID: clientId, LOCAL_SECRET: clientSecret }, stdio: ["ignore", "pipe", "inherit"] },
   );
   const lines = createInterface({ input: worker.stdout });
   const first = await once(lines, "line");
-  const data = JSON.parse(first[0] as string) as { url: string; publicKey: string };
+  const data = JSON.parse(first[0] as string) as { url: string; publicKey: string; cert: string };
   expect(new URL(data.url).hostname).toBe("localhost");
-  let count = 0;
+  let count = 0, tokens = 0;
   lines.on("line", (line) => {
     if (line === "operation") count++;
+    if (line === "token") tokens++;
   });
-  return { ...data, clientId, clientSecret, calls: () => count, stop: () => worker.kill() };
+  return { ...data, clientId, clientSecret, calls: () => count, tokens: () => tokens, stop: () => worker.kill() };
 }
 async function setup(page: Page, p: Awaited<ReturnType<typeof provider>>) {
   const tag = crypto.randomUUID().slice(0, 8),
@@ -60,7 +61,7 @@ async function setup(page: Page, p: Awaited<ReturnType<typeof provider>>) {
   const space = (await post("/api/spaces", { name: "Member mappings", code: "map-" + tag })).id as string;
   fixtures.spaces.push(space);
   const name = "Local mapping " + tag;
-  const dev = { baseUrl: p.url, host: "localhost", partnerId: "P", channelId: "C", verifyTls: false, tokenPath: "/oauth/token" };
+  const dev = { baseUrl: p.url, host: "localhost", partnerId: "P", channelId: "C", verifyTls: true, tokenPath: "/oauth/token" };
   const operation = {
     key: "send",
     name: "Send member",
@@ -109,7 +110,7 @@ async function setup(page: Page, p: Awaited<ReturnType<typeof provider>>) {
     (
       await page.request.put(api + "/secrets", {
         headers,
-        data: { environment: "dev", clientId: p.clientId, clientSecret: p.clientSecret, publicKey: p.publicKey },
+        data: { environment: "dev", clientId: p.clientId, clientSecret: p.clientSecret, publicKey: p.publicKey, caBundle: p.cert },
       })
     ).ok(),
   ).toBe(true);
@@ -349,6 +350,7 @@ test("map a member, review the redacted payload, publish and send one developmen
     const evidence = page.getByRole("link", { name: "View call evidence" });
     await expect(evidence).toBeVisible({ timeout: 25000 });
     expect(p.calls()).toBe(1);
+    expect(p.tokens()).toBe(1);
     const executionPath = new URL(page.url()).pathname;
     await page.emulateMedia({ reducedMotion: "no-preference" });
     await evidence.click();

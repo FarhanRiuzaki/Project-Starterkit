@@ -111,6 +111,14 @@ test("space labels follow client-side switching and retain the full long name", 
   }
   expect(await page.evaluate(() => document.activeElement === document.body)).toBe(false);
   await expectNoHorizontalScroll(page);
+  const more = page.getByRole("button", { name: "More actions", exact: true });
+  await more.click();
+  const bindings = page.getByRole("menuitem", { name: "Connector bindings", exact: true });
+  await expect(bindings).toBeVisible();
+  await expect(bindings).toHaveAttribute("href", `/spaces/${second.id}/mappings/bindings`);
+  await page.keyboard.press("Escape");
+  await expect(bindings).toHaveCount(0);
+  await expect(more).toBeFocused();
   if (isMobile) {
     await page.getByRole("button", { name: "More actions", exact: true }).click();
     await page.getByRole("menuitem", { name: "Space settings", exact: true }).click();

@@ -6,7 +6,7 @@ import type { ConnectorDetailDto, TokenCheckDto, TryDto } from "@starterkit/shar
 import { call, platformAdmin, resetData, signIn } from "../../../../../test/helpers/app";
 import { type FakeProvider, fakeProvider } from "../../../../../test/helpers/fake-provider";
 import { sql } from "drizzle-orm";
-import { config } from "../../../../kernel/config";
+import { egressConfig } from "../../../../kernel/config";
 import { db } from "../../../../kernel/db";
 import { connectors, connectorSecrets, secretsAad } from "../../schema";
 import { encryptSecret } from "../../../../kernel/crypto";
@@ -82,7 +82,7 @@ describe("tokens follow reviewed settings (final review C1)", () => {
 describe("only public provider addresses (SSRF)", () => {
   /** With INTEGRATION_ALLOW_PRIVATE off, as in production (the tests' fake provider sits on localhost, so it is on otherwise). */
   const strict = async <T>(fn: () => Promise<T>): Promise<T> => {
-    const c = config();
+    const c = egressConfig();
     c.INTEGRATION_ALLOW_PRIVATE = false;
     try { return await fn(); } finally { c.INTEGRATION_ALLOW_PRIVATE = true; }
   };

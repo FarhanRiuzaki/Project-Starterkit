@@ -140,7 +140,7 @@ function UserForm({ user }: { user?: UserDetailDto }) {
                 {roleNames.query.error && !roleNames.query.data ? <Failure title="Couldn't load roles" error={roleNames.query.error} source={BRAND.name} onRetry={() => void roleNames.query.refetch()} /> : (
                   <div className="grid gap-2">
                     {shownRoles.map((r) => (
-                      <label key={r} className="flex items-center gap-2 text-body text-fg">
+                      <label key={r} className="flex min-h-8 items-center gap-2 text-body text-fg pointer-coarse:min-h-11">
                         <input type="checkbox" className={CHECK} checked={roles.includes(r)} disabled={self} onChange={() => toggleRole(r)} />{r}
                       </label>
                     ))}
@@ -149,7 +149,7 @@ function UserForm({ user }: { user?: UserDetailDto }) {
               </Reveal>
               {self && <span className="text-caption text-fg-3">You can&apos;t change your own roles. Ask another administrator.</span>}
             </fieldset>
-            <label className="flex items-center gap-2 text-body text-fg">
+            <label className="flex min-h-8 items-center gap-2 text-body text-fg pointer-coarse:min-h-11">
               <input type="checkbox" className={CHECK} checked={isActive} disabled={self}
                 onChange={(e) => { setActive(e.target.checked); if (!e.target.checked && method === "invite") f.set("method", "password"); }} />Active
               {self && <span className="text-caption text-fg-3">You can&apos;t deactivate your own account.</span>}

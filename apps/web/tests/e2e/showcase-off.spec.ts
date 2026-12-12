@@ -6,7 +6,7 @@ import { heading, signIn } from "./helpers";
 
 /**
  * The design-system catalog on a deployment that hides it: the E2E build (NEXT_DIST_DIR, .next-e2e) served by a second
- * `next start` this spec owns, on E2E_SHOWCASE_OFF_PORT (else E2E_PORT + 1), with DESIGN_SYSTEM_PAGES empty (unset), the
+ * standalone server this spec owns, on E2E_SHOWCASE_OFF_PORT (else E2E_PORT + 1), with DESIGN_SYSTEM_PAGES empty (unset), the
  * production default; against the same API (E2E_INTERNAL_API_TOKEN, playwright.config.ts). Started here rather than
  * in the config so only the shard that runs this spec pays for it. Hidden like a page the user may not open: /ds
  * answers the way /roles answers a Viewer (status, headers and the shape of the answer, for a document load, an RSC
@@ -21,7 +21,7 @@ let server: ChildProcess | undefined;
 test.beforeAll(async () => {
   const web = path.resolve(import.meta.dirname, "../..");
   const env: NodeJS.ProcessEnv = {
-    ...process.env, NODE_ENV: "production", NEXT_DIST_DIR: process.env.NEXT_DIST_DIR?.trim() || ".next-e2e",
+    ...process.env, NODE_ENV: "production", PORT: String(PORT), NEXT_DIST_DIR: process.env.NEXT_DIST_DIR?.trim() || ".next-e2e",
     SESSION_SECRET: randomBytes(32).toString("base64url"), INTERNAL_API_TOKEN: process.env.E2E_INTERNAL_API_TOKEN,
     API_BASE_URL: `http://127.0.0.1:${process.env.E2E_API_PORT ?? 4123}`, APP_URL: OFF,
   };
@@ -31,7 +31,7 @@ test.beforeAll(async () => {
   env.DESIGN_SYSTEM_PAGES = "";
   delete env.OAUTH_MOCK;
   const started = Date.now();
-  server = spawn(path.join(web, "node_modules/.bin/next"), ["start", "-p", String(PORT)], { cwd: web, env, stdio: "ignore", detached: true });
+  server = spawn("node", [path.join(web, "scripts/start-e2e-web.mjs")], { cwd: web, env, stdio: "ignore", detached: true });
   for (;;) {
     if (server.exitCode !== null) throw new Error(`The showcase-off web server exited (${server.exitCode}); is port ${PORT} free?`);
     if (await fetch(`${OFF}/login`).then((r) => r.ok, () => false)) break;
@@ -41,7 +41,7 @@ test.beforeAll(async () => {
   console.log(`showcase-off server ready on ${OFF} in ${Date.now() - started} ms`);
 });
 test.afterAll(() => {
-  if (server?.pid) process.kill(-server.pid, "SIGTERM"); // the whole group: `next start` runs the server in a child
+  if (server?.pid) process.kill(-server.pid, "SIGTERM"); // include any children started by the server
 });
 
 const CATALOG = ["/ds", "/ds/foundations", "/ds/components", "/ds/forms", "/ds/feedback", "/ds/data", "/ds/visuals", "/ds/motion"];

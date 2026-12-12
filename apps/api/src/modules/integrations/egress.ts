@@ -6,7 +6,7 @@
 import { lookup } from "node:dns/promises";
 import { isIP, isIPv4, isIPv6 } from "node:net";
 import { checkServerIdentity } from "node:tls";
-import { config } from "../../kernel/config";
+import { egressConfig } from "../../kernel/config";
 
 /** IPv4 ranges that are not the public internet: [first address, prefix length]. */
 const V4: [string, number][] = [
@@ -69,8 +69,8 @@ export async function egressCheck(baseUrl: string): Promise<{ problem: string | 
   const literal = isIP(host) !== 0;
   const ips = literal ? [host] : await lookup(host, { all: true, verbatim: true }).then((a) => a.map((x) => x.address), () => []);
   const ip = literal ? null : (ips.find((x) => isIPv4(x)) ?? ips[0] ?? null);
-  if (config().INTEGRATION_ALLOW_PRIVATE) return { problem: null, ip };
-  const allowed = parseCidrs(config().INTEGRATION_PRIVATE_CIDRS);
+  if (egressConfig().INTEGRATION_ALLOW_PRIVATE) return { problem: null, ip };
+  const allowed = parseCidrs(egressConfig().INTEGRATION_PRIVATE_CIDRS);
   const bad = ips.find((x) => privateAddress(x) && !allowedPrivate(x, allowed));
   return bad
     ? { problem: `The address ${host} points to a private or internal network (${bad}). Calls go to public addresses only, or to the private ranges listed in INTEGRATION_PRIVATE_CIDRS.`, ip: null }

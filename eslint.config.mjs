@@ -1,6 +1,7 @@
 // Flat config: Next core-web-vitals (react, react-hooks incl. the React Compiler rules, jsx-a11y, @next) + TypeScript.
 import nextVitals from "eslint-config-next/core-web-vitals";
 import nextTs from "eslint-config-next/typescript";
+import webPackage from "./apps/web/package.json" with { type: "json" };
 
 const config = [
   ...nextVitals,
@@ -13,9 +14,9 @@ const config = [
       "@typescript-eslint/no-unused-vars": ["error", { argsIgnorePattern: "^_", varsIgnorePattern: "^_", destructuredArrayIgnorePattern: "^_" }],
     },
   },
-  { settings: { next: { rootDir: ["apps/web/"] } } },
+  { settings: { next: { rootDir: ["apps/web/"] }, react: { version: webPackage.dependencies.react } } },
   // Local assistant skill scripts are tooling with their own runtime conventions, outside the application.
-  { ignores: [".next/**", "node_modules/**", "test-results/**", "next-env.d.ts", "**/.next/**", "**/.next-e2e/**", ".superpowers/**", ".agents/**", ".claude/**"] },
+  { ignores: [".next/**", "node_modules/**", "test-results/**", "next-env.d.ts", "**/.next/**", "**/.next-*/**", ".superpowers/**", ".agents/**", ".claude/**"] },
   // Review evidence (probe scripts, logs, screenshots) is kept locally beside docs/product-review and is not application code.
   { ignores: ["docs/product-review/evidence/**"] },
   // Vendored affectUI sources, kept as upstream wrote them (packages/ui/src/affect/README.md).

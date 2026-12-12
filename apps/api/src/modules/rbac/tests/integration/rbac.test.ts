@@ -273,7 +273,6 @@ describe("the actor's permissions are read inside the transaction", () => {
     expect(await permsOf(await idOf("Viewer"))).toEqual(["user.view", "audit.view"]);
     expect(await acts("role.update")).toHaveLength(0);
   });
-  // ponytail: no POST variant: POST /roles locks no row the test could hold, so the race can't be staged deterministically.
 });
 
 describe("PATCH applies add/remove to the current set", () => {
