@@ -1,7 +1,8 @@
-import { and, eq, inArray, ne } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, type InTx } from "../../kernel/db";
-import { ApiError } from "../../kernel/errors";
+import { ApiError, errorDetail } from "../../kernel/errors";
+import { log } from "../../kernel/log";
 import { QUEUES, type JobHandler } from "../../kernel/jobs";
 import { recordActivity } from "../audit";
 import { callBoundOperation } from "../integrations";
@@ -18,15 +19,23 @@ type Row = typeof executions.$inferSelect;
 type Terminal = "succeeded" | "failed" | "unknown";
 class AlreadyClaimed extends Error {}
 
-async function finish(tx: InTx, row: Row, status: Terminal, from: Row["status"][]) {
+const HEARTBEAT_MS = 30_000;
+const extendLease = () => sql`clock_timestamp() + interval '90 seconds'`;
+
+export async function finishExecution(tx: InTx, row: Row, status: Terminal, from: "queued" | "running", owner: string | null) {
   const [updated] = await tx
     .update(executions)
     .set({ status, finishedAt: new Date() })
     .where(
-      and(eq(executions.id, row.id), eq(executions.spaceId, row.spaceId), ne(executions.status, status), inArray(executions.status, from)),
+      and(
+        eq(executions.id, row.id),
+        eq(executions.spaceId, row.spaceId),
+        eq(executions.status, from),
+        owner ? eq(executions.attemptId, owner) : isNull(executions.attemptId),
+      ),
     )
     .returning({ id: executions.id });
-  if (!updated) return;
+  if (!updated) return false;
   const mapping = await mappingRow(tx, row.spaceId, row.mappingId);
   const [actor] = await tx.select({ id: users.id, name: users.name }).from(users).where(eq(users.id, row.actorId));
   await recordActivity(
@@ -39,9 +48,39 @@ async function finish(tx: InTx, row: Row, status: Terminal, from: Row["status"][
     },
   );
   await notifyMapping(tx, null, status, mapping, row.id, row.actorId);
+  return true;
 }
 
-/** Running means the fence committed and the connector might have received the mutation. Redelivery only records uncertainty. */
+/** Each tick uses a short worker transaction; at most one renewal is outstanding. */
+function maintainLease(on: typeof db, row: Row, owner: string) {
+  let pending: Promise<void> | undefined;
+  const timer = setInterval(() => {
+    if (pending) return;
+    pending = withSpace(
+      { spaceIds: [row.spaceId], userId: row.actorId },
+      async (tx) => {
+        await tx
+          .update(executions)
+          .set({ checkAfter: extendLease() })
+          .where(and(eq(executions.id, row.id), eq(executions.status, "running"), eq(executions.attemptId, owner)));
+      },
+      on,
+    )
+      .catch((err: unknown) => {
+        log.warn({ executionId: row.id, err: errorDetail(err) }, "mapping execution lease renewal failed");
+      })
+      .finally(() => {
+        pending = undefined;
+      });
+  }, HEARTBEAT_MS);
+  timer.unref();
+  return async () => {
+    clearInterval(timer);
+    await pending;
+  };
+}
+
+/** Running means the fence committed and the connector might have received the mutation. Overlapping deliveries leave the owner alone; the janitor finalizes abandoned attempts. */
 export async function executeMapping(on: typeof db, data: unknown) {
   const { spaceId, executionId } = jobData.parse(data);
   const scoped = <T>(f: (tx: InTx) => Promise<T>) => withSpace({ spaceIds: [spaceId], userId: null }, f, on);
@@ -51,15 +90,14 @@ export async function executeMapping(on: typeof db, data: unknown) {
       .from(executions)
       .where(and(eq(executions.spaceId, spaceId), eq(executions.id, executionId)))
       .for("update");
-    if (!row) return;
-    if (row.status === "running") await finish(tx, row, "unknown", ["running"]);
-    if (row.status !== "queued") return;
+    if (row?.status !== "queued") return;
     return { row, version: await versionRow(tx, spaceId, row.mappingId, row.versionId) };
   });
   if (!pending) return;
   const { row, version } = pending;
   let status: Terminal;
-  let claimedHere = false;
+  const owner = Bun.randomUUIDv7();
+  let stopLease: (() => Promise<void>) | undefined;
   try {
     const pin = version.spec.operation;
     const result = await callBoundOperation(
@@ -91,30 +129,32 @@ export async function executeMapping(on: typeof db, data: unknown) {
         beforeDispatch: async (tx, callId) => {
           const [claimed] = await tx
             .update(executions)
-            .set({ status: "running" })
+            .set({ status: "running", attemptId: owner, checkAfter: extendLease() })
             .where(and(eq(executions.id, row.id), eq(executions.status, "queued"), eq(executions.operationCallId, callId)))
             .returning({ id: executions.id });
           if (!claimed) throw new AlreadyClaimed();
-          claimedHere = true;
+          stopLease = maintainLease(on, row, owner);
         },
       },
       on,
     );
     status = result.outcome === "timeout" ? "unknown" : result.outcome === "ok" && result.success !== false ? "succeeded" : "failed";
+    await scoped((tx) => finishExecution(tx, row, status, "running", owner));
   } catch (error) {
     if (error instanceof AlreadyClaimed) return;
     // Only a committed fence is uncertain. Database/transport exceptions after send never enqueue a second call.
     await scoped(async (tx) => {
       const [now] = await tx.select({ status: executions.status }).from(executions).where(eq(executions.id, row.id)).for("update");
-      if (now?.status === "running" && claimedHere) await finish(tx, row, "unknown", ["running"]);
+      if (now?.status === "running" && stopLease) await finishExecution(tx, row, "unknown", "running", owner);
       else if (now?.status === "queued") {
         if (!(error instanceof ApiError)) throw error;
-        await finish(tx, row, "failed", ["queued"]);
+        await finishExecution(tx, row, "failed", "queued", null);
       }
     });
     return;
+  } finally {
+    await stopLease?.();
   }
-  await scoped((tx) => finish(tx, row, status, ["running", "unknown"]));
 }
 export const mappingHandlers = (on: typeof db): Record<typeof QUEUES.mappingExecute, JobHandler> => ({
   [QUEUES.mappingExecute]: (job) => executeMapping(on, job.data),

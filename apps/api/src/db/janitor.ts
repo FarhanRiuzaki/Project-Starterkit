@@ -8,6 +8,7 @@ import { log } from "../kernel/log";
 import { purgeAudit } from "../modules/audit";
 import { purgeAuth } from "../modules/auth";
 import { purgeCalls } from "../modules/integrations";
+import { recoverMappingExecutions } from "../modules/mappings";
 import { purgeReportFiles } from "../modules/reports";
 import { purgeOAuth } from "../modules/oauth";
 
@@ -22,7 +23,7 @@ export async function runJanitor(): Promise<Record<string, number> | null> {
     const [lock] = await db.execute<{ ok: boolean }>(sql`select pg_try_advisory_lock(${LOCKS.janitor}) as ok`);
     if (!lock?.ok) return null;
     try {
-      const counts = { ...(await purgeAuth(db)), ...(await purgeOAuth(db)), ...(await purgeAudit(db)), ...(await purgeCalls(db)), report_files: (await purgeReportFiles(db)).removed };
+      const counts = { ...(await purgeAuth(db)), ...(await purgeOAuth(db)), ...(await purgeAudit(db)), ...(await purgeCalls(db)), report_files: (await purgeReportFiles(db)).removed, mapping_executions: await recoverMappingExecutions(db) };
       log.info({ counts }, "janitor");
       return counts;
     } finally {

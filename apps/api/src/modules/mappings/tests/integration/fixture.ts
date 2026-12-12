@@ -9,9 +9,9 @@ import { connectors, connectorVersions } from "../../../integrations";
 import { spaceMembers, spaces } from "../../../spaces";
 import { roles, rolePermissions } from "../../../rbac";
 
-export async function fixture(path = "/ok", onToken?: () => Promise<void>) {
+export async function fixture(path = "/ok", onToken?: () => Promise<void>, onOperation?: () => Promise<void>) {
   await resetData();
-  const provider = fakeProvider({ onToken });
+  const provider = fakeProvider({ onToken, onOperation });
   const spaceId = Bun.randomUUIDv7(),
     connectorId = Bun.randomUUIDv7(),
     connectorVersionId = Bun.randomUUIDv7();

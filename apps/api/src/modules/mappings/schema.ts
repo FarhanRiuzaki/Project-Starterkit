@@ -79,6 +79,8 @@ export const mappingExecutions = pgTable(
     inputHash: text("input_hash").notNull(),
     status: text("status").$type<ExecutionDto["status"]>().notNull().default("queued"),
     operationCallId: uuid("operation_call_id").notNull(),
+    attemptId: uuid("attempt_id"),
+    checkAfter: time("check_after").notNull().defaultNow(),
     createdAt: time("created_at").notNull().defaultNow(),
     finishedAt: time("finished_at"),
   },
@@ -89,6 +91,9 @@ export const mappingExecutions = pgTable(
     }),
     unique().on(t.mappingId, t.actorId, t.idempotencyKey),
     unique().on(t.operationCallId),
+    index("mapping_executions_pending_checks")
+      .on(t.spaceId, t.checkAfter, t.id)
+      .where(sql`${t.status} in ('queued','running')`),
     index("mapping_executions_space_created").on(t.spaceId, t.mappingId, t.createdAt, t.id),
     check("mapping_executions_status", sql`${t.status} in ('queued','running','succeeded','failed','unknown')`),
     check("mapping_executions_env", sql`${t.environment} in ('dev','prod')`),

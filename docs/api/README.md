@@ -560,7 +560,11 @@ its detail URL. Reusing the same idempotency key for the same command returns th
 Different inputs under that key return 409. A production business action calls the mappings module within its own
 authorized transaction. Its business record, the execution and the job commit together. A worker commits the running
 state before contacting the connector. An `unknown` outcome indicates that the provider may have acted. The worker
-preserves that outcome on redelivery. The execution's detail response includes an operation call ID when its retained
+preserves that outcome on redelivery. While a provider call is in flight, its owner renews a 90-second database
+lease every 30 seconds. Overlapping deliveries leave the running attempt to that owner. The five-minute janitor
+checks up to 50 due executions per space. If the queue job has ended or disappeared, it marks an unfenced execution
+failed or a fenced execution with an expired lease unknown. Each execution publishes one terminal outcome. The
+execution's detail response includes an operation call ID when its retained
 evidence is visible to the current reader.
 
 ## Report templates

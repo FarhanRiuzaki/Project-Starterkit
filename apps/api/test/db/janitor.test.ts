@@ -72,14 +72,14 @@ describe("runJanitor", () => {
   it("deletes only the rows that ended and returns how many per table", async () => {
     const { live } = await seedRows();
     expect(await runJanitor()).toEqual({
-      sessions: 2, auth_challenges: 1, trusted_devices: 2, user_tokens: 1, rate_limits: 1, login_backoff: 1, oauth_states: 1, activity: 1, auth_log: 1, connector_calls: 0, connector_calls_full: 0, report_files: 0,
+      sessions: 2, auth_challenges: 1, trusted_devices: 2, user_tokens: 1, rate_limits: 1, login_backoff: 1, oauth_states: 1, activity: 1, auth_log: 1, connector_calls: 0, connector_calls_full: 0, report_files: 0, mapping_executions: 0,
     });
     expect(await left()).toEqual({
       sessions: [live], challenges: ["00000000-0000-7000-8000-000000000001"], tokens: ["t-live"], limits: ["live"], devices: ["live"], backoff: ["live"],
       states: ["live"], activity: ["live"], authLog: ["live"],
     });
     // Nothing left to clean: every count is 0.
-    expect(Object.values((await runJanitor())!)).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    expect(Object.values((await runJanitor())!)).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
   });
 
   it("skips while another instance holds the janitor lock, and runs once it is free", async () => {

@@ -1,4 +1,8 @@
 import { afterEach, beforeEach, expect, it } from "bun:test";
+import { activity } from "../../../audit";
+import { notificationEvents } from "../../../notifications";
+import { runJanitor } from "../../../../db/janitor";
+import { boss, ensureQueues, QUEUES, QUEUE_OPTIONS, startWorker } from "../../../../kernel/jobs";
 import { failOnCommit } from "../../../../../test/helpers/db";
 import { call, signIn } from "../../../../../test/helpers/app";
 import { fixture, scopedUser } from "./fixture";
@@ -104,14 +108,6 @@ it("keeps a lost or unreadable provider reply unknown across redeliveries", asyn
   expect((await q.read()).status).toBe("unknown");
   await executeMapping(db, q.job);
   expect(f.provider.calls).toEqual(["/html"]);
-});
-it("treats an orphaned committed attempt as unknown without replaying it", async () => {
-  const q = await queued();
-  await db.update(mappingExecutions).set({ status: "running" }).where(eq(mappingExecutions.id, q.id));
-  await executeMapping(db, q.job);
-  await executeMapping(db, q.job);
-  expect((await q.read()).status).toBe("unknown");
-  expect([f.provider.tokens, f.provider.calls.length]).toEqual([0, 0]);
 });
 it("uses the supplied worker pool and sends nothing when the commit of its fence fails", async () => {
   const q = await queued(),
@@ -239,3 +235,139 @@ it("refuses an unrelated or unpublished URL version even when an execution key a
   expect((await testVersion(draft.id)).status).toBe(409);
   expect((await testVersion(q.versionId)).status).toBe(202);
 });
+
+async function finishEvidence(mappingId: string) {
+  const audits = await db
+    .select()
+    .from(activity)
+    .where(and(eq(activity.targetId, mappingId), eq(activity.action, "mapping.finish")));
+  const events = await db.select().from(notificationEvents).where(eq(notificationEvents.subjectId, mappingId));
+  return {
+    audits: audits.map((r) => (r.after as { status: string }).status),
+    notifications: events.map((r) => r.type).filter((t) => ["mapping.succeeded", "mapping.failed", "mapping.unknown"].includes(t)),
+  };
+}
+it.each([
+  { expired: false, during: "running", outcome: "succeeded" },
+  { expired: true, during: "unknown", outcome: "unknown" },
+])(
+  "publishes one terminal outcome when delivery overlaps the provider call (lease expired: $expired)",
+  async ({ expired, during, outcome }) => {
+    const atProvider = Promise.withResolvers<void>(),
+      release = Promise.withResolvers<void>();
+    f.provider.stop();
+    f = await fixture("/ok", undefined, async () => {
+      atProvider.resolve();
+      await release.promise;
+    });
+    const q = await queued();
+    const pool = new SQL(process.env.DATABASE_URL!, { max: 1 });
+    const worker = drizzle({ client: pool });
+    const active = executeMapping(worker, q.job);
+    try {
+      await atProvider.promise;
+      expect((await q.read()).attemptId).toBeString();
+      await executeMapping(worker, q.job);
+      const queue = await boss(),
+        [job] = await queue.findJobs(QUEUES.mappingExecute, { key: q.id });
+      await queue.deleteJob(QUEUES.mappingExecute, job!.id);
+      if (expired)
+        await db
+          .update(mappingExecutions)
+          .set({ checkAfter: new Date(0) })
+          .where(eq(mappingExecutions.id, q.id));
+      await runJanitor();
+      expect((await q.read()).status).toBe(during);
+      expect(await finishEvidence(q.mappingId)).toEqual(
+        expired ? { audits: ["unknown"], notifications: ["mapping.unknown"] } : { audits: [], notifications: [] },
+      );
+    } finally {
+      release.resolve();
+      await active.finally(() => pool.close());
+    }
+    await runJanitor();
+    expect((await q.read()).status).toBe(outcome);
+    expect(await finishEvidence(q.mappingId)).toEqual({ audits: [outcome], notifications: ["mapping." + outcome] });
+    expect(f.provider.calls).toEqual(["/ok"]);
+  },
+);
+it.each(["queued", "running"] as const)(
+  "recovers a %s execution after the owning queue job exhausts its real final delivery",
+  async (state) => {
+    const name = QUEUES.mappingExecute,
+      queue = await boss();
+    await queue.deleteAllJobs(name);
+    await ensureQueues({ ...QUEUE_OPTIONS, [name]: { retryLimit: 2, retryDelay: 0, expireInSeconds: 1 } });
+    const arrived = Promise.withResolvers<void>(),
+      release = Promise.withResolvers<void>();
+    const unavailable = new SQL(process.env.DATABASE_URL!, { max: 1 });
+    const failedPool = drizzle({ client: unavailable });
+    await unavailable.close();
+    let child: ReturnType<typeof Bun.spawn> | undefined;
+    try {
+      f.provider.stop();
+      f = await fixture("/ok", undefined, async () => {
+        arrived.resolve();
+        await release.promise;
+      });
+      const q = await queued();
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const [job] = await queue.fetch(name, { includeMetadata: true, ignoreStartAfter: true });
+        expect(job).toMatchObject({ state: "active", retryCount: attempt, retryLimit: 2, expireInSeconds: 1, data: q.job });
+        if (attempt === 2 && state === "running") {
+          child = Bun.spawn(["bun", "test/helpers/mapping-worker.ts", JSON.stringify({ id: job!.id, data: job!.data })], {
+            env: process.env,
+            stdout: "ignore",
+            stderr: "inherit",
+          });
+          await Promise.race([
+            arrived.promise,
+            child.exited.then((code) => {
+              throw new Error("worker exited before provider receipt: " + code);
+            }),
+          ]);
+          expect((await q.read()).status).toBe("running");
+          child.kill("SIGKILL");
+          await child.exited;
+          release.resolve();
+          const stop = await startWorker({}, { superviseSeconds: 1 });
+          try {
+            const deadline = Date.now() + 12000;
+            while (Date.now() < deadline && (await queue.findJobs(name, { id: job!.id }))[0]?.state === "active")
+              await Bun.sleep(100);
+          } finally {
+            await stop();
+          }
+        } else {
+          // pg-boss settles an attempt that fails before the worker can read the execution or acquire the fence.
+          await expect(executeMapping(failedPool, job!.data)).rejects.toThrow();
+          await queue.fail(name, job!, "fixture pre-dispatch database failure");
+        }
+        const [after] = await queue.findJobs(name, { id: job!.id });
+        expect(after?.state).toBe(attempt === 2 ? "failed" : "retry");
+      }
+      expect((await q.read()).status).toBe(state);
+      if (state === "running") {
+        // A terminal queue row alone does not invalidate a live dispatch lease.
+        await runJanitor();
+        expect((await q.read()).status).toBe("running");
+        await db
+          .update(mappingExecutions)
+          .set({ checkAfter: new Date(0) })
+          .where(eq(mappingExecutions.id, q.id));
+      }
+      await runJanitor();
+      await runJanitor();
+      const outcome = state === "running" ? "unknown" : "failed";
+      expect((await q.read()).status).toBe(outcome);
+      expect(await finishEvidence(q.mappingId)).toEqual({ audits: [outcome], notifications: ["mapping." + outcome] });
+      expect(f.provider.calls).toHaveLength(state === "running" ? 1 : 0);
+    } finally {
+      release.resolve();
+      child?.kill();
+      if (child) await child.exited;
+      await ensureQueues();
+    }
+  },
+  20000,
+);

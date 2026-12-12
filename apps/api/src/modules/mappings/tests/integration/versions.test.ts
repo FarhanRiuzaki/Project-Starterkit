@@ -5,6 +5,8 @@ import { and, eq } from "drizzle-orm";
 import { db } from "../../../../kernel/db";
 import { connectorVersions } from "../../../integrations";
 import { fanoutNotification, notificationEvents } from "../../../notifications";
+import { users } from "../../../users";
+import { spaceMembers } from "../../../spaces";
 import { rolePermissions } from "../../../rbac";
 
 let f: Awaited<ReturnType<typeof fixture>>;
@@ -71,3 +73,24 @@ it("requires a different ordinary publisher and hides review notifications immed
   await db.delete(rolePermissions).where(and(eq(rolePermissions.roleId, reviewer.role), eq(rolePermissions.permission, "mapping.publish")));
   expect(await hasReview()).toBe(false);
 });
+
+it("submits a review for 5,001 eligible publishers and preserves each recipient exactly once", async () => {
+  const publisher = await scopedUser(f.spaceId, "viewer", ["mapping.view", "mapping.publish"]);
+  const ids = [publisher.userId];
+  for (let batch = 0; batch < 10; batch++) {
+    const members = Array.from({ length: 500 }, () => ({ id: Bun.randomUUIDv7() }));
+    await db.insert(users).values(members.map(({ id }) => ({ id, name: "Mapping reviewer", username: id, email: id + "@example.test" })));
+    await db.insert(spaceMembers).values(members.map(({ id }) => ({ spaceId: f.spaceId, userId: id, role: publisher.role })));
+    ids.push(...members.map((m) => m.id));
+  }
+  const draft = await f.create();
+  const response = await call("POST", draft.path + "/submit", { token: f.token, body: { revision: 1, subjectId: f.subjectId } });
+  expect(response.status).toBe(200);
+  expect(await (await call("GET", draft.path, { token: f.token })).json()).toMatchObject({ status: "in_review", revision: 2 });
+  const events = await db
+    .select()
+    .from(notificationEvents)
+    .where(and(eq(notificationEvents.type, "mapping.review"), eq(notificationEvents.subjectId, draft.mappingId)));
+  expect(events.flatMap((e) => e.recipientIds).sort()).toEqual(ids.sort());
+  expect(new Set(events.map((e) => e.eventKey)).size).toBe(events.length);
+}, 30_000);
