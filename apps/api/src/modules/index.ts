@@ -5,13 +5,14 @@ import { authController } from "./auth";
 import { dashboardController } from "./dashboard";
 import { healthController, type Pingable } from "./health";
 import { integrationsController } from "./integrations";
+import { registerMappingSources } from "./mappings";
 import { meController } from "./me";
 import { notificationsController, registerNotifications } from "./notifications";
 import { oauthController } from "./oauth";
 import { projectsController, projectTriggers } from "./projects";
 import { rbacController } from "./rbac";
 import { registerReportDatasets, reportNotifications, reportsController } from "./reports";
-import { spaceMembersDataset, spacesController } from "./spaces";
+import { spaceMemberSource, spaceMembersDataset, spacesController } from "./spaces";
 import { usersController } from "./users";
 
 /** What tests may swap in when they build the app. */
@@ -19,6 +20,7 @@ export type AppDeps = { db?: Pingable };
 
 /** Keep the API and standalone worker on the same trigger and notification definitions. */
 export function registerModuleDefinitions() {
+  registerMappingSources([spaceMemberSource]);
   registerReportDatasets([spaceMembersDataset]);
   registerTriggers(projectTriggers());
   registerNotifications([...workflowNotifications(), ...reportNotifications]);

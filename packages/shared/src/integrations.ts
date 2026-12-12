@@ -21,7 +21,7 @@ export type Profile = (typeof PROFILES)[number];
 export const PROFILE_LABEL: Record<Profile, string> = { sealed_hmac_v1: "Sealed body · RSA key, AES-256-CBC, HMAC-SHA512 signature" };
 export const FIELD_TYPES = ["string", "numeric", "boolean", "object", "array"] as const;
 export type FieldType = (typeof FIELD_TYPES)[number];
-export type OpField = { name: string; type: FieldType; maxLength?: number; required: boolean; description?: string; children?: OpField[] };
+export type OpField = { name: string; type: FieldType; maxLength?: number; nullable?: boolean; required: boolean; description?: string; children?: OpField[] };
 export const DESCRIPTION_MAX = 500;
 export const OPERATIONS_MAX = 50;
 export const FIELDS_MAX = 400;
@@ -41,7 +41,8 @@ export function fieldsFromSample(json: unknown): OpField[] {
   });
 }
 
-type Schema = { $ref?: string; type?: string; properties?: Record<string, Schema>; required?: string[]; items?: Schema; maxLength?: number };
+type Schema = { $ref?: string; type?: string | string[]; nullable?: boolean; properties?: Record<string, Schema>; required?: string[]; items?: Schema; maxLength?: number };
+class UnsupportedFieldType extends Error {}
 const REF = /^#\/components\/schemas\/(.+)$/;
 function fromSchema(doc: { components?: { schemas?: Record<string, Schema> } }, s: Schema | undefined, depth: number): OpField[] {
   const resolved = (x: Schema | undefined): Schema | undefined => {
@@ -52,9 +53,16 @@ function fromSchema(doc: { components?: { schemas?: Record<string, Schema> } }, 
   if (!o?.properties || depth > 8) return [];
   return Object.entries(o.properties).map(([name, raw]) => {
     const p = resolved(raw) ?? {};
-    const type: FieldType = p.type === "integer" || p.type === "number" ? "numeric" : p.type === "boolean" ? "boolean" : p.type === "array" ? "array" : p.properties || p.type === "object" ? "object" : "string";
+    const types = Array.isArray(p.type) ? p.type : [p.type];
+    const nonNull = types.filter(t => t !== "null");
+    if (Array.isArray(p.type) && nonNull.length !== 1) {
+      throw new UnsupportedFieldType(`Choose one non-null type for the field "${name}".`);
+    }
+    const kind = nonNull[0];
+    const nullable = p.nullable === true || types.includes("null");
+    const type: FieldType = kind === "integer" || kind === "number" ? "numeric" : kind === "boolean" ? "boolean" : kind === "array" ? "array" : p.properties || kind === "object" ? "object" : "string";
     const children = type === "object" ? fromSchema(doc, p, depth + 1) : type === "array" ? fromSchema(doc, p.items, depth + 1) : [];
-    return { name, type, ...(p.maxLength ? { maxLength: p.maxLength } : {}), required: !!o.required?.includes(name), ...(children.length ? { children } : {}) };
+    return { name, type, ...(nullable ? { nullable: true } : {}), ...(p.maxLength ? { maxLength: p.maxLength } : {}), required: !!o.required?.includes(name), ...(children.length ? { children } : {}) };
   });
 }
 /** An OpenAPI 3 operation's JSON request and its 200 (or first 2xx) response as field trees, or why it can't. */
@@ -64,7 +72,12 @@ export function fieldsFromOpenApi(doc: unknown, path: string, method: string): {
   if (!op) return `This file has no ${method.toUpperCase()} ${path}.`;
   const json = (c?: Record<string, { schema?: Schema }>) => c?.["application/json"]?.schema;
   const ok = op.responses?.["200"] ?? Object.entries(op.responses ?? {}).find(([k]) => k.startsWith("2"))?.[1];
-  return { request: fromSchema(d as never, json(op.requestBody?.content), 0), response: fromSchema(d as never, json(ok?.content), 0) };
+  try {
+    return { request: fromSchema(d as never, json(op.requestBody?.content), 0), response: fromSchema(d as never, json(ok?.content), 0) };
+  } catch (error) {
+    if (error instanceof UnsupportedFieldType) return error.message;
+    throw error;
+  }
 }
 
 /** A value shown or stored masked: the first and last two characters of 7 or more, else all hidden. */

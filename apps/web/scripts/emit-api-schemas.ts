@@ -18,6 +18,7 @@ import * as auth from "@starterkit/shared/contracts/auth";
 import * as common from "@starterkit/shared/contracts/common";
 import * as dashboard from "@starterkit/shared/contracts/dashboard";
 import * as integrations from "@starterkit/shared/contracts/integrations";
+import * as mappings from "@starterkit/shared/contracts/mappings";
 import * as me from "@starterkit/shared/contracts/me";
 import * as notifications from "@starterkit/shared/contracts/notifications";
 import * as projects from "@starterkit/shared/contracts/projects";
@@ -71,7 +72,7 @@ const COMPOSED = {
 
 /** File name → file text, for every zod schema the contract modules export plus the composed ones. */
 export function apiSchemas(): Record<string, string> {
-  const named = [approvals, audit, auth, common, dashboard, integrations, notifications, me, projects, rbac, reports, spaces, users, workflows, COMPOSED].flatMap((m) => Object.entries(m));
+  const named = [approvals, audit, auth, common, dashboard, integrations, mappings, notifications, me, projects, rbac, reports, spaces, users, workflows, COMPOSED].flatMap((m) => Object.entries(m));
   const out: Record<string, string> = {};
   for (const [name, schema] of named) {
     if (!(schema instanceof z.ZodType)) continue;

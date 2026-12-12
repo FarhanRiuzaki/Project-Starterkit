@@ -458,6 +458,9 @@
         "required": {
           "type": "boolean"
         },
+        "nullable": {
+          "type": "boolean"
+        },
         "description": {
           "type": "string",
           "maxLength": 500

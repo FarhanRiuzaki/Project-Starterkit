@@ -17,6 +17,7 @@ const OpField: z.ZodType<OpFieldT> = z.lazy(() => z.strictObject({
   type: z.enum(FIELD_TYPES),
   maxLength: z.number().int().min(1).max(10000).optional(),
   required: z.boolean(),
+  nullable: z.boolean().optional(),
   /** What the spec says of the field (kept from a paste; shown, and read for auto values). */
   description: z.string().max(DESCRIPTION_MAX).optional(),
   children: z.array(OpField).max(FIELDS_MAX).optional(),
