@@ -252,7 +252,8 @@ describe("CategoryChip long labels", () => {
   it("the label truncates inside the chip, which never grows past its line", () => {
     const out = html(h(CategoryChip, { label: "A very long name that would overflow a phone", slot: 2 }));
     expect(classOf(out, "category-chip")).toEqual(expect.arrayContaining(["max-w-full", "min-w-0"]));
-    expect(out).toContain('<span class="min-w-0 truncate" title="A very long name that would overflow a phone">A very long name that would overflow a phone</span>');
+    expect(out).toContain('<span class="min-w-0 truncate" title="A very long name that would overflow a phone">');
+    expect(out.replace(/<[^>]*>/g, "")).toBe("A very long name that would overflow a phone");
   });
 });
 

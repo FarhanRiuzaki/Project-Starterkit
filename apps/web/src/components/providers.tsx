@@ -16,7 +16,7 @@ export function Providers({ children, nonce }: { children: React.ReactNode; nonc
     <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange nonce={nonce}>
       <TooltipProvider>
         {children}
-        <Toaster richColors />
+        <Toaster />
       </TooltipProvider>
     </ThemeProvider>
   );

@@ -1,0 +1,76 @@
+diff --git a/dist/index.js b/dist/index.js
+index 394dbc2272f43b84642b0f9d5cc7eb1eacb0ffb3..f752bc57d1cfb84bda80312c93956353d7c4b9f1 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -1105,7 +1105,7 @@ const Toaster = /*#__PURE__*/ React__default.default.forwardRef(function Toaster
+     ]);
+     React__default.default.useEffect(()=>{
+         // Ensure expanded is always false when no toasts are present / only one left
+-        if (toasts.length <= 1) {
++        if (toasts.length <= 1 && !isFocusWithinRef.current) {
+             setExpanded(false);
+         }
+     }, [
+@@ -1178,6 +1178,7 @@ const Toaster = /*#__PURE__*/ React__default.default.forwardRef(function Toaster
+             onBlur: (event)=>{
+                 if (isFocusWithinRef.current && !event.currentTarget.contains(event.relatedTarget)) {
+                     isFocusWithinRef.current = false;
++                    if (!event.currentTarget.matches(':hover')) setExpanded(false);
+                     if (lastFocusedElementRef.current) {
+                         lastFocusedElementRef.current.focus({
+                             preventScroll: true
+@@ -1189,6 +1190,7 @@ const Toaster = /*#__PURE__*/ React__default.default.forwardRef(function Toaster
+             onFocus: (event)=>{
+                 const isNotDismissible = event.target instanceof HTMLElement && event.target.dataset.dismissible === 'false';
+                 if (isNotDismissible) return;
++                setExpanded(true);
+                 if (!isFocusWithinRef.current) {
+                     isFocusWithinRef.current = true;
+                     lastFocusedElementRef.current = event.relatedTarget;
+@@ -1198,7 +1200,7 @@ const Toaster = /*#__PURE__*/ React__default.default.forwardRef(function Toaster
+             onMouseMove: ()=>setExpanded(true),
+             onMouseLeave: ()=>{
+                 // Avoid setting expanded to false when interacting with a toast, e.g. swiping
+-                if (!interacting) {
++                if (!interacting && !isFocusWithinRef.current) {
+                     setExpanded(false);
+                 }
+             },
+diff --git a/dist/index.mjs b/dist/index.mjs
+index c124f821a68f7070647a5a04441d0caa53689662..5f00103f4957dcef11073d02653ca42a24b24810 100644
+--- a/dist/index.mjs
++++ b/dist/index.mjs
+@@ -1098,7 +1098,7 @@ const Toaster = /*#__PURE__*/ React.forwardRef(function Toaster(props, ref) {
+     ]);
+     React.useEffect(()=>{
+         // Ensure expanded is always false when no toasts are present / only one left
+-        if (toasts.length <= 1) {
++        if (toasts.length <= 1 && !isFocusWithinRef.current) {
+             setExpanded(false);
+         }
+     }, [
+@@ -1171,6 +1171,7 @@ const Toaster = /*#__PURE__*/ React.forwardRef(function Toaster(props, ref) {
+             onBlur: (event)=>{
+                 if (isFocusWithinRef.current && !event.currentTarget.contains(event.relatedTarget)) {
+                     isFocusWithinRef.current = false;
++                    if (!event.currentTarget.matches(':hover')) setExpanded(false);
+                     if (lastFocusedElementRef.current) {
+                         lastFocusedElementRef.current.focus({
+                             preventScroll: true
+@@ -1182,6 +1183,7 @@ const Toaster = /*#__PURE__*/ React.forwardRef(function Toaster(props, ref) {
+             onFocus: (event)=>{
+                 const isNotDismissible = event.target instanceof HTMLElement && event.target.dataset.dismissible === 'false';
+                 if (isNotDismissible) return;
++                setExpanded(true);
+                 if (!isFocusWithinRef.current) {
+                     isFocusWithinRef.current = true;
+                     lastFocusedElementRef.current = event.relatedTarget;
+@@ -1191,7 +1193,7 @@ const Toaster = /*#__PURE__*/ React.forwardRef(function Toaster(props, ref) {
+             onMouseMove: ()=>setExpanded(true),
+             onMouseLeave: ()=>{
+                 // Avoid setting expanded to false when interacting with a toast, e.g. swiping
+-                if (!interacting) {
++                if (!interacting && !isFocusWithinRef.current) {
+                     setExpanded(false);
+                 }
+             },

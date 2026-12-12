@@ -4,13 +4,11 @@ import { useReportNavigation, useReportSpaceId } from "./use-report-navigation";
 import { Kbd } from "@starterkit/ui/ds/kbd";
 import { Brand } from "@starterkit/ui/ds";
 import { cn } from "@starterkit/ui/lib/cn";
-import { Icon } from "@starterkit/ui/ui/icon";
-import { SidebarCollapseIcon, SidebarExpandIcon } from "@starterkit/ui/ui/icons";
 import { ScrollArea } from "@starterkit/ui/ui/scroll-area";
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { type ReactNode, useCallback, useEffect, useRef } from "react";
+import { type ReactNode, useCallback } from "react";
 import type { Page } from "@starterkit/shared/contracts/common";
 import { api } from "@/lib/client/api";
 import { useAuth } from "@/lib/client/auth-context";
@@ -71,36 +69,21 @@ export function Sidebar({ mark, wordmark, space }: { mark: ReactNode; wordmark: 
   const path = usePathname();
   const sp = useSearchParams();
   const { perms, showcase } = useAuth();
-  const { prefs, update } = usePrefs();
+  const { prefs } = usePrefs();
   const navHref = useNavHref();
   const reports = useReportNavigation();
   const sections = navFor(perms, useNoSpace(), showcase, reports);
   const collapsed = prefs.sidebar === "collapsed";
-  // The toggle swaps between two buttons, so the pressed one unmounts; hand keyboard focus to its counterpart.
-  const toggleRef = useRef<HTMLButtonElement>(null);
-  const toggled = useRef(false);
-  useEffect(() => {
-    if (!toggled.current) return;
-    toggled.current = false;
-    toggleRef.current?.focus();
-  }, [collapsed]);
-  const toggle = (sidebar: "collapsed" | "expanded") => { toggled.current = true; update({ sidebar }); };
   // Labels keep `hidden` in the rail (never animated out); on expand they fade in as the width opens.
   const label = (cls: string) => (collapsed ? "hidden" : cn(cls, "animate-reveal-in"));
   // The rail (below 1280 px, or collapsed): every control is a centred 36 px square; expanded, a full-width row.
   const square = collapsed ? "mx-auto size-9" : "max-xl:mx-auto max-xl:size-9";
   return (
-    <aside data-print="hide" aria-label="Main navigation" className={cn("animate-shell-side motion-safe:transition-sidebar sticky top-0 flex h-svh w-16 shrink-0 flex-col px-3 py-4 max-md:hidden", !collapsed && "xl:w-62")}>
+    <aside id="app-sidebar" data-print="hide" aria-label="Main navigation" className={cn("animate-shell-side motion-safe:transition-sidebar sticky top-0 flex h-svh w-16 shrink-0 flex-col px-3 py-4 max-md:hidden", !collapsed && "xl:w-62")}>
       <div className={cn("flex h-9 items-center justify-center px-1.5", !collapsed && "xl:justify-start")}>
         {/* Below 1280 px the sidebar is always the rail, so the expanded slot keeps the mark until xl. */}
         <Brand collapsed={collapsed} mark={mark}
           wordmark={<><span className="contents xl:hidden">{mark}</span><span className="hidden xl:contents">{wordmark}</span></>} />
-        {!collapsed && (
-          <button ref={toggleRef} type="button" onClick={() => toggle("collapsed")} aria-label="Collapse sidebar" aria-expanded="true"
-            className="ml-auto hidden size-8 shrink-0 cursor-pointer place-items-center rounded-md text-fg-3 hover:bg-tray hover:text-fg xl:inline-grid">
-            <Icon icon={SidebarCollapseIcon} className="size-4" />
-          </button>
-        )}
       </div>
       {space && <div className="mt-3">{space}</div>}
       <div aria-hidden="true" className="mx-1.5 mt-3 border-t border-line" />
@@ -153,13 +136,6 @@ export function Sidebar({ mark, wordmark, space }: { mark: ReactNode; wordmark: 
       </nav>
       <div className="grid gap-2 border-t border-line pt-3">
         <AccountMenu compact={collapsed} />
-        {collapsed && (
-          // The rail is wide enough for the logo only, so the expand toggle sits at the bottom (≥ 1280 only).
-          <button ref={toggleRef} type="button" onClick={() => toggle("expanded")} aria-label="Expand sidebar" aria-expanded="false"
-            className="hidden h-9 cursor-pointer place-items-center rounded-md text-fg-3 hover:bg-tray hover:text-fg xl:grid">
-            <Icon icon={SidebarExpandIcon} className="size-4" />
-          </button>
-        )}
       </div>
     </aside>
   );

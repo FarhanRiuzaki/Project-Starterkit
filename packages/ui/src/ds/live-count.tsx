@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { badgeStyles } from "../ui/badge";
 import { cn } from "../lib/cn";
 import { usePrefersReducedMotion } from "../motion/reduced-motion";
 import { EASE, tweenDuration } from "../motion/tokens";
@@ -43,7 +44,7 @@ export function LiveCountBadge({ value, format, tone = "neutral", title, classNa
   return (
     <span key={n} data-slot="live-count" aria-hidden="true" title={title} className={cn("inline-flex", n ? "animate-pop" : "animate-fade", className)}>
       {/* CountBadge's pill (ds/badges), drawn here so the shell loads no chip code */}
-      <span data-slot="count-badge" className={cn("inline-flex h-4.5 min-w-4.5 shrink-0 items-center justify-center rounded-full px-1.5 text-label tabular", TONE[tone])}>{format(n ? shown : value)}</span>
+      <span data-slot="count-badge" className={cn(badgeStyles({ size: "sm" }), "min-w-4.5 tabular", TONE[tone])}>{format(n ? shown : value)}</span>
     </span>
   );
 }

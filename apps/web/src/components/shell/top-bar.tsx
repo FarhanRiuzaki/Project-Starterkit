@@ -4,11 +4,13 @@ import { TimeControls } from "./time-controls";
 import { ToolbarProvider } from "@starterkit/ui/ds/toolbar-context";
 import { cn } from "@starterkit/ui/lib/cn";
 import { Icon } from "@starterkit/ui/ui/icon";
-import { SearchIcon } from "@starterkit/ui/ui/icons";
+import { SearchIcon, SidebarCollapseIcon, SidebarExpandIcon } from "@starterkit/ui/ui/icons";
+import { Button } from "@starterkit/ui/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@starterkit/ui/ui/tooltip";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { useAuth } from "@/lib/client/auth-context";
+import { usePrefs } from "@/lib/client/prefs-context";
 import { useTrail } from "@/lib/client/crumb-trail";
 import { crumbs, isSubPage } from "@/lib/shared/nav";
 import { refreshScope } from "@/lib/shared/time-controls";
@@ -29,6 +31,9 @@ export function ListToolbarProvider({ children }: { children: ReactNode }) {
 export function TopBar({ mark, wordmark, space, notifications }: { mark: ReactNode; wordmark: ReactNode; space?: ReactNode; notifications?: ReactNode }) {
   const path = usePathname();
   const { perms, showcase } = useAuth();
+  const { prefs, update } = usePrefs();
+  const collapsed = prefs.sidebar === "collapsed";
+  const sidebarLabel = collapsed ? "Expand sidebar" : "Collapse sidebar";
   const navHref = useNavHref();
   const list = crumbs(path, perms, showcase);
   const sub = isSubPage(path);
@@ -41,6 +46,16 @@ export function TopBar({ mark, wordmark, space, notifications }: { mark: ReactNo
     <div data-shell-header data-time-controls={headerTime ? "visible" : undefined} data-print="hide" className="flex min-h-14 shrink-0 flex-wrap items-center gap-3 border-b border-line px-6 max-md:sticky max-md:top-0 max-md:z-30 max-md:gap-x-2 max-md:gap-y-0 max-md:min-h-(--topbar-h) max-md:bg-sheet max-md:px-3 max-md:pt-safe">
       <MobileNav wordmark={wordmark} space={space} />
       <span className="contents md:hidden">{mark}</span>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Button type="button" variant="ghost" size="icon" className="hidden xl:inline-flex" data-slot="sidebar-toggle"
+            aria-label={sidebarLabel} aria-expanded={!collapsed} aria-controls="app-sidebar"
+            onClick={() => update({ sidebar: collapsed ? "expanded" : "collapsed" })}>
+            <Icon icon={collapsed ? SidebarExpandIcon : SidebarCollapseIcon} className="size-4" />
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent side="bottom">{sidebarLabel}</TooltipContent>
+      </Tooltip>
       {/* A route without crumbs keeps the spacer but no empty landmark. */}
       {list.length === 0 ? <div className="flex-1" /> : <nav aria-label="Breadcrumb" className="min-w-0 flex-1 max-md:min-h-14 max-md:content-center">
         <CrumbList items={[...list, ...(sub ? trail : [])]} sub={sub} navHref={view ? (href) => (href === list[0]!.href ? view : navHref(href)) : navHref} />

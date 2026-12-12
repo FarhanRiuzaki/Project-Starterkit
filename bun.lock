@@ -119,6 +119,9 @@
       },
     },
   },
+  "patchedDependencies": {
+    "sonner@2.0.8": "patches/sonner@2.0.8.patch",
+  },
   "overrides": {
     "@esbuild-kit/core-utils": {
       "esbuild": "0.25.12",

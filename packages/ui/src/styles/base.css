@@ -632,3 +632,13 @@ details[open]::details-content { block-size: auto; opacity: 1; }
   [data-notification-ringing="true"] { transform-origin: 50% 15%; animation: notification-ring var(--dur-flash) var(--ease-out) infinite; }
 }
 [data-motion-preview="reduced"] [data-notification-ringing] { animation: none !important; }
+
+/* Sonner's unstyled mode still supplies dark description/close colours and only hides styled stack contents.
+   Keep the shared toast on our surfaces in both themes while preserving its native positioning and animation. */
+.toaster[data-sonner-toaster] [data-sonner-toast][data-styled="false"] [data-description] { color: var(--fg-2); }
+.toaster[data-sonner-toaster] [data-sonner-toast][data-styled="false"] [data-close-button] { background: transparent; color: var(--fg-2); border-color: transparent; }
+.toaster[data-sonner-toaster] [data-sonner-toast][data-styled="false"] [data-close-button]:hover { background: var(--tray); color: var(--fg); }
+.toaster[data-sonner-toaster] [data-sonner-toast][data-expanded="false"][data-front="false"] > * { opacity: 0; }
+
+/* Filter Menu group headers follow the DS reference: an open group is quiet at rest, highlighted on interaction. */
+[data-slot="filter-menu"] [data-filter-group-trigger][data-variant="ghost"][aria-expanded="true"]:not(:hover):not(:focus-visible) { background-color: transparent; color: var(--fg); }

@@ -76,7 +76,22 @@ function PageSwap({ routeKey, reduced, children }: { routeKey: string; reduced: 
   );
 }
 
+function PresentBadgeText({ children }: { children: ReactNode }) {
+  const present = useIsPresent();
+  return <span aria-hidden={!present || undefined}>{children}</span>;
+}
+
+function BadgeLabel({ labelKey, reduced, children }: { labelKey: string; reduced: boolean; children: ReactNode }) {
+  return <Scope><AnimatePresence initial={false} mode="popLayout">
+    <m.span key={labelKey} className="inline-block" layout={reduced ? false : "size"}
+      initial={{ opacity: 0, y: reduced ? 0 : SHIFT_ENTER }} animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, y: reduced ? 0 : -SHIFT_ENTER, transition: { duration: reduced ? DUR.instant : DUR.exit } }}
+      transition={reduced ? { duration: DUR.instant } : SPRING_INDICATOR}><PresentBadgeText>{children}</PresentBadgeText></m.span>
+  </AnimatePresence></Scope>;
+}
+
 export const kit: MotionKit = {
+  BadgeLabel,
   Indicator,
   PageSwap,
   tween({ from, to, seconds, onUpdate }) {

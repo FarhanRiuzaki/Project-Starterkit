@@ -58,8 +58,8 @@ export default defineConfig({
   use: { baseURL: `http://localhost:${PORT}`, trace: "retain-on-failure" },
   projects: [
     { name: "desktop", use: { viewport: { width: 1440, height: 900 } } },
-    { name: "tablet", testMatch: /(?:^|\/)(responsive|responsive-data|a11y|palette-keyboard|approval-decision|list-toolbar|list-history|scope-labels|space-access|approvals-queue|density-text|detail-composition|wave1-a11y|notifications|audit-readable|editor-foundations|reports)\.spec\.ts/, use: { viewport: { width: 834, height: 1112 } } },
-    { name: "mobile", testMatch: /(?:^|\/)(responsive|responsive-data|a11y|palette-keyboard|no-flicker|ds|reauth|approval-decision|list-toolbar|list-history|scope-labels|space-access|approvals-queue|density-text|detail-composition|wave1-a11y|notifications|audit-readable|editor-foundations|reports)\.spec\.ts/, use: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 3 } },
+    { name: "tablet", testMatch: /(?:^|\/)(responsive|responsive-data|a11y|palette-keyboard|approval-decision|list-toolbar|list-history|scope-labels|space-access|approvals-queue|density-text|detail-composition|wave1-a11y|notifications|audit-readable|editor-foundations|reports|global-feedback|filter-menu)\.spec\.ts/, use: { viewport: { width: 834, height: 1112 } } },
+    { name: "mobile", testMatch: /(?:^|\/)(responsive|responsive-data|a11y|palette-keyboard|no-flicker|ds|reauth|approval-decision|list-toolbar|list-history|scope-labels|space-access|approvals-queue|density-text|detail-composition|wave1-a11y|notifications|audit-readable|editor-foundations|reports|global-feedback|filter-menu)\.spec\.ts/, use: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 3 } },
   ],
   webServer: [
     {

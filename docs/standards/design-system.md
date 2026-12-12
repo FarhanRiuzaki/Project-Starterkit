@@ -333,7 +333,7 @@ under about 24 px tall, sits one step down. The exceptions made for the new scal
 |---|---|---|
 | Segments, the thumb and the shared indicator of `Segmented` and default `Tabs` | `--radius-sm` (was md) | the track is 10 px with 2 px padding: 10 − 2 = 8, so 10 would be rounder than the track allows (`ds/segmented.tsx`, `ui/tabs.tsx`; `markup.test.ts` "Segmented: the track keeps its 1 px box…") |
 | A button inside a `--radius-md` field: number steppers, the password toggle, the date picker's calendar button | `--radius-sm`, set in `base.css` | nested in a 10 px field (`tokens.test.ts` "a button nested in a field sits one radius step under it") |
-| `StatusChip wrap` (the multi-line chip, 22 px minimum) | `--radius-lg` (was xl) | a small element (`ds/status-chip.tsx`) |
+| `StatusChip wrap` (the multi-line chip, 20 px minimum) | full pill | shared badge foundation (`ds/status-chip.tsx`) |
 | The collapsed filter rail (48 px wide) | `--radius-lg` (was xl) | 20 px on a 48 px wide box is close to a full pill at 24 px (`ds/filter-panel.tsx`) |
 | `Notice` and the sign-in form error (one line = 40 px) | `--radius-md` (was lg) | 16 px on a 40 px box leaves 8 px straight and reads as a pill (seen on the /ds/data baseline; `ds/notice.tsx`, `features/auth/auth-card.tsx`) |
 | The time range's error bubble (26 px) | `--radius-sm` (was md) | a small element: 10 px on 26 px is close to a pill (`ds/date-range-control.tsx`) |
@@ -524,7 +524,7 @@ highlight:
 │ (RW) Profile       ▾ │
 ```
 
-The top navbar holds the breadcrumb, applicable custom date range/refresh controls and search (⌘K anywhere). Account, profile, theme, palette and density live in the sidebar footer (inside the navigation drawer on phones). Date controls appear only on Dashboard and audit logs; refresh appears only on live-data modules. Forms and other modules without live data hide both controls. Shared Calendar/DatePicker and RefreshControl use custom popovers/menus. The range picker has a calendar quick-select segment, a Show dates summary and separate Absolute / Relative / Now endpoint editors. Quick select includes amount/unit, common and recent ranges, and Refresh every; precise ranges apply as one draft. Header range arrows, date trigger, refresh group and search share a 32 px drawn height and vertical alignment; touch targets remain at least 44 px. Submenu trunks connect with curved elbows and stop at the last child. Route tabs use grey active fill. Login artwork covers the entire page without a frame.
+The top navbar holds the breadcrumb, applicable custom date range/refresh controls and search (⌘K anywhere). From 1280 px, one persistent expand/collapse sidebar button sits immediately before the breadcrumb icon/title in this navbar; there is no sidebar-header or sidebar-footer toggle. The same button retains keyboard focus as its state changes, and the preference still persists in the viewer cookie. Below 1280 px the fixed rail/mobile drawer behavior remains. Account, profile, theme, palette and density live in the sidebar footer (inside the navigation drawer on phones). Date controls appear only on Dashboard and audit logs; refresh appears only on live-data modules. Forms and other modules without live data hide both controls. Shared Calendar/DatePicker and RefreshControl use custom popovers/menus. The range picker has a calendar quick-select segment, a Show dates summary and separate Absolute / Relative / Now endpoint editors. Quick select includes amount/unit, common and recent ranges, and Refresh every; precise ranges apply as one draft. Header range arrows, date trigger, refresh group and search share a 32 px drawn height and vertical alignment; touch targets remain at least 44 px. Submenu trunks connect with curved elbows and stop at the last child. Route tabs use grey active fill. Login artwork covers the entire page without a frame.
 
 Phone (below 768 px): the sidebar is not shown. The top bar holds the menu button ("Open navigation", 32 px), the logo
 mark, the nav page's name as its title and search as a 32 px icon button. Account and theme stay in the drawer footer. Applicable time controls occupy a second row. The menu button opens the same sections in a drawer from the left (`Drawer`, `packages/ui/src/ui/drawer.tsx`:
@@ -696,6 +696,17 @@ Nested design system demos without a local PageHeader (`/ds/data`) use their own
 cannot cover row actions. Expansion320 adds no further gutter/reflow; desktop is nonmodal without scrim/inert/trap.
 Expanded header stays fixed, body scrolls, bottom clearance16. Saved views, Columns and Export stay in the Panel toolbar.
 
+The expanded menu follows the **Filter Menu shown on DS Forms** (`affect/filter-menu`): tray around an inset card,
+quiet group headings with a left chevron, available-option count beside the label, selected count at the right. Selected chips appear only in the results strip, not again inside the menu. `ds/filter-menu.tsx` (`FilterMenuFrame`) adapts this composition to the existing
+server-backed `FilterChecks`/`FilterGroup` controls; the vendored source stays unchanged. This retains paged/searchable
+options, facet counts, missing selected values, retry and the selection cap instead of reducing them to a static menu.
+The application version uses starterkit tokens, full-pill filter chips and action-colour count badges. Hover/focus
+highlights an option row; an open group stays quiet at rest. Group height/chevron/opacity transitions use motion tokens,
+with no spatial transitions under reduced motion. Closed groups are inert and hidden from assistive technology.
+Arrow Up/Down and Home/End navigate visible group headings/options; Left closes and returns to its heading, Right opens.
+Native Tab and text-field editing remain available. Keyboard hints sit in the tray on fine-pointer devices. The results-strip remove action keeps its existing search focus behavior; unchecking an option removes it without closing the menu. The same frame is used in the desktop overlay and phone sheet.
+
+
 Scroll bounds protect visible PageHeader: max(16, content.top, visiblePageHeader.bottom). Stable CSS inline sticky rail
 in its owning first-surface wrapper is accepted; naturally offscreen content is never hoisted over earlier sections.
 Pointer events belong only to visible controls, not the transparent lane. Keyboard focus may scroll its own surface
@@ -785,12 +796,21 @@ every table and `DataTable` has it; decoration only (`aria-hidden`): the scroll 
 (`table.test.ts` "wider than its box …")
 
 ### 5.8 Chips & badges
-- **StatusChip** (glossary states only): 22 px, radius full, padding 0 8 0 6, 1 px `--line`, `--card` bg, 12 px state
-  icon/shape in the mark colour + label in the ink colour (`label`). Strong variant (tables with many rows): soft bg,
-  no border. Always with tooltip description from `packages/ui/src/lib/status.ts`.
-- **Category chip** (role, team, event type): 22 px, radius 6, padding 0 8, soft tint of its categorical slot
+- **Shared badge foundation** (`ui/badge.tsx`): full pills, 18 / 20 / 24 px (`sm` / `md` / `lg`), label typography,
+  soft / outline / solid variants. The [UI Stacks badge](https://uistacks.dev/components/badge) supplies the visual and
+  interaction reference; colours, sizes and motion come from starterkit tokens. Neutral, accent, success, warning
+  and danger tones use existing semantic inks and surfaces. App statuses still use the branded meaning map below.
+- **StatusChip** (glossary states only): 20 px full pill, soft fill by default, 6 px distinct state shape and ink label.
+  `variant="outline"` uses the card surface and a subtle status ring; `variant="solid"` uses status ink as the fill.
+  The legacy `strong` prop remains compatible with soft badges. Pending uses a 12 px spinner. Tooltip descriptions,
+  table legends, focus handling and status meanings are unchanged. Wrapping chips grow from a 20 px minimum.
+- **Category chip** (role, team, event type): 20 px full pill, padding 0 8, soft tint of its categorical slot
   (10 % on card) with text in `--fg` (never the series colour, per text-token rule) and a 6 px slot-colour dot.
   `slot="neutral"` (inset fill, `--fg-4` dot) is the plain, lowest member of a set (Viewer).
+- **Label transitions**: no entry animation on first render; a changed word slides up/out and the new label enters
+  from below using the deferred motion layer. Exiting text is hidden from assistive technology. Reduced motion uses
+  a short fade without translation or layout spring. Digit-only updates stay in place; LiveCount keeps its existing
+  number animation. Background/ink transitions use `DUR.fast`. `/ds/components` includes the interactive examples.
 - **Status tones** (`apps/web/src/lib/shared/categories.ts` `STATUS_TONE`): every status, state or result chip is a
   StatusChip whose tone comes from one map, by the status's meaning, through `statusTone(meaning)` or
   `statusChip(meaning, label)`: success / healthy / active / live / published / done / on / set / ready → **green**
@@ -820,6 +840,21 @@ every table and `DataTable` has it; decoration only (`aria-hidden`): the scroll 
 - **Count badge**: 18 px pill, `--tray` (in tray: `--card`), `label` fg-2, tabular.
 - **Result chip** (sign-in Success / Failed, a pass / fail, a try's Answered / Refused): a StatusChip by meaning, as
   any status (no longer the slot 1 / slot 2 dots).
+
+#### Global result toasts
+The [UI Stacks toast](https://uistacks.dev/components/toast) is the visual and interaction reference: a raised neutral
+card, semantic leading icon, title/description, close button inside the upper-right corner, and an optional pill
+shaped action below the text. `ui/sonner.tsx` supplies the one global renderer, using starterkit surface, border,
+shadow, type and button tokens in both themes. No feature supplies its own toast style.
+
+Use `toast` from `ui/toast`: default, success, info, warning, error, loading and promise. Promise results replace the
+loading toast in place. Messages wait for the lazy renderer to subscribe; the underlying library is loaded once.
+The default lifetime is 4 seconds, three cards visible; Undo stays 8 seconds. Hover or keyboard focus expands the
+stack and pauses its remaining lifetime, which resumes when interaction leaves. Close and horizontal swipe dismiss.
+Sonner owns stack, swipe and promise animations, including its reduced-motion rules; never remove its positioning
+transforms. `patches/sonner@2.0.8.patch` fixes keyboard focus parity with hover in both distributed module formats;
+recheck/remove it when upgrading Sonner. Docker installs copy this patch before the frozen install.
+`global-feedback.spec.ts` covers focus beyond the lifetime, loading-to-result identity, Undo, themes and viewports.
 
 ### 5.9 Segmented control, tabs
 - Segmented: track `--tray` without a visible line (its 1 px border is transparent, set in `base.css` on
@@ -1285,7 +1320,7 @@ tokens from `packages/ui/src/motion/tokens.ts` (`DUR.*`, `STAGGER`, `EASE`), nev
 | Tooltip | CSS | `OVERLAY_MOTION.tooltip`: `DUR.instant` in and out | Fade only |
 | Toast | CSS | sonner's own 400 ms (not a token) | None: sonner keeps its own reduced rule (no transform override, so stacked toasts keep their transform) |
 | Badge pop | CSS | `DUR.pop`; only when a count or tone changed (count badges in tables and tiles pop on change only) | Fade only, `DUR.instant` |
-| Chip change | CSS | `DUR.fast`; `background-color` | Instant swap |
+| Chip change | CSS + deferred Motion | `DUR.fast` colour; `SHIFT_ENTER`, `SPRING_INDICATOR`, `DUR.exit` label slide/size | `DUR.instant` fade, no translation/layout spring |
 | New row | CSS | `DUR.flash`; `background-color`; rows arriving after first load, never on load, paging, filter or query change | None |
 | Number tween | Motion | `tweenDuration(...)` to `DUR.tween`; duration-based; `SPRING_SOFT` is exported for new uses only | Instant swap |
 | Indicator | Motion | `DUR.slow` (`SPRING_INDICATOR`); segmented thumb, tab underline | Jumps, fades only |
@@ -1490,4 +1525,4 @@ the new page is ready and crossfades. Back from the app (back-forward cache) dro
 
 Shell menerima slot notifikasi dari layout, sesudah search, sehingga tidak mengimpor feature. Tombol tetap terlihat ketika inbox kosong, ukuran visual 32 px sama dengan kontrol header lain, hit area coarse-pointer 44 px dari base.css, badge jumlah unread maksimum `99+`. Hanya ikon yang berayun dengan token motion ketika unread > 0; badge diam. Reduced motion dan preferensi Pause bell motion mematikan ayunan. Membuka panel tidak menandai item sebagai read. Panel memakai Popover bersama, state unread/all/archived, paging, tindakan read/unread/archive/restore, error + retry, dan empty state. Warna serta ukuran mengikuti token light/dark; status tidak disampaikan lewat warna saja.
 
-Audit memakai `Segmented` untuk Comparison/JSON, perbandingan responsif dari snapshot generik, dan `JsonView` memakai token kode SqlEditor. Notification filter memakai `Segmented`, empty/error memakai `EmptyState`/`ErrorState`, dan motion memakai `Switch`. Tidak ada override kontrol menjadi 44 px pada desktop; touch target ditangani fondasi bersama.
+Audit memakai `Segmented` untuk Comparison/JSON, perbandingan responsif dari snapshot generik, dan `JsonView` memakai token kode SqlEditor. Notification filter memakai `Tabs` varian line (All, Unread dengan count, Archived), default All. Susunan panel mengacu pada [UI Stacks notification center](https://uistacks.dev/components/notification-center), dibangun memakai primitive starterkit: Popover selebar 28 rem yang dibatasi viewport, header dan footer tetap terjangkau, daftar scroll-quiet, kelompok Today/Earlier menurut zona waktu aplikasi. Baris memakai ikon kategori dari vocabulary bersama, judul, body, modul/kategori/space dan waktu; klik baris membuka tujuan sambil menandai read. Dot unread bertransisi opacity menjadi check; aksi read/unread dan archive/restore tetap tersedia untuk keyboard dan touch. Setelah baris hilang, fokus kembali ke baris berikut atau tab aktif. Footer Notification settings membuka Switch animasi; empty/error memakai EmptyState/ErrorState dan loading memakai Skeleton tertunda. Keputusan approval tetap di halaman detail. Tidak ada override kontrol menjadi 44 px pada desktop; touch target ditangani fondasi bersama.

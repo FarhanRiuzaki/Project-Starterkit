@@ -7,6 +7,7 @@ FROM oven/bun:1.4.3 AS deps
 WORKDIR /app
 # Every workspace manifest, so the frozen lockfile matches; only the API's production dependencies are installed.
 COPY package.json bun.lock ./
+COPY patches patches
 COPY apps/api/package.json apps/api/
 COPY apps/web/package.json apps/web/
 COPY packages/shared/package.json packages/shared/

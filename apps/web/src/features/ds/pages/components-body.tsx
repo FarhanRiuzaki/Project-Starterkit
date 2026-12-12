@@ -6,6 +6,7 @@ import {
 } from "@starterkit/ui/ds";
 import { HEALTH, type Health, toStatusTone } from "@starterkit/ui/lib/status";
 import { Reveal } from "@starterkit/ui/motion";
+import { Badge } from "@starterkit/ui/ui/badge";
 import { Button } from "@starterkit/ui/ui/button";
 import { Icon } from "@starterkit/ui/ui/icon";
 import { AddIcon, CloseIcon, EditIcon, ErrorIcon, ExportIcon, InfoIcon, RefreshIcon, RemoveIcon, SuccessIcon, UsersIcon, WarningIcon } from "@starterkit/ui/ui/icons";
@@ -75,7 +76,8 @@ export function ComponentsSections() {
         </Panel>
         <Panel title="Chips, badges and tabs" className="col-span-12 md:col-span-6">
           <div className="grid gap-4">
-            <div className="flex flex-wrap gap-2">{HEALTHS.map((h) => <StatusChip key={h} health={toStatusTone(h)} label={HEALTH[h].label} description={HEALTH[h].description} />)}<StatusChip health={toStatusTone("progress")} label="Starting" pending /></div>
+            <BadgeExamples />
+            <div className="flex flex-wrap gap-2">{HEALTHS.map((h) => <StatusChip key={h} health={toStatusTone(h)} label={HEALTH[h].label} description={HEALTH[h].description} variant="outline" />)}<StatusChip health={toStatusTone("progress")} label="Starting" pending /></div>
             <div className="flex flex-wrap gap-2" data-status-static="">{HEALTHS.map((h) => <StatusChip key={h} health={toStatusTone(h)} label={HEALTH[h].label} strong />)}</div>
             {/* StatusGlyph: a status as an icon alone where a chip doesn't fit (a dense cell); its words in the tooltip and accessible name */}
             <div className="flex flex-wrap items-center gap-2">
@@ -249,4 +251,21 @@ function FullScreenSample() {
       )}
     </Panel>
   );
+}
+
+/** All badge treatments share the same pill; numbers update in place, words slide when changed. */
+function BadgeExamples() {
+  const [step, setStep] = useState(0);
+  const states = [{ tone: "neutral", label: "Draft" }, { tone: "accent", label: "In review" }, { tone: "success", label: "Published" }] as const;
+  const current = states[step % states.length]!;
+  return <div className="grid gap-3" data-slot="badge-examples">
+    <div className="flex flex-wrap items-center gap-3">
+      <Badge tone={current.tone} dot live>{current.label}</Badge>
+      <Button variant="secondary" size="sm" onClick={() => setStep(step + 1)}>Change badge label</Button>
+    </div>
+    {(["soft", "outline", "solid"] as const).map(variant => <div key={variant} className="flex flex-wrap items-center gap-2" aria-label={`${variant} badges`}>
+      <Badge variant={variant} dot>Draft</Badge><Badge tone="accent" variant={variant} dot>In review</Badge><Badge tone="success" variant={variant} dot>Published</Badge><Badge tone="warning" variant={variant} dot>Needs attention</Badge><Badge tone="danger" variant={variant} dot>Failed</Badge>
+    </div>)}
+    <div className="flex flex-wrap items-center gap-2"><Badge size="sm">Small</Badge><Badge>Medium</Badge><Badge size="lg">Large</Badge><CountBadge>{step + 1}</CountBadge></div>
+  </div>;
 }

@@ -1,13 +1,14 @@
+import { BadgeLabel } from "../motion/badge-label";
 import type { ReactNode } from "react";
 import { Icon } from "../ui/icon";
 import { CloseIcon } from "../ui/icons";
+import { badgeStyles, type BadgeSize, type BadgeVariant } from "../ui/badge";
 import { cn } from "../lib/cn";
 
 /** Count badge (spec §5.8): 18 px pill, --tray (on a tray: --card), label fg-2, tabular. Counts only, never words. */
-export function CountBadge({ children, inTray, className }: { children: ReactNode; inTray?: boolean; className?: string }) {
+export function CountBadge({ children, inTray, className, variant = "soft", size = "sm" }: { children: ReactNode; inTray?: boolean; className?: string; variant?: BadgeVariant; size?: BadgeSize }) {
   return (
-    <span data-slot="count-badge" className={cn("inline-flex h-4.5 min-w-4.5 shrink-0 items-center justify-center rounded-full px-1.5 text-label text-fg-2 tabular",
-      inTray ? "bg-card" : "bg-tray", className)}>{children}</span>
+    <span data-slot="count-badge" className={cn(badgeStyles({ variant, size }), "min-w-4.5 tabular", inTray && variant === "soft" && "bg-card", className)}>{children}</span>
   );
 }
 
@@ -37,8 +38,8 @@ export const categoryColor = (slot: CategorySlot): string =>
  */
 export function CategoryChip({ label, slot, className, children }: { label: string; slot: CategorySlot; className?: string; children?: ReactNode }) {
   return (
-    <span data-slot="category-chip" className={cn("inline-flex h-5.5 max-w-full min-w-0 items-center gap-1.5 rounded-sm px-2 text-label whitespace-nowrap text-fg", SLOT_BG[slot], className)}>
-      <span aria-hidden="true" className={cn("size-1.5 shrink-0 rounded-full", SLOT_DOT[slot])} /><span className="min-w-0 truncate" title={label}>{label}</span>{children}
+    <span data-slot="category-chip" className={cn("inline-flex h-5 max-w-full min-w-0 items-center gap-1 rounded-full px-2 text-label whitespace-nowrap text-fg transition-[background-color,color] duration-(--dur-fast)", SLOT_BG[slot], className)}>
+      <span aria-hidden="true" className={cn("size-1.5 shrink-0 rounded-full", SLOT_DOT[slot])} /><span className="min-w-0 truncate" title={label}><BadgeLabel>{label}</BadgeLabel></span>{children}
     </span>
   );
 }
@@ -49,7 +50,7 @@ export function CategoryChip({ label, slot, className, children }: { label: stri
  */
 export function FilterChip({ children, onRemove, removeLabel, monospace = true, disabled }: { children: ReactNode; onRemove: () => void; removeLabel: string; monospace?: boolean; disabled?: boolean }) {
   return (
-    <span data-slot="filter-chip" className={cn("inline-flex h-6 max-w-full items-center gap-1 rounded-sm bg-primary-soft pr-0.5 pl-2 text-label text-primary-ink", monospace && "font-mono")}>
+    <span data-slot="filter-chip" className={cn("inline-flex h-6 max-w-full items-center gap-1 rounded-full bg-primary-soft pr-0.5 pl-2 text-label text-primary-ink", monospace && "font-mono")}>
       <span className="min-w-0 truncate" title={typeof children === "string" ? children : undefined}>{children}</span>
       <button type="button" aria-label={removeLabel} onClick={onRemove} disabled={disabled}
         className="press-feedback relative inline-grid size-5 shrink-0 cursor-pointer place-items-center rounded-xs outline-none after:absolute after:-inset-1 after:content-[''] hover:bg-primary/15 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-primary">

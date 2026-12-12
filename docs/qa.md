@@ -1738,6 +1738,62 @@ The owner clarified that the preceding flat split surface did not match the inte
 
 Targeted FilterLayout tests passed **9/9**, targeted lint passed, and **7 browser cases passed**, covering 390/834/1440 px in light/dark plus notice anchoring and compact-height behavior. Logs: `.superpowers/scratch/filter-card-unit.log`, `filter-card-e2e.log`. The web image was rebuilt and deployed to OrbStack port 3000. Deployed verification confirmed tray/card token colours, inset padding, grouped count/label, black expanded-header badge and compact geometry. Reviewed `orbstack/filter-card-light.png` and `filter-card-compact.png`; verification is recorded in `orbstack/filter-card-verify.log`. These are implementation checks, not independent visual approval.
 
+## Notification center reference redesign — 6 Desember 2026
+
+Recomposed the inbox using the [UI Stacks notification center](https://uistacks.dev/components/notification-center) as a visual reference and starterkit Popover, line Tabs, Button, CountBadge, Skeleton, EmptyState/ErrorState and Switch. All is the default; Unread and Archived retain the existing API semantics. Rows group into Today/Earlier in the application's time zone, use category icons and module/category/space metadata, and open their destination while marking read. Read/archive controls remain available on touch and keyboard. Notification settings expands in the footer; the list shrinks and scrolls on short viewports so settings remain accessible. No transport, authorization, database or business-decision behavior changed.
+
+Browser verification passed **10/10** after corrections (`.superpowers/scratch/notification-redesign/e2e-focus-fixed.log`): real workflow delivery, read/unread/archive/restore, opening the target, mark-all-read, persistent bell motion, reduced motion, dark/light, generic modules, calendar groups, empty/error/retry states, keyboard tabs, focus restoration and short viewports across desktop/tablet/mobile, plus SSE connection/reconnect without polling. Accessibility checks retain all axe assertions. Initial logs are preserved: `e2e.log` used the wrong retry-button name; `e2e-final.log` measured contrast during a fade, corrected with the existing settleAnimations helper; `e2e-verified.log` exposed a real focus race after archiving. The list now waits until mutation completion enables the remaining rows before restoring focus, with a dedicated unit regression. No assertions were removed.
+
+Final web image deployed to OrbStack at port 3000 (`build-focus-fixed.log`, `deploy-final.log`). Deployed-browser checks passed at 1440/390 px in light/dark, including a 399 px viewport height, settings, overflow and focus (`deployed-verify-final.log`). Reviewed the deployed light/dark and short-height captures in the same scratch folder; these use existing account data and create no business records. All route bundle budgets passed (`budget.log`). These are implementation checks, not independent visual sign-off.
+
+Final `bun run check` passed typecheck, zero-warning lint and **2,537 tests** (UI 1,109; shared 73; web 542; API 813), including calendar-boundary grouping and the pending-mutation focus regression (`.superpowers/scratch/notification-redesign/check-final.log`). Whitespace verification passed.
+
+## Global badge and toast reference styling — 6 Desember 2026
+
+The owner's scope covers all application badges and the global toast renderer, including micro-interactions. The [UI Stacks badge](https://uistacks.dev/components/badge) and [toast](https://uistacks.dev/components/toast) previews are the visual references. Shared Badge/StatusChip/CategoryChip/CountBadge/LiveCount now use the full-pill foundation; status meaning maps, category colours, legends and tooltip behavior remain centralized. Badge words transition through the deferred motion layer with exiting text hidden from assistive technology; digits update in place and reduced motion uses a short fade. The design-system gallery demonstrates soft/outline/solid variants, sizes and live label changes.
+
+Global toasts use a token-based neutral raised card, semantic icon, inside close control and an optional pill action beneath the message. Existing lazy loading, Undo and error handling remain. Added info/warning/loading/promise helpers, with single registration and loading-to-result replacement. Sonner retains its native stack/swipe/reduced-motion animations. Browser tests exposed that Sonner 2.0.8 did not pause/expand on ordinary keyboard focus; the small version-pinned Bun patch fixes this in both module formats and is copied by the Docker install stages. Its purpose and upgrade removal condition are documented in `patches/README.md`.
+
+`bun run check` passed typecheck, lint and **2,540 tests** (UI 1,112; shared 73; web 542; API 813). Six new browser scenarios passed across desktop/tablet/mobile, normal/light and reduced/dark: badge variants, live labels, promise DOM identity, focus pause beyond the default lifetime, close, Undo, axe and overflow. The design-system and notification regression run passed **70 tests**, with the one intentional mobile skip for the desktop-only minimum width check. The three affected gallery pages have refreshed macOS/Linux light/dark desktop/mobile baselines. All route bundle budgets passed.
+
+Evidence: `.superpowers/scratch/global-feedback/{check,e2e2,gallery-e2e,budget,linux}.log`. `e2e.log` retains the initial keyboard-focus failure; assertions were retained after the fix. Reviewed focused badge and toast captures in both themes, including mobile, and the expanded desktop stack. The production web image built with a frozen dependency install and is deployed to OrbStack port 3000 (`build.log`, `deploy.log`); deployed notification checks passed four theme/viewport combinations including short-height behavior (`deployed-verify.log`). A temporary Linux preview of the same image verified the gallery, promise and Undo examples without changing business records, then was removed. These are implementation checks, not independent visual approval.
+
+## Filter Menu composition across application lists — 6 Desember 2026
+
+The owner preferred the Filter Menu shown in DS Forms. The shared production filter now follows its tray/inset-card composition, left disclosure chevrons, option totals, selected badges, quiet group headers, compact hover/focus rows, selected chips above the groups and fine-pointer keyboard hints. `ds/filter-menu.tsx` adapts that composition to the existing server-backed controls, preserving remote option lookup, facets, retries, missing selected values, selection limits and URL ownership. The vendored affectUI component is unchanged. Desktop rail positioning, search-only auto-hide and the phone sheet remain shared.
+
+Group opening/closing uses token-based grid/opacity/chevron transitions, disabled spatial motion for reduced motion, and inert/aria-hidden closed bodies. Arrow keys/Home/End navigate visible group headings and checkboxes; native Tab and input editing remain. Removing an in-menu selection keeps the other values, focuses the menu heading and leaves the menu open. Clear all retains sorting and page size.
+
+`bun run check` passed typecheck, lint and **2,540 tests**. Browser regression passed **12 tests** (six new light/dark desktop/tablet/mobile cases plus existing module-filter URL/Back and phone permissions/audit/axe cases; six phone-only cases skipped on other projects). Axe and mobile touch-target assertions remain enabled. All bundle budgets passed. Evidence: `.superpowers/scratch/filter-menu/{check,e2e,regression,budget}.log`. Reviewed desktop light/mobile dark captures, including the quiet expanded headers.
+
+The web image was rebuilt and deployed to OrbStack port 3000 (`build.log`, `deploy.log`). Read-only deployed checks passed at 1440/390 px in both themes, including selected role/status chips, a 399 px viewport height, Clear all and focus restoration (`deployed-verify.log`). Reviewed the deployed captures. The initial probe ran during container recreation and is retained as `deployed-startup.log`; the successful probe ran after recreation finished. No business records changed. These are implementation checks, not independent visual approval.
+
+## Remove duplicate selections from the filter menu — 6 Desember 2026
+
+Owner correction: selected-option chips already appear above the table, so the menu must not repeat them. Removed the in-menu chip block and its unused selection/removal props from the shared frame/panel. Header/group counts, checkboxes, Clear all and the table's removable summary stay available. The standard now specifies a single chip summary in the results strip.
+
+Six browser cases passed across desktop/tablet/mobile in light/dark, checking that menu chips are absent, table chips remain, multi-select/keyboard navigation/URL state/Clear all still work, and axe/touch assertions pass (`.superpowers/scratch/filter-menu-no-chips/e2e.log`). The rebuilt image is deployed to port 3000; all four deployed theme/viewport checks passed, including short-height scrolling and focus (`build.log`, `deploy.log`, `deployed-verify.log` in the same folder). Reviewed the deployed desktop capture; no duplicate selection block remains. No business records changed.
+
+Full `bun run check` also passed: typecheck, lint and 2,540 tests (`filter-menu-no-chips/check.log`).
+
+## Sidebar toggle moved into the page header — 6 Desember 2026
+
+The owner requested the expand/collapse icon next to the header's normal page/menu icon instead of inside the sidebar. One stable shared Button now sits directly before the breadcrumb in TopBar at desktop widths (1280 px and up), with a state-specific icon/name, tooltip, aria-expanded and aria-controls. Removed both old sidebar buttons and their focus handoff refs/effect. The button retains focus while toggling; sidebar preference still uses the existing viewer cookie. The tablet rail and phone navigation drawer keep their existing behavior.
+
+Typecheck, lint, all **542 web tests**, **10 existing component browser tests**, and route bundle budgets passed. Deployed the rebuilt web image to OrbStack port 3000. Direct browser verification passed in light/dark: no sidebar toggle remains inside the aside, the new button precedes the breadcrumb, the same DOM node keeps keyboard focus, widths change between 64/248 px, state survives reload, no horizontal overflow at 1280 px, the tablet stays a 64 px rail, and the phone drawer still opens/closes with focus restoration. Reviewed the collapsed desktop capture. Evidence: `.superpowers/scratch/sidebar-header/{types,lint,web-tests,e2e,budget,build,deploy,deployed-verify}.log` and its light/dark collapsed/expanded captures. Only isolated browser preference cookies changed; no business records changed.
+
+
+## Shared builders design review — 11 Desember 2026
+
+Scope saat ini hanya desain adopsi space management, shared editor, report generator dan OpenAPI mapping. [Desain](superpowers/specs/2026-12-11-shared-builders-design.md) sudah mendapat builder check independen: enam pertanyaan tentang delegation role, lifecycle report, manager pertama, scope call log, kepemilikan file dan batas production action dijawab sebagai usulan eksplisit untuk persetujuan pemilik. Tidak ada kode fitur/migrasi yang diterapkan dan tidak ada perubahan deployment/Figma.
+
+Baseline checkout saat ini: `bun run check` exit 0; typecheck + lint + UI 1,112 + shared 73 + web 542 + API 813 = 2,540 tests passed. Log: `.superpowers/scratch/shared-builders-design/check.log`. Ini membuktikan baseline yang juga memuat pekerjaan UI sebelumnya, bukan bukti implementasi fitur baru. E2E/build tidak diulang untuk perubahan dokumentasi saja.
+
+
+## Shared builders — approved design and plans, 11 December 2026
+
+Owner approved the design and the four implementation plans, choosing a fresh task implementer and reviewer. Planning changed documentation only. Fresh baseline `bun run check` completed typecheck, lint and 2,540 tests (UI 1,112; shared 73; web 542; API 813), zero failures. Evidence: `.superpowers/scratch/shared-builders-plans/check.log`. `git diff --check` passed. These are existing-product baseline results, not implementation acceptance for the proposed builders. No database reset, deployment or provider call occurred during planning.
+
 ## Shared editor foundations
 
 The Forms gallery demonstrates mapping in List and Canvas, Undo and Redo, an independent read-only comparison, a

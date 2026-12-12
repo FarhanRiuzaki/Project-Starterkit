@@ -4,6 +4,8 @@ import { useId, useLayoutEffect, useRef, useState } from "react";
 import { useChangeKey } from "../motion";
 import { Icon, type IconData } from "../ui/icon";
 import { SpinnerIcon } from "../ui/icons";
+import { BadgeLabel } from "../motion/badge-label";
+import { badgeStyles, type BadgeSize, type BadgeTone, type BadgeVariant } from "../ui/badge";
 import { cn } from "../lib/cn";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip";
 import type { Health, StatusTone } from "../lib/status";
@@ -18,6 +20,7 @@ const INK: Record<Health, string> = {
 const SOFT: Record<Health, string> = {
   healthy: "bg-healthy-soft", degraded: "bg-degraded-soft", down: "bg-down-soft", stopped: "bg-stopped-soft", progress: "bg-progress-soft", unknown: "bg-unknown-soft",
 };
+const BADGE_TONE: Record<Health, BadgeTone> = { healthy: "success", degraded: "warning", down: "danger", stopped: "neutral", progress: "accent", unknown: "neutral" };
 const INTERACTIVE = "a[href],button,[role=button],[role=link],[role=menuitem],[role=tab],summary,label";
 
 /** The square a status icon sits in: 28 px, `rounded-sm`, the status's soft fill, the icon in its mark (≥ 3:1 on it, tokens.test). */
@@ -79,6 +82,8 @@ export type StatusChipProps = {
   descriptionId?: string;
   /** Strong variant for dense tables (spec §5.8): soft status fill, no border. */
   strong?: boolean;
+  variant?: BadgeVariant;
+  size?: BadgeSize;
   /** A long label wraps inside the width the parent gives (dense tables) instead of widening the column. */
   wrap?: boolean;
 };
@@ -103,7 +108,7 @@ function detect(el: HTMLElement | null): { mode: Mode; card: boolean } {
 }
 
 /**
- * Status chip (spec §5.8): 22 px pill, 1 px line, card fill, 12 px state shape in the mark colour + label in the ink
+ * Status chip (spec §5.8): 20 px soft pill, 6 px state shape in the mark colour + label in the ink
  * colour. Shape + colour + text, with an optional one-sentence description in a tooltip.
  */
 export function StatusChip(props: StatusChipProps) {
@@ -126,19 +131,19 @@ export function StatusChip(props: StatusChipProps) {
 
   const chip = (
     <span ref={ref} data-slot="status-chip" data-status={health} data-changed={k > 0 || undefined} tabIndex={focusable ? 0 : undefined} aria-describedby={focusable ? descId : undefined}
-      className={cn("inline-flex items-center gap-1.5 border pr-2 pl-1.5 text-label motion-safe:transition-colors duration-(--dur-fast)",
-        props.wrap ? "min-h-5.5 max-w-full rounded-lg py-0.5 leading-tight" : "h-5.5 rounded-full whitespace-nowrap",
-        INK[health], props.strong ? cn("border-transparent", SOFT[health]) : "border-line bg-card",
+      className={cn(badgeStyles({ tone: BADGE_TONE[health], variant: props.variant ?? "soft", size: props.size }),
+        props.wrap && "h-auto min-h-5 max-w-full whitespace-normal py-0.5 leading-tight",
+        (props.variant ?? "soft") !== "solid" && INK[health],
         description && "cursor-help",
         focusable && "outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-primary",
         where?.card && description && "relative z-10")}>
       {props.pending ? <Icon icon={SpinnerIcon} className="size-3 shrink-0 motion-safe:animate-spin text-fg-2" /> : props.live ? (
-        <span className="relative inline-grid size-3 shrink-0 place-items-center" aria-hidden="true">
+        <span className="relative inline-grid size-1.5 shrink-0 place-items-center" aria-hidden="true">
           <span className={cn("absolute inset-0 rounded-full opacity-60 motion-safe:animate-ping", TONE[health], "bg-current")} />
-          <StatusIcon health={props.health} className="relative" />
+          <StatusIcon health={props.health} className={cn("relative size-1.5", props.variant === "solid" && "text-current")} />
         </span>
-      ) : <StatusIcon health={props.health} />}
-      <span key={k} className={cn(k > 0 && "motion-safe:animate-reveal-in")}>{label}</span>
+      ) : <StatusIcon health={props.health} className={cn("size-1.5", props.variant === "solid" && "text-current")} />}
+      <BadgeLabel>{label}</BadgeLabel>
       {description && (mode !== "static" || props.descriptionId) && (mode === "nested" && !props.descriptionId
         ? <span className="sr-only">{`: ${description}`}</span>
         : <span id={descId} hidden>{description}</span>)}

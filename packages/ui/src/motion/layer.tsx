@@ -10,6 +10,8 @@ export type MotionKit = {
   Indicator: ComponentType<{ layoutId: string; className?: string; radius?: number }>;
   /** AnimatePresence page crossfade keyed by `routeKey` (spec §7.2). */
   PageSwap: ComponentType<{ routeKey: string; reduced: boolean; children: ReactNode }>;
+  /** Animated badge label; the owner keeps its stable outer span and accessible text. */
+  BadgeLabel: ComponentType<{ labelKey: string; reduced: boolean; children: ReactNode }>;
   /** Spring from → to over ~`seconds` (no overshoot); returns stop. Ends exactly on `to`. */
   tween: (o: { from: number; to: number; seconds: number; onUpdate: (v: number) => void }) => () => void;
   /** FLIP: play `el` from an offset of (dx, dy) back to its new place; returns stop. */
