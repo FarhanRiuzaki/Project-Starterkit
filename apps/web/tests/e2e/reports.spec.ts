@@ -394,7 +394,17 @@ test("review lifecycle: parameter errors stay correctable and removing the last 
   const preview = page.getByRole("region",{ name: "Sample preview" });
   await expect(preview).toContainText("For West");
   await page.getByText("Advanced parameter values",{ exact: true }).click();
-  await page.getByLabel("Parameter JSON").fill("{");
+  const json = page.getByLabel("Parameter JSON");
+  await json.fill('{"region":{"toString":null}}');
+  await expect(field).toHaveValue("");
+  await expect(field).toHaveAttribute("aria-invalid","true");
+  await expect(json).toBeEditable();
+  await field.fill("North");
+  await expect(preview).toContainText("For North");
+  await json.fill('{"region":[{"toString":null}]}');
+  await json.fill('{"region":"East"}');
+  await expect(preview).toContainText("For East");
+  await json.fill("{");
   await pane(page,"Settings",async () => title.fill("New roster"));
   await expect(field).toHaveCount(0);
   await expect(preview).toContainText("New roster");

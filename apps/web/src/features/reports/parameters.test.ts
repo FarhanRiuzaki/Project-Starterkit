@@ -1,10 +1,24 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { REPORT_LIMITS } from "@starterkit/shared/reports";
 import { ReportParameters } from "@starterkit/shared/contracts/reports";
 import { defaultReportSpec } from "@starterkit/shared/report-spec";
-import { parseParameters, reportParameters } from "./parameters";
+import { ParameterFields, parseParameters, reportParameters } from "./parameters";
 
 describe("report parameter entry", () => {
+  it("renders both recovery fields for invalid objects and arrays without coercing their contents", () => {
+    const base = defaultReportSpec({ key: "spaces.members", version: 1 });
+    const spec = { ...base, sections: { ...base.sections, title: "{param.region}" } };
+    for (const region of [{ toString: null }, [{ toString: null }], {}]) {
+      const raw = JSON.stringify({ region });
+      const html = renderToStaticMarkup(createElement(ParameterFields, { spec, raw, onChange: () => {} }));
+      expect(html).toContain(">region</label>");
+      expect(html).toContain("Parameter JSON");
+      expect(html).toContain("Enter a scalar value.");
+    }
+  });
+
   it("ignores hidden parameter text when the current spec has no tokens", () => {
     const spec = defaultReportSpec({ key: "spaces.members", version: 1 });
     expect(reportParameters(spec, "{")).toEqual({});

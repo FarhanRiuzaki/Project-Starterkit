@@ -39,8 +39,10 @@ export function ParameterFields({ spec, raw, onChange }: { spec: ReportSpec; raw
   return <fieldset className="grid min-w-0 gap-list">
     <legend className="mb-2 text-label">Report parameters</legend>
     {[...keys].map(key => {
-      const value = values && Object.hasOwn(values,key) ? String(values[key] ?? "") : "";
-      const error = value.length > REPORT_LIMITS.resultLength ? `Enter at most ${REPORT_LIMITS.resultLength.toLocaleString("en-US")} characters.` :
+      const entry = values && Object.hasOwn(values,key) ? values[key] : null;
+      const scalar = entry === null || typeof entry === "string" || typeof entry === "boolean" || Number.isFinite(entry);
+      const value = scalar ? String(entry ?? "") : "";
+      const error = !scalar ? "Enter a scalar value." : value.length > REPORT_LIMITS.resultLength ? `Enter at most ${REPORT_LIMITS.resultLength.toLocaleString("en-US")} characters.` :
         !values ? "Correct the JSON under Advanced parameter values." : undefined;
       return <Field key={key} id={`${id}-${key}`} label={key} error={error}>
         <Input id={`${id}-${key}`} value={value} disabled={!values} onChange={e => onChange(JSON.stringify({ ...values,[key]: e.target.value }))} />
