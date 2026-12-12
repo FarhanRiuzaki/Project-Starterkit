@@ -35,7 +35,7 @@ services:
       context: scripts
       dockerfile_inline: |
         FROM mcr.microsoft.com/playwright:v1.63.0-noble
-        RUN apt-get update && apt-get install -y --no-install-recommends poppler-utils && rm -rf /var/lib/apt/lists/*
+        RUN apt-get update && apt-get install -y --no-install-recommends openssh-sftp-server poppler-utils && rm -rf /var/lib/apt/lists/*
         COPY --from=node:24-slim /usr/local/bin/node /usr/local/bin/node
         COPY --from=oven/bun:1.4.3 /usr/local/bin/bun /usr/local/bin/bun
     image: starterkit-dev:local
@@ -46,6 +46,7 @@ services:
     # migrations and seeds run as the owner, whose URL scripts/docker-dev.sh keeps from the servers. The tests
     # (`exec app bun run check`) use the owner through TEST_DATABASE_URL: they create and migrate starterkit_test.
     environment:
+      REPORT_SFTP_ALLOWED_HOSTS: ${REPORT_SFTP_ALLOWED_HOSTS:-}
       REPORT_ROOT: /var/lib/starterkit/reports
       NODE_ENV: development
       NEXT_TELEMETRY_DISABLED: "1"

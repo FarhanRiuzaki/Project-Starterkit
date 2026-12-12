@@ -58,8 +58,8 @@ export default defineConfig({
   use: { baseURL: `http://localhost:${PORT}`, trace: "retain-on-failure" },
   projects: [
     { name: "desktop", use: { viewport: { width: 1440, height: 900 } } },
-    { name: "tablet", testMatch: /(?:^|\/)(responsive|responsive-data|a11y|palette-keyboard|approval-decision|list-toolbar|list-history|scope-labels|space-access|approvals-queue|density-text|detail-composition|wave1-a11y|notifications|audit-readable|editor-foundations|reports|global-feedback|filter-menu)\.spec\.ts/, use: { viewport: { width: 834, height: 1112 } } },
-    { name: "mobile", testMatch: /(?:^|\/)(responsive|responsive-data|a11y|palette-keyboard|no-flicker|ds|reauth|approval-decision|list-toolbar|list-history|scope-labels|space-access|approvals-queue|density-text|detail-composition|wave1-a11y|notifications|audit-readable|editor-foundations|reports|global-feedback|filter-menu)\.spec\.ts/, use: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 3 } },
+    { name: "tablet", testMatch: /(?:^|\/)(responsive|responsive-data|a11y|palette-keyboard|approval-decision|list-toolbar|list-history|scope-labels|space-access|approvals-queue|density-text|detail-composition|wave1-a11y|notifications|audit-readable|editor-foundations|reports|report-delivery|global-feedback|filter-menu)\.spec\.ts/, use: { viewport: { width: 834, height: 1112 } } },
+    { name: "mobile", testMatch: /(?:^|\/)(responsive|responsive-data|a11y|palette-keyboard|no-flicker|ds|reauth|approval-decision|list-toolbar|list-history|scope-labels|space-access|approvals-queue|density-text|detail-composition|wave1-a11y|notifications|audit-readable|editor-foundations|reports|report-delivery|global-feedback|filter-menu)\.spec\.ts/, use: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 3 } },
   ],
   webServer: [
     {
@@ -71,7 +71,7 @@ export default defineConfig({
       timeout: 120_000,
       // Explicit values win over apps/api/.env, which Bun also loads: nothing here can reach the dev database.
       env: {
-        NODE_ENV: "development", REPORT_ROOT: path.join(SCRATCH, "report-files"), DATABASE_URL: DB, MIGRATION_DATABASE_URL: DB, API_HOST: "127.0.0.1", API_PORT: String(API_PORT), WORKER_HEALTH_PORT: String(API_PORT + 1),
+        NODE_ENV: "development", REPORT_SFTP_ALLOWED_HOSTS: "127.0.0.1", REPORT_ROOT: path.join(SCRATCH, "report-files"), DATABASE_URL: DB, MIGRATION_DATABASE_URL: DB, API_HOST: "127.0.0.1", API_PORT: String(API_PORT), WORKER_HEALTH_PORT: String(API_PORT + 1),
         INTERNAL_API_TOKEN, DATA_ENCRYPTION_KEY: randomBytes(32).toString("base64"), APP_URL: `http://localhost:${PORT}`,
         OAUTH_MOCK: "true", LDAP_MOCK: "true", MAIL_TRANSPORT: "log", LOG_LEVEL: "warn",
         SEED_SUPERADMIN_NAME: "", SEED_SUPERADMIN_EMAIL: "", SEED_SUPERADMIN_USERNAME: "", SEED_SUPERADMIN_PASSWORD: "",

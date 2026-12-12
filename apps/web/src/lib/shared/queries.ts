@@ -206,6 +206,10 @@ const fileSpec: TableSpec<{ q: string; state: string }> = { sorts: ["createdAt",
 export const reportRoot = (space: string) => `/api/spaces/${encodeURIComponent(space)}/reports` as const;
 export const reportTemplates = (space: string): TableDef<{ q: string }> => ({ key: REPORTS_KEY[0], path: `${reportRoot(space)}/templates`, spec: templateSpec });
 export const reportFiles = (space: string): TableDef<{ q: string; state: string }> => ({ key: REPORTS_KEY[0], path: `${reportRoot(space)}/files`, spec: fileSpec });
+const destinationSpec: TableSpec<{ q:string }> = { sorts:["name"], defaultSort:"name", search:["q"], filters:{q:text(200)} };
+export const reportDestinations = (space:string): TableDef<{ q:string }> => ({ key:REPORTS_KEY[0],path:`${reportRoot(space)}/destinations`,spec:destinationSpec });
+export const reportSends = (space:string,fileId:string): TableDef<NoFilters> => ({ key:REPORTS_KEY[0],path:`${reportRoot(space)}/sends`,
+  spec:{sorts:["createdAt","state"],defaultSort:"-createdAt",filters:{}},params:() => ({fileId}) });
 function reportRead(url: string) { return { key: [...REPORTS_KEY, url], path: url }; }
 export const reportDatasets = (space: string) => reportRead(`${reportRoot(space)}/datasets?pageSize=100`);
 export const reportTemplate = (space: string, id: string) => reportRead(`${reportRoot(space)}/templates/${encodeURIComponent(id)}`);

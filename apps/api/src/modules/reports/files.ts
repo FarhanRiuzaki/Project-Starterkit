@@ -75,19 +75,22 @@ export async function enqueueReport(tx: InTx, ctx: Ctx, input: Input): Promise<R
 }
 export function createReportFile(ctx: Ctx, input: Input) { return scoped(ctx, tx => enqueueReport(tx, ctx, input)); }
 export function reportFileDetail(ctx: Ctx, id: string) { return scoped(ctx, async tx => fileDto(await fileForActor(tx, ctx, id, "report.view"))); }
+export async function visibleFileRows(tx: InTx, scope: ReturnType<typeof scopeOf>, access: Awaited<ReturnType<typeof reportAccess>>) {
+  const allowed = [];
+    for (const p of registeredDatasets()) {
+      if (await p.authorize(tx, scope) && await p.authorizeArtifact(tx, scope, { policyVersion: 1, datasetVersion: p.version }))
+        allowed.push(and(eq(files.datasetKey, p.key), eq(files.datasetVersion, p.version)));
+    }
+  return and(eq(files.spaceId, scope.spaceId), eq(files.policyVersion, 1), or(...allowed) ?? sql`false`,
+      access.superadmin ? undefined : eq(files.requesterId, scope.userId), access.can("report.download_full") ? undefined : eq(files.masking, "masked"));
+}
 export function reportFilePage(ctx: Ctx, q: ReportFileListQuery) {
   return scoped(ctx, async tx => {
     await currentMutationActor(tx, ctx, null, "request");
     const scope = scopeOf(ctx), access = await reportAccess(tx, scope);
     if (!access.can("report.view")) throw new ApiError("forbidden");
-    const allowed = [];
-    for (const p of registeredDatasets()) {
-      if (await p.authorize(tx, scope) && await p.authorizeArtifact(tx, scope, { policyVersion: 1, datasetVersion: p.version }))
-        allowed.push(and(eq(files.datasetKey, p.key), eq(files.datasetVersion, p.version)));
-    }
     const state = sql`case when ${files.expiresAt} <= now() then 'expired' else ${files.state} end`;
-    const where = and(eq(files.spaceId, scope.spaceId), eq(files.policyVersion, 1), or(...allowed) ?? sql`false`,
-      access.superadmin ? undefined : eq(files.requesterId, scope.userId), access.can("report.download_full") ? undefined : eq(files.masking, "masked"),
+    const where = and(await visibleFileRows(tx, scope, access),
       q.state ? eq(state, q.state) : undefined, q.q ? ilike(sql`${files.policyContext}->>'name'`, "%" + likeEscape(q.q) + "%") : undefined);
     return pageQuery({ rows: tx.select().from(files).where(where).$dynamic(), count: tx.select(one).from(files).where(where).$dynamic(),
       orderBy: sortSql(q.sort, { createdAt: files.createdAt, state }, "-createdAt", files.id), query: q, map: fileDto, on: tx });

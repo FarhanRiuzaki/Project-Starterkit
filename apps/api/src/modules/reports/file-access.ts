@@ -26,7 +26,10 @@ export async function fileProvider(tx: InTx, scope: DatasetScope, f: Pick<FileRo
 }
 export async function fileForActor(tx: InTx, ctx: Ctx, fileId: string, permission: "report.view" | "report.download") {
   await currentMutationActor(tx, ctx, null, "request");
-  const scope = scopeOf(ctx), access = await reportAccess(tx, scope);
+  return fileForScope(tx, scopeOf(ctx), fileId, permission);
+}
+export async function fileForScope(tx: InTx, scope: DatasetScope, fileId: string, permission: "report.view" | "report.download") {
+  const access = await reportAccess(tx, scope);
   if (!access.can("report.view") || !access.can(permission)) throw new ApiError("forbidden");
   const [f] = await tx.select().from(reportFiles).where(and(eq(reportFiles.spaceId, scope.spaceId), eq(reportFiles.id, fileId),
     access.superadmin ? undefined : eq(reportFiles.requesterId, scope.userId)));
@@ -37,7 +40,9 @@ export async function fileForActor(tx: InTx, ctx: Ctx, fileId: string, permissio
 }
 /** Reusable inside a space-scoped transaction for download and manual delivery. */
 export async function authorizeReportFile(tx: InTx, ctx: Ctx, fileId: string): Promise<FileRow> {
-  const f = await fileForActor(tx, ctx, fileId, "report.download");
+  return readyArtifact(await fileForActor(tx, ctx, fileId, "report.download"));
+}
+export function readyArtifact(f: FileRow) {
   if (f.expiresAt.getTime() <= Date.now() || f.state === "expired") throw notFound("report file");
   if (f.state !== "ready" || !f.checksum || !f.attempt || !f.relativePath) throw new ApiError("invalid_state", "This report file is not ready to download.");
   return f;

@@ -170,6 +170,7 @@ export const isSubPage = (pathname: string) => {
  */
 export function pagePerm(pathname: string): PermissionName | null {
   const p = clean(pathname);
+  if (/^\/spaces\/[^/]+\/reports\/destinations$/.test(p)) return "integration.manage";
   if (p === "/users/new") return "user.create";
   if (/^\/users\/[^/]+\/edit$/.test(p)) return "user.edit";
   if (p === "/projects/new") return "project.create";

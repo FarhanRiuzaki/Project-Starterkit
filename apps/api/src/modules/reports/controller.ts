@@ -1,4 +1,7 @@
 import { Elysia } from "elysia";
+import { CreateReportDestinationBody, ReportDestinationListQuery, ReportSendListQuery, SendReportBody, UpdateReportDestinationBody } from "@starterkit/shared/contracts/reports";
+import { changeDestination, createDestination, destinationPage } from "./destinations";
+import { checkDelivery, createSend, sendPage } from "./sends";
 import { CreateReportTemplateBody, GenerateReportBody, SampleReportBody, ReportFileListQuery, PreviewReportBody, ReportDatasetListQuery, ReportRevisionBody, ReportTemplateListQuery, SaveReportVersionBody, UpdateReportTemplateBody } from "@starterkit/shared/contracts/reports";
 import { body, idParam } from "../../kernel/parse";
 import { guard } from "../auth";
@@ -7,6 +10,31 @@ import { previewReport } from "./preview";
 import { activateVersion, archiveTemplate, createTemplate, datasetPage, discardVersion, newDraft, reportVersion, saveVersion, templateDetail, templatePage } from "./service";
 
 export const reportsController = () => new Elysia().use(guard)
+  .get("/v1/spaces/:spaceId/reports/destinations", ({ctx,query}) => destinationPage(ctx,query,true),
+    { query:ReportDestinationListQuery, guard: { space: "report.destination_manage", requireApp: "integration.manage" } })
+  .get("/v1/spaces/:spaceId/reports/destination-choices", ({ctx,query}) => destinationPage(ctx,query,false),
+    { query:ReportDestinationListQuery, guard: { space: "report.deliver" } })
+  .post("/v1/spaces/:spaceId/reports/destinations", async c => {
+    const result = await createDestination(c.ctx,await body(c,CreateReportDestinationBody));
+    c.set.status = 201; return result;
+  }, { guard: { space: "report.destination_manage", requireApp: "integration.manage" } })
+  .patch("/v1/spaces/:spaceId/reports/destinations/:id", async c => {
+    const input = await body(c,UpdateReportDestinationBody);
+    return changeDestination(c.ctx,idParam(c.params.id,"destination"),input);
+  }, { guard: { space: "report.destination_manage", requireApp: "integration.manage" } })
+  .delete("/v1/spaces/:spaceId/reports/destinations/:id", c => changeDestination(c.ctx,idParam(c.params.id,"destination")),
+    { guard: { space: "report.destination_manage", requireApp: "integration.manage" } })
+  .post("/v1/spaces/:spaceId/reports/files/:id/send", async c => {
+    const input = await body(c,SendReportBody);
+    const result = await createSend(c.ctx,idParam(c.params.id,"report file"),input);
+    c.set.status = 202; return result;
+  }, { guard: { space: "report.deliver" } })
+  .get("/v1/spaces/:spaceId/reports/sends", ({ctx,query}) => sendPage(ctx,query),
+    { query:ReportSendListQuery, guard: { space: "report.deliver" } })
+  .post("/v1/spaces/:spaceId/reports/sends/:id/check", async c => {
+    const result = await checkDelivery(c.ctx,idParam(c.params.id,"report send"));
+    c.set.status = 202; return result;
+  }, { guard: { space: "report.deliver" } })
   .post("/v1/spaces/:spaceId/reports/files", async c => {
     const f = await createReportFile(c.ctx, await body(c, GenerateReportBody));
     c.set.status = 202;

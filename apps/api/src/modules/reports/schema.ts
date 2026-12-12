@@ -56,3 +56,26 @@ export const reportWorkRows = pgTable("report_work_rows", {
   primaryKey({ columns: [t.spaceId, t.fileId, t.attempt, t.ordinal] }), unique().on(t.spaceId, t.fileId, t.attempt, t.sourceId),
   index("report_work_rows_render_rank").on(t.spaceId, t.fileId, t.attempt, t.renderOrdinal),
 ]);
+
+export const reportDestinations = pgTable("report_destinations", {
+  id: uuid("id").primaryKey(), spaceId: spaceId(), name: text("name").notNull(), host: text("host").notNull(), port: integer("port").notNull(),
+  directory: text("directory").notNull(), username: text("username").notNull(), fingerprint: text("fingerprint").notNull(),
+  secretEnc: text("secret_enc"), revision: integer("revision").notNull().default(1), deleted: boolean("deleted").notNull().default(false),
+}, t => [unique().on(t.spaceId, t.id), index("report_destinations_space_name").on(t.spaceId,t.name,t.id)]);
+
+export type Endpoint = Pick<typeof reportDestinations.$inferSelect, "name" | "host" | "port" | "directory" | "fingerprint"> & { accountBinding: string };
+export const reportSends = pgTable("report_sends", {
+  id: uuid("id").primaryKey(), spaceId: spaceId(), fileId: uuid("file_id").notNull(), destinationId: uuid("destination_id").notNull(),
+  actorId: uuid("actor_id").notNull().references(() => users.id, { onDelete: "cascade" }), actorName: text("actor_name").notNull(),
+  endpoint: jsonb("endpoint").$type<Endpoint>().notNull(), filename: text("filename").notNull(), checksum: text("checksum").notNull(),
+  fileAttempt: uuid("file_attempt").notNull(), bytes: integer("bytes").notNull(), idempotencyKey: text("idempotency_key").notNull(),
+  state: text("state").$type<"queued" | "sending" | "failed" | "sent" | "unknown">().notNull().default("queued"),
+  attempts: integer("attempts").notNull().default(0), attempt: uuid("attempt"), leaseUntil: time("lease_until"), dueAt: time("due_at"),
+  phase: text("phase").$type<"upload" | "publish" | "ack">().notNull().default("upload"), detail: text("detail"),
+  checkedAt: time("checked_at"), checkId: uuid("check_id"), createdAt: time("created_at").defaultNow().notNull(),
+}, t => [
+  foreignKey({ columns: [t.spaceId, t.fileId], foreignColumns: [reportFiles.spaceId, reportFiles.id] }).onDelete("cascade"),
+  foreignKey({ columns: [t.spaceId, t.destinationId], foreignColumns: [reportDestinations.spaceId, reportDestinations.id] }),
+  unique().on(t.spaceId,t.actorId,t.idempotencyKey), index("report_sends_space_created").on(t.spaceId,t.createdAt,t.id),
+  check("report_sends_state",sql`${t.state} in ('queued','sending','sent','failed','unknown')`),
+]);

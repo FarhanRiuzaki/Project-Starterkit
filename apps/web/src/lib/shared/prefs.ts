@@ -21,7 +21,7 @@ export const DEFAULT_PREFS: Prefs = { sidebar: "expanded", density: "comfortable
  * The list pages whose view is remembered (each a `useTableQuery` screen). A `[segment]` matches any one path segment,
  * so a space's members page keeps one view for every space (`viewPageOf`).
  */
-export const VIEW_PAGES = ["/users", "/roles", "/permissions", "/audit/activity", "/audit/auth", "/projects", "/spaces/[spaceId]/members", "/spaces/[spaceId]/reports", "/spaces/[spaceId]/reports/templates", "/integrations", "/integrations/calls", "/approvals", "/workflows"] as const;
+export const VIEW_PAGES = ["/users", "/roles", "/permissions", "/audit/activity", "/audit/auth", "/projects", "/spaces/[spaceId]/members", "/spaces/[spaceId]/reports", "/spaces/[spaceId]/reports/templates", "/spaces/[spaceId]/reports/destinations", "/spaces/[spaceId]/reports/files/[id]", "/integrations", "/integrations/calls", "/approvals", "/workflows"] as const;
 export type ViewPage = (typeof VIEW_PAGES)[number];
 const VIEW_MAX = REMEMBERED_VIEW_QUERY_MAX; // characters per view: the whole cookie stays far under the 4 KB limit
 /** One table's column choice (the shape of ui/ds `ColumnChoice`). */

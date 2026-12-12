@@ -93,3 +93,34 @@ export const ReportFileDto = z.object({
   scanned: z.int(), detailRows: z.int(), bytes: z.int(), checksum: z.string().nullable(), error: z.string().nullable(),
 });
 export type ReportFileDto = z.infer<typeof ReportFileDto>;
+
+const endpoint = z.strictObject({
+  name: z.string().trim().min(1).max(160),
+  host: z.string().trim().toLowerCase().max(253).regex(/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/),
+  port: z.int().min(1).max(65535),
+  directory: z.string().max(1024).regex(/^\/(?:[a-zA-Z0-9_. -]+(?:\/[a-zA-Z0-9_. -]+)*)?$/)
+    .refine(v => v.split("/").every(part => part !== "." && part !== ".."), "Use an absolute directory without traversal."),
+  fingerprint: z.string().regex(/^SHA256:[A-Za-z0-9+/]{43}$/),
+});
+const username = z.string().trim().min(1).max(128).regex(/^[a-zA-Z0-9_.@-]+$/);
+const credential = z.string().min(1).max(4096);
+export const CreateReportDestinationBody = endpoint.extend({ username, password: credential });
+export type CreateReportDestinationBody = z.infer<typeof CreateReportDestinationBody>;
+export const UpdateReportDestinationBody = endpoint.extend({ username: username.optional(), password: credential.optional(), revision: z.int().positive() });
+export type UpdateReportDestinationBody = z.infer<typeof UpdateReportDestinationBody>;
+export const ReportDestinationDto = endpoint.extend({ id: z.uuid(), revision: z.int().positive() });
+export type ReportDestinationDto = z.infer<typeof ReportDestinationDto>;
+export const ReportDestinationChoice = z.object({ id: z.uuid(), name: label });
+export type ReportDestinationChoice = z.infer<typeof ReportDestinationChoice>;
+export const ReportDestinationListQuery = ListQuery.extend({ sort: sortParam(["name"] as const) });
+export type ReportDestinationListQuery = z.infer<typeof ReportDestinationListQuery>;
+export const SendReportBody = z.strictObject({ destinationId: z.uuid(), idempotencyKey: z.string().trim().min(1).max(128) });
+export type SendReportBody = z.infer<typeof SendReportBody>;
+const sendState = z.enum(["queued", "sending", "sent", "failed", "unknown"]);
+export const ReportSendListQuery = ListQuery.extend({ sort: sortParam(["createdAt","state"] as const), fileId: z.uuid().optional(), state: sendState.optional() });
+export type ReportSendListQuery = z.infer<typeof ReportSendListQuery>;
+export const ReportSendDto = z.object({
+  id: z.uuid(), fileId: z.uuid(), destinationId: z.uuid(), destination: label, filename: z.string(), state: sendState,
+  attempts: z.int(), detail: z.string().nullable(), createdAt: z.string(), checkedAt: z.string().nullable(), checking: z.boolean(),
+});
+export type ReportSendDto = z.infer<typeof ReportSendDto>;

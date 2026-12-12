@@ -59,3 +59,24 @@ describe("space guards read the shared capability names (screen and API can't dr
     expect(spaceGuardViolations(f(`.post("/a", h, { guard: { space: SPACE_ACTION.edit } })`), ["edit", "idle"])).toEqual(["SPACE_ACTION.idle guards no route"]);
   });
 });
+
+it("requires both catalog grants on every destination management route", () => {
+  const source = ts.createSourceFile("controller.ts", readFileSync(path.join(SRC, "modules/reports/controller.ts"), "utf8"), ts.ScriptTarget.Latest, true);
+  const guards: Record<string, Record<string, string>> = {};
+  function visit(node: ts.Node) {
+    if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
+      const [route, , options] = node.arguments;
+      if (route && ts.isStringLiteral(route) && /\/reports\/destinations(?:\/:id)?$/.test(route.text)) {
+        const guard = options && ts.isObjectLiteralExpression(options) && options.properties.find(p => p.name?.getText(source) === "guard");
+        const value = guard && ts.isPropertyAssignment(guard) && guard.initializer;
+        guards[node.expression.name.text] = Object.fromEntries(value && ts.isObjectLiteralExpression(value)
+          ? value.properties.filter(ts.isPropertyAssignment).map(p => [p.name.getText(source), ts.isStringLiteral(p.initializer) ? p.initializer.text : "invalid"])
+          : []);
+      }
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(source);
+  const required = { space: "report.destination_manage", requireApp: "integration.manage" };
+  expect(guards).toEqual({ get: required, post: required, patch: required, delete: required });
+});

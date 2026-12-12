@@ -5,6 +5,7 @@ import type { Tx } from "../../kernel/db";
 import { enqueue, QUEUES } from "../../kernel/jobs";
 import { isUuid } from "../../kernel/parse";
 import { spaces, withSpace } from "../spaces";
+import { recoverDeliveries } from "./delivery";
 import { STALE_MS } from "./make";
 import { reportFiles as files, reportWorkRows as rows } from "./schema";
 import { removeArtifact, storageRoot } from "./storage";
@@ -35,6 +36,7 @@ export async function purgeReportFiles(on: Tx, now = new Date()): Promise<{ remo
   for (;;) {
     const page = await on.select({ id: spaces.id }).from(spaces).where(last ? gt(spaces.id, last) : undefined).orderBy(spaces.id).limit(100);
     for (const { id: spaceId } of page) {
+      await withSpace({ spaceIds: [spaceId], userId:null }, tx => recoverDeliveries(tx,spaceId,now),on);
       for (;;) {
         const batch = await withSpace({ spaceIds: [spaceId], userId: null }, async tx => {
           const expired = and(ne(files.state, "expired"), lte(files.expiresAt, now));

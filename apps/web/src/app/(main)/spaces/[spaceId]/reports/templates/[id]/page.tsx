@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { TemplatePage } from "@/features/reports/report-page";
+import { TemplatePage } from "@/features/reports/template-page";
 import { guardedTitle, openSpace, requirePagePermission } from "@/lib/server/page-guard";
 import { Prefetch, reads } from "@/lib/server/prefetch";
 

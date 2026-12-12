@@ -1,0 +1,393 @@
+import { expect, it } from "bun:test";
+import { call, signIn } from "../../../../../test/helpers/app";
+import { asAppRole } from "../../../../../test/helpers/app-role";
+import { fileFixture } from "./file-fixture";
+
+it("creates an allowlisted space destination without returning its credential", async () => {
+  const f = await fileFixture();
+  const previous = process.env.REPORT_SFTP_ALLOWED_HOSTS;
+  process.env.REPORT_SFTP_ALLOWED_HOSTS = "127.0.0.1";
+  try {
+    const token = await signIn("superadmin");
+    const password = crypto.randomUUID();
+    const res = await call("POST", f.base + "/destinations", {
+      token,
+      body: {
+        name: "Local SFTP",
+        host: "127.0.0.1",
+        port: 22,
+        directory: "/reports",
+        username: "reports",
+        fingerprint: "SHA256:" + Buffer.alloc(32).toString("base64").replace(/=+$/, ""),
+        password,
+      },
+    });
+    expect(res.status).toBe(201);
+    const result = await res.text();
+    expect(result).not.toContain(password);
+    expect(JSON.parse(result)).not.toHaveProperty("username");
+  } finally {
+    if (previous === undefined) delete process.env.REPORT_SFTP_ALLOWED_HOSTS;
+    else process.env.REPORT_SFTP_ALLOWED_HOSTS = previous;
+    await f.cleanup();
+  }
+});
+
+import { and, eq } from "drizzle-orm";
+import { createHash } from "node:crypto";
+import { localSftp } from "../../../../../test/helpers/report-sftp";
+import { db } from "../../../../kernel/db";
+import { activity } from "../../../audit";
+import { rolePermissions } from "../../../rbac";
+import { withSpace } from "../../../spaces";
+import { recoverDeliveries, sendReport } from "../../delivery";
+import { makeReport } from "../../make";
+import { reportDestinations, reportFiles, reportSends } from "../../schema";
+
+async function setupDelivery() {
+  const f = await fileFixture(),
+    remote = await localSftp(),
+    previous = process.env.REPORT_SFTP_ALLOWED_HOSTS;
+  process.env.REPORT_SFTP_ALLOWED_HOSTS = remote.input.host;
+  const superadmin = await signIn("superadmin"),
+    scope = { spaceIds: [f.spaceId], userId: null };
+  await db.insert(rolePermissions).values({ roleId: f.roleId, permission: "report.deliver" });
+  await f.activate();
+  const { id: fileId } = (await (await f.request()).json()) as { id: string };
+  await makeReport(db, { spaceId: f.spaceId, fileId });
+  const url = f.base + "/destinations",
+    sendUrl = f.base + "/files/" + fileId + "/send";
+  const create = (body: unknown, token = superadmin) => call("POST", url, { token, body });
+  const res = await create(remote.input);
+  expect(res.status).toBe(201);
+  const { id: destinationId } = (await res.json()) as { id: string };
+  const send = (key = crypto.randomUUID(), token = f.token) =>
+    call("POST", sendUrl, { token, body: { destinationId, idempotencyKey: key } });
+  const reserve = async () => {
+    const result = await send();
+    expect(result.status).toBe(202);
+    return ((await result.json()) as { id: string }).id;
+  };
+  const run = (sendId: string, checkId?: string) => sendReport(db, { spaceId: f.spaceId, sendId, checkId });
+  const row = async (id: string) => (await withSpace(scope, (tx) => tx.select().from(reportSends).where(eq(reportSends.id, id))))[0]!;
+  const change = (body: unknown) => call("PATCH", url + "/" + destinationId, { token: superadmin, body });
+  return {
+    f,
+    remote,
+    superadmin,
+    scope,
+    fileId,
+    create,
+    send,
+    reserve,
+    run,
+    row,
+    change,
+    destinationId,
+    close: async () => {
+      if (previous === undefined) delete process.env.REPORT_SFTP_ALLOWED_HOSTS;
+      else process.env.REPORT_SFTP_ALLOWED_HOSTS = previous;
+      await remote.close();
+      await f.cleanup();
+    },
+  };
+}
+it("requires both destination grants, validates paths and hosts, conceals credentials in responses and audit", async () => {
+  const a = await setupDelivery();
+  try {
+    const { input } = a.remote;
+    expect((await a.create(input, a.f.token)).status).toBe(403);
+    await db.insert(rolePermissions).values({ roleId: a.f.roleId, permission: "report.destination_manage" });
+    expect((await a.create(input, a.f.token)).status).toBe(403);
+    expect((await a.create({ ...input, host: "example.invalid" })).status).toBe(400);
+    expect((await a.create({ ...input, directory: "/reports/../other" })).status).toBe(400);
+    const choices = await call("GET", a.f.base + "/destination-choices", { token: a.f.token });
+    expect(await choices.json()).toMatchObject({ items: [{ id: a.destinationId, name: input.name }] });
+    const stored = (await withSpace(a.scope, (tx) => tx.select().from(reportDestinations)))[0]!;
+    expect(stored.username).toStartWith("v2:");
+    expect(stored.secretEnc).toStartWith("v2:");
+    expect(stored.secretEnc).not.toContain(input.password);
+    const list = await call("GET", a.f.base + "/destinations", { token: a.superadmin });
+    expect(await list.text()).not.toContain(input.password);
+    const auditRows = await db.select().from(activity).where(eq(activity.targetId, a.destinationId));
+    expect(JSON.stringify(auditRows)).not.toContain(input.password);
+    const csv = await call("GET", "/v1/audit/activity?format=csv&action=report.destination_create", { token: a.superadmin });
+    expect(csv.status).toBe(200);
+    const exported = await csv.text();
+    expect(exported).toContain("Report destination");
+    expect(exported).not.toContain(input.password);
+    expect((await a.send(undefined, a.f.admin)).status).toBe(404);
+  } finally {
+    await a.close();
+  }
+});
+it("publishes once after exclusive temp close despite duplicate reservations and concurrent workers", async () => {
+  const a = await setupDelivery();
+  try {
+    const key = crypto.randomUUID();
+    const [x, y] = await Promise.all([a.send(key), a.send(key)]);
+    expect(x.status).toBe(202);
+    expect(y.status).toBe(202);
+    const { id } = (await x.json()) as { id: string };
+    expect(await y.json()).toMatchObject({ id });
+    await Promise.all([a.run(id), a.run(id)]);
+    const s = await a.row(id);
+    expect(s).toMatchObject({ state: "sent", attempts: 1, phase: "ack" });
+    expect(a.remote.state).toMatchObject({ uploads: 1, links: 1, linkedAfterClose: true });
+    expect(
+      createHash("sha256")
+        .update(await a.remote.read(s.filename))
+        .digest("hex")
+    ).toBe(s.checksum);
+  } finally {
+    await a.close();
+  }
+});
+for (const mode of ["collision", "identical", "identicalLostReply", "loseReply", "unsupported"] as const) {
+  it("keeps publication evidence for " + mode, async () => {
+    const a = await setupDelivery();
+    try {
+      a.remote.state.mode = mode;
+      const id = await a.reserve();
+      await a.run(id);
+      await a.run(id);
+      const s = await a.row(id);
+      expect(s.state).toBe(mode === "loseReply" || mode === "identicalLostReply" ? "unknown" : "failed");
+      expect(a.remote.state.uploads).toBe(1);
+      if (mode === "collision") expect((await a.remote.read(s.filename)).toString()).toBe("foreign");
+      if (mode === "identical" || mode === "identicalLostReply" || mode === "loseReply")
+        expect(
+          createHash("sha256")
+            .update(await a.remote.read(s.filename))
+            .digest("hex")
+        ).toBe(s.checksum);
+      if (mode === "loseReply" || mode === "identicalLostReply") {
+        expect((await a.send()).status).toBe(409);
+        const check = await call("POST", a.f.base + "/sends/" + id + "/check", { token: a.f.token });
+        expect(check.status).toBe(202);
+        await a.run(id, (await a.row(id)).checkId!);
+        expect(await a.row(id)).toMatchObject({
+          state: "unknown",
+          detail: "Remote contents match. This attempt’s publication is unconfirmed.",
+        });
+        expect(a.remote.state.links).toBe(1);
+        expect(a.remote.state.uploads).toBe(1);
+        expect((await a.send()).status).toBe(202);
+      }
+    } finally {
+      await a.close();
+    }
+  });
+}
+it("checks the fingerprint, original endpoint, fresh file permissions and expiry before each delivery", async () => {
+  const a = await setupDelivery();
+  try {
+    const first = await a.reserve();
+    const input = { ...a.remote.input, fingerprint: "SHA256:" + "A".repeat(43) };
+    expect((await a.change({ ...input, revision: 1 })).status).toBe(200);
+    await a.run(first);
+    expect((await a.row(first)).state).toBe("failed");
+    expect(a.remote.state.connections).toBe(0);
+    const wrongKey = await a.reserve();
+    await a.run(wrongKey);
+    expect((await a.row(wrongKey)).state).toBe("failed");
+    expect(a.remote.state.uploads).toBe(0);
+    const revoked = await a.reserve();
+    await db.delete(rolePermissions).where(and(eq(rolePermissions.roleId, a.f.roleId), eq(rolePermissions.permission, "report.download")));
+    await a.run(revoked);
+    expect((await a.row(revoked)).state).toBe("failed");
+    expect((await a.send()).status).toBe(403);
+    await db.insert(rolePermissions).values({ roleId: a.f.roleId, permission: "report.download" });
+    const expired = await a.reserve();
+    await withSpace(a.scope, (tx) =>
+      tx
+        .update(reportFiles)
+        .set({ expiresAt: new Date(0) })
+        .where(eq(reportFiles.id, a.fileId))
+    );
+    await a.run(expired);
+    expect((await a.row(expired)).state).toBe("failed");
+    expect((await a.send()).status).toBe(404);
+    expect(a.remote.state.uploads).toBe(0);
+  } finally {
+    await a.close();
+  }
+});
+it("retries known pre-publication failures and fences stale jobs across the publication boundary", async () => {
+  const a = await setupDelivery();
+  try {
+    a.remote.state.mode = "disconnect";
+    const id = await a.reserve();
+    await a.run(id);
+    expect(await a.row(id)).toMatchObject({ state: "queued", attempts: 1 });
+    await a.run(id);
+    expect((await a.row(id)).attempts).toBe(1);
+    expect(a.remote.state.uploads).toBe(0);
+    a.remote.state.mode = "normal";
+    await withSpace(a.scope, (tx) =>
+      tx
+        .update(reportSends)
+        .set({ dueAt: new Date(0) })
+        .where(eq(reportSends.id, id))
+    );
+    await a.run(id);
+    expect(await a.row(id)).toMatchObject({ state: "sent", attempts: 2 });
+    const stale = await a.reserve();
+    await withSpace(a.scope, async (tx) => {
+      await tx
+        .update(reportSends)
+        .set({ state: "sending", phase: "publish", attempts: 1, attempt: Bun.randomUUIDv7(), leaseUntil: new Date(0) })
+        .where(eq(reportSends.id, stale));
+      await recoverDeliveries(tx, a.f.spaceId, new Date());
+    });
+    await a.run(stale);
+    expect((await a.row(stale)).state).toBe("unknown");
+    expect(a.remote.state.links).toBe(1);
+  } finally {
+    await a.close();
+  }
+});
+
+it("isolates send and destination rows under forced RLS and hides another sender’s history", async () => {
+  const a = await setupDelivery();
+  try {
+    const id = await a.reserve();
+    const list = await call("GET", a.f.base + "/sends", { token: a.f.admin });
+    expect(await list.json()).toMatchObject({ items: [], total: 0 });
+    expect((await call("POST", a.f.base + "/sends/" + id + "/check", { token: a.f.admin })).status).toBe(404);
+    await db.transaction(async (tx) => {
+      await asAppRole(tx);
+      for (const [spaceIds, total] of [
+        [[a.f.spaceId], 1],
+        [[Bun.randomUUIDv7()], 0],
+        [[], 0],
+      ] as const) {
+        await withSpace(
+          { spaceIds: [...spaceIds], userId: null },
+          async (scoped) => {
+            expect(await scoped.$count(reportSends)).toBe(total);
+            expect(await scoped.$count(reportDestinations)).toBe(total);
+          },
+          tx
+        );
+      }
+    });
+  } finally {
+    await a.close();
+  }
+});
+it("stops a superseded live worker between acknowledged upload and publication", async () => {
+  const a = await setupDelivery();
+  let release = () => {};
+  const resume = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let reached = () => {};
+  const closed = new Promise<void>((resolve) => {
+    reached = resolve;
+  });
+  try {
+    a.remote.state.beforeCloseReply = async () => {
+      reached();
+      await resume;
+    };
+    const id = await a.reserve(),
+      running = a.run(id);
+    await closed;
+    await withSpace(a.scope, async (tx) => {
+      await tx
+        .update(reportSends)
+        .set({ leaseUntil: new Date(0) })
+        .where(eq(reportSends.id, id));
+      await recoverDeliveries(tx, a.f.spaceId, new Date());
+    });
+    release();
+    await running;
+    expect(a.remote.state.links).toBe(0);
+    expect((await a.row(id)).state).toBe("queued");
+  } finally {
+    release();
+    await a.close();
+  }
+});
+it("checks an acknowledged stale attempt by checksum without uploading again", async () => {
+  const a = await setupDelivery();
+  try {
+    const id = await a.reserve();
+    await a.run(id);
+    await withSpace(a.scope, async (tx) => {
+      await tx
+        .update(reportSends)
+        .set({ state: "sending", leaseUntil: new Date(0) })
+        .where(eq(reportSends.id, id));
+      await recoverDeliveries(tx, a.f.spaceId, new Date());
+    });
+    expect(await a.row(id)).toMatchObject({ phase: "ack", state: "unknown" });
+    const check = await call("POST", a.f.base + "/sends/" + id + "/check", { token: a.f.token });
+    expect(check.status).toBe(202);
+    await a.run(id, (await a.row(id)).checkId!);
+    expect((await a.row(id)).state).toBe("sent");
+    expect(a.remote.state.uploads).toBe(1);
+    expect(a.remote.state.links).toBe(1);
+  } finally {
+    await a.close();
+  }
+});
+
+it("limits known-safe retries to 10, 30 and 90 seconds without exposing transport errors", async () => {
+  const a = await setupDelivery();
+  try {
+    a.remote.state.mode = "disconnect";
+    const id = await a.reserve();
+    for (const delay of [10, 30, 90]) {
+      const before = Date.now();
+      await a.run(id);
+      const s = await a.row(id);
+      expect(s.state).toBe("queued");
+      expect(s.dueAt!.getTime()).toBeGreaterThanOrEqual(before + delay * 1000);
+      expect(s.dueAt!.getTime()).toBeLessThanOrEqual(Date.now() + delay * 1000);
+      await withSpace(a.scope, (tx) =>
+        tx
+          .update(reportSends)
+          .set({ dueAt: new Date(0) })
+          .where(eq(reportSends.id, id))
+      );
+    }
+    await a.run(id);
+    await a.run(id);
+    expect(await a.row(id)).toMatchObject({ state: "failed", attempts: 4 });
+    expect(a.remote.state.uploads).toBe(0);
+    expect(JSON.stringify(await a.row(id))).not.toContain(a.remote.input.password);
+  } finally {
+    await a.close();
+  }
+});
+
+it("recovers a final pg-boss job that died before it recorded an attempt", async () => {
+  const a = await setupDelivery();
+  try {
+    const { boss, QUEUES } = await import("../../../../kernel/jobs");
+    const queue = QUEUES.reportSend,
+      producer = await boss();
+    await producer.deleteQueuedJobs(queue);
+    const id = await a.reserve();
+    const [original] = await producer.findJobs(queue, { key: id });
+    await producer.update(queue, undefined, { id: original!.id, retryLimit: 0 });
+    const [claimed] = await producer.fetch(queue);
+    expect(claimed!.id).toBe(original!.id);
+    await producer.fail(queue, claimed!.id);
+    expect(await producer.getJobById(queue, claimed!.id)).toMatchObject({ state: "failed" });
+    expect((await a.row(id)).attempts).toBe(0);
+    await withSpace(a.scope, (tx) => recoverDeliveries(tx, a.f.spaceId, new Date(Date.now() + 600_000)));
+    const [next] = await producer.fetch(queue);
+    expect(next).toBeDefined();
+    expect(next!.id).not.toBe(original!.id);
+    const { reportHandlers } = await import("../../worker");
+    await reportHandlers(db)[queue](next!);
+    await producer.complete(queue, next!.id);
+    expect((await a.row(id)).state).toBe("sent");
+    expect(a.remote.state.links).toBe(1);
+  } finally {
+    await a.close();
+  }
+});

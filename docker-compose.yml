@@ -54,6 +54,7 @@ services:
     environment:
       DATABASE_URL: ${DATABASE_URL:?set in .env.compose}
       INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:?set in .env.compose}
+      REPORT_SFTP_ALLOWED_HOSTS: ${REPORT_SFTP_ALLOWED_HOSTS:-}
       DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:?set in .env.compose}
       MAIL_TRANSPORT: ${MAIL_TRANSPORT:-smtp}
       SMTP_URL: ${SMTP_URL:?set in .env.compose}
@@ -85,6 +86,7 @@ services:
     command: ["bun", "src/worker.ts"]
     environment:
       DATABASE_URL: ${DATABASE_URL:?set in .env.compose}
+      REPORT_SFTP_ALLOWED_HOSTS: ${REPORT_SFTP_ALLOWED_HOSTS:-}
       DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:?set in .env.compose}
       API_HOST: 0.0.0.0
       WORKER_HEALTH_PORT: 4100
