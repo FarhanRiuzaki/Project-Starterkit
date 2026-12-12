@@ -2,9 +2,9 @@ import { useRef } from "react";
 import { ActionMenu, InspectorSection, SwitchRow } from "@starterkit/ui/ds";
 import { Button } from "@starterkit/ui/ui/button";
 import type { ReportDatasetDto, ReportSpec } from "@starterkit/shared/contracts/reports";
-import { REPORT_FILTERS, REPORT_FORMATS } from "@starterkit/shared/reports";
+import { REPORT_FILTERS } from "@starterkit/shared/reports";
 import { Choice, TextField } from "./controls";
-import { setGroups, setOutputFormat, setSection } from "./spec-model";
+import { setGroups, setSection } from "./spec-model";
 
 type Props = { spec: ReportSpec; fields: ReportDatasetDto["fields"]; canFull: boolean; edit: (spec: ReportSpec, key?: string) => void };
 const ops = { is: "Is", is_not: "Is not", any_of: "Any of", contains: "Contains", empty: "Is empty", not_empty: "Is present", gt: "Greater than", lt: "Less than" };
@@ -20,7 +20,6 @@ export function DocumentSettings({ spec, fields, canFull, edit }: Props) {
   }
   return <div className="grid min-w-0 gap-list">
     <InspectorSection title="File settings">
-      <Choice label="File format" value={output.format} options={REPORT_FORMATS.map(f => [f, f.toUpperCase()])} onChange={f => edit(setOutputFormat(spec, f))} />
       <TextField label="Filename" value={output.filename} maxLength={160} note="Tokens include {name}, {date} and {param.key}." onChange={filename => update({ filename }, "filename")} />
       <Choice label="Data masking" value={output.masking} options={canFull || output.masking === "full" ? [["masked","Masked"],["full","Full data"]] : [["masked","Masked"]]}
         onChange={masking => update({ masking })} />

@@ -1,5 +1,6 @@
 "use client";
 
+import { DatasetSource } from "./dataset-source";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { ErrorState, ColumnsMenu, DataTable, FilterLayout, FilterSurface, Notice, Panel, Toolbar } from "@starterkit/ui/ds";
@@ -30,7 +31,7 @@ export function TemplatesPage({ space }: { space: string }) {
   const [error,setError] = useState("");
   const columns = templateColumns(space);
   const options = d.data?.items ?? [];
-  const selected = options.find(item => JSON.stringify([item.key,item.version]) === dataset) ?? options[0];
+  const selected = dataset ? options.find(item => JSON.stringify([item.key,item.version]) === dataset) : options.length === 1 ? options[0] : undefined;
   if (access.error && !access.canView && !accessLost(access.error)) return <ErrorState title="Couldn’t load report access" cause={errorText(access.error)} onRetry={access.retry} />;
   if (!access.loading && (!access.canView || isAccessDenied(t.query.error))) return <Notice tone="warn">You no longer have access to these templates.</Notice>;
   async function create() {
@@ -46,7 +47,8 @@ export function TemplatesPage({ space }: { space: string }) {
     <ReportTabs space={space} templates />
     {creating && access.canEdit && <Panel title="New template"><form className="grid gap-list" onSubmit={e => { e.preventDefault(); void create(); }}>
       <TextField label="Template name" maxLength={160} value={name} onChange={setName} />
-      <Choice label="Dataset" value={selected ? JSON.stringify([selected.key,selected.version]) : ""} options={options.map(f => [JSON.stringify([f.key,f.version]),f.label])} onChange={setDataset} />
+      <Choice label="Dataset" value={selected ? JSON.stringify([selected.key,selected.version]) : ""} options={[["", "Select a dataset"], ...options.map(f => [JSON.stringify([f.key,f.version]),`${f.module} / ${f.label} (v${f.version})`] as const)]} onChange={setDataset} />
+      {selected && <DatasetSource dataset={selected} />}
       {(error || d.error) && <Notice tone="error" live>{error || errorText(d.error)}</Notice>}
       <div className="flex flex-wrap gap-2"><Button type="submit" variant="create" pending={busy} disabled={!selected || !name.trim()}>Create draft</Button>
         <Button type="button" variant="secondary" onClick={() => setCreating(false)}>Cancel</Button></div>

@@ -1,3 +1,4 @@
+import { DatasetSource } from "./dataset-source";
 import { useState } from "react";
 import { FieldList } from "@starterkit/ui/ds";
 import { Button } from "@starterkit/ui/ui/button";
@@ -15,6 +16,7 @@ export function DataPane({ dataset, spec, add }: { dataset: ReportDatasetDto; sp
     insert({ kind: "field", ref, fallback: "" }, field.label, DEFAULT_COLUMN_FORMATS[field.type === "boolean" ? "text" : field.type]);
   }
   return <fieldset disabled={spec.columns.length >= 100} className="grid min-w-0 gap-list">
+    <DatasetSource dataset={dataset} />
     <FieldList query={query} onQuery={setQuery} onAdd={addField}
       groups={[{ label: dataset.label, fields: dataset.fields.map(f => ({ ref: f.key, label: f.label, type: f.type === "boolean" ? "status" : f.type,
         used: spec.columns.some(c => c.content.kind === "field" && c.content.ref === f.key), customer: f.sensitive })) }]}

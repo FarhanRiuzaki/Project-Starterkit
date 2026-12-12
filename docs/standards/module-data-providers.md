@@ -26,7 +26,9 @@ The existing `spaces.member@1` provider is the reference: it accepts an active m
 
 ## Report dataset: bounded cursor reads
 
-Import `DatasetProvider` from `modules/reports/index.ts` and call `registerReportDatasets([dataset])` in the same composition root. In addition to key, version, label and fields, it supplies:
+Export the module’s controller with a `reportDatasets` array of `DatasetProvider` definitions, as in `modules/spaces/index.ts`. The API and worker discover those definitions from the installed controllers. The dataset key begins with its owning module name, for example `spaces.members`. A provider backed by a table can set `sourceTable` to its Drizzle table. After the provider authorizes the caller, the catalog exposes the source table and its declared foreign keys, including compound keys. Providers with computed rows can omit the table. Reference metadata describes the data model. The provider's projected fields and existing authorization still determine what the editor can read and export.
+
+In addition to key, version, label and fields, it supplies:
 
 ```ts
 authorize(tx, { spaceId, userId }): Promise<boolean>;
@@ -38,7 +40,7 @@ read(tx, scope, boundary, cursor, limit): Promise<{
 authorizeArtifact(tx, scope, { policyVersion, datasetVersion }): Promise<boolean>;
 ```
 
-Use deterministic ordering, a stable unique cursor and the supplied limit. Capture a finite boundary; recheck access during generation and artifact reads. `spaces.members@1` uses an upper user ID and ordered pages. Updates/removals can appear while generation runs, so the product says **Data read during generation**. Retain provider and masking-policy versions needed by unexpired files. Requester ownership and report permissions still apply in addition to provider authorization.
+Use deterministic ordering, a stable unique cursor and the supplied limit. Capture a finite boundary; recheck access during generation and artifact reads. `spaces.members@1` uses an upper user ID and ordered pages. Updates/removals can appear while generation runs, so the product says **Data read during generation**. `projects.directory@1` lists organization-wide project names, statuses and timestamps for callers with both report access in this space and current global `project.view`. It rechecks both permissions for generated files. Retain provider and masking-policy versions needed by unexpired files. Requester ownership and report permissions still apply in addition to provider authorization.
 
 ## Owning business action: guard, record and queue atomically
 

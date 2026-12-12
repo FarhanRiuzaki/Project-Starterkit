@@ -21,6 +21,53 @@
             "type": "string",
             "maxLength": 160
           },
+          "module": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "sourceTable": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "references": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "table": {
+                  "type": "string",
+                  "maxLength": 128
+                },
+                "columns": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "maxLength": 128
+                  }
+                },
+                "referencedColumns": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "maxLength": 128
+                  }
+                }
+              },
+              "required": [
+                "table",
+                "columns",
+                "referencedColumns"
+              ],
+              "additionalProperties": false
+            }
+          },
           "fields": {
             "type": "array",
             "items": {
@@ -65,6 +112,9 @@
           "key",
           "version",
           "label",
+          "module",
+          "sourceTable",
+          "references",
           "fields"
         ],
         "additionalProperties": false

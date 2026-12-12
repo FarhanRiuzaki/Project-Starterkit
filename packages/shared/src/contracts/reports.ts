@@ -34,7 +34,11 @@ export const ReportSpecSchema = z.strictObject({
     lineEnding: z.enum(["lf", "crlf"]), textSeparator: z.string().max(8) }),
 });
 export type ReportSpec = z.infer<typeof ReportSpecSchema>;
-export const ReportDatasetDto = dataset.extend({ label, fields: z.array(z.strictObject({
+const reportRelation = z.object({
+  table: field, columns: z.array(field), referencedColumns: z.array(field),
+});
+export const ReportDatasetDto = dataset.extend({ label, module: field,
+  sourceTable: field.nullable(), references: z.array(reportRelation), fields: z.array(z.strictObject({
   key: field, label, type: z.enum(["text", "number", "date", "boolean"]), sensitive: z.boolean(), currencyField: field.optional(),
 })) });
 export type ReportDatasetDto = z.infer<typeof ReportDatasetDto>;

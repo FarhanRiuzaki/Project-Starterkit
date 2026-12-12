@@ -1,15 +1,16 @@
 import { beforeEach, expect, it } from "bun:test";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { REPORT_LIMITS } from "@starterkit/shared/reports";
 import type { DataField } from "@starterkit/shared/data-fields";
 import { defaultReportSpec } from "@starterkit/shared/report-spec";
 import type { ReportDatasetDto, ReportTemplateDetail, ReportVersionDto } from "@starterkit/shared/contracts/reports";
 import { call, platformAdmin, resetData, signIn } from "../../../../../test/helpers/app";
 import { asAppRole } from "../../../../../test/helpers/app-role";
-import { registerReportDatasets } from "../../registry";
+import { datasetFor, registerReportDatasets } from "../../registry";
 import { reportFiles, reportTemplates, reportVersions, reportWorkRows } from "../../schema";
 import { db } from "../../../../kernel/db";
 import { activity } from "../../../audit";
+import { projects } from "../../../projects";
 import { roles, rolePermissions } from "../../../rbac";
 import { spaceMembers, spaces, spaceMembersDataset, withSpace } from "../../../spaces";
 import { users } from "../../../users";
@@ -35,13 +36,45 @@ async function create() {
 }
 
 it("lists authorized datasets, enforces space access and prevents cross-space ID reads", async () => {
-  expect(await (await send("GET", "/datasets")).json()).toMatchObject({ items: [dataset], total: 1 });
+  expect(await (await send("GET", "/datasets")).json()).toMatchObject({ items: [{ ...dataset, module: "spaces", sourceTable: "space_members", references: expect.arrayContaining([
+    { table: "users", columns: ["user_id"], referencedColumns: ["id"] },
+    { table: "roles", columns: ["role"], referencedColumns: ["key"] },
+    { table: "spaces", columns: ["space_id"], referencedColumns: ["id"] },
+  ]) }], total: 1 });
   expect((await call("GET", path(b) + "/datasets", { token })).status).toBe(403);
   expect((await call("GET", path() + "/templates", { token: await platformAdmin() })).status).toBe(403);
   expect((await call("GET", path() + "/datasets?sort=bogus")).status).toBe(400);
   const t = await create();
   await db.insert(spaceMembers).values({ spaceId: b, userId: viewer, role });
   expect((await call("GET", path(b) + "/templates/" + t.id, { token })).status).toBe(404);
+});
+
+it("discovers the projects module when its permission is granted and rechecks access on rows and artifacts", async () => {
+  const list = async () => {
+    const response = await send("GET", "/datasets?q=projects.directory");
+    expect(response.status).toBe(200);
+    return (await response.json() as { items: ReportDatasetDto[] }).items;
+  };
+  expect(await list()).toEqual([]);
+  const [viewerRole] = await db.select().from(roles).where(eq(roles.name, "Viewer"));
+  const grant = { roleId: viewerRole!.id, permission: "project.view" };
+  await db.insert(rolePermissions).values(grant);
+  expect(await list()).toMatchObject([{ module: "projects", sourceTable: "projects", references: [] }]);
+  const provider = datasetFor("projects.directory", 1)!;
+  const scope = { spaceId: a, userId: viewer };
+  const scoped = <T>(fn: Parameters<typeof withSpace<T>>[1]) => withSpace({ spaceIds: [a], userId: viewer }, fn);
+  const id = Bun.randomUUIDv7();
+  await db.insert(projects).values({ id, name: "Project catalog fixture" });
+  const boundary = await scoped(tx => provider.boundary(tx, scope));
+  const page = () => scoped(tx => provider.read(tx, scope, boundary, null, REPORT_LIMITS.page));
+  expect((await page()).rows).toContainEqual({ id, values: { name: "Project catalog fixture", status: "active",
+    createdAt: expect.any(String), updatedAt: expect.any(String) } });
+  const artifact = () => scoped(tx => provider.authorizeArtifact(tx, scope, { policyVersion: 1, datasetVersion: 1 }));
+  expect(await artifact()).toBe(true);
+  await db.delete(rolePermissions).where(and(eq(rolePermissions.roleId, grant.roleId), eq(rolePermissions.permission, grant.permission)));
+  expect(await list()).toEqual([]);
+  expect(await page().catch(e => e.code)).toBe("forbidden");
+  expect(await artifact()).toBe(false);
 });
 
 it("opens and edits a wide provider's draft using any field in the full catalog", async () => {

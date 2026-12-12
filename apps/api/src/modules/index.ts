@@ -12,42 +12,33 @@ import { oauthController } from "./oauth";
 import { projectsController, projectTriggers } from "./projects";
 import { rbacController } from "./rbac";
 import { registerReportDatasets, reportNotifications, reportsController } from "./reports";
-import { spaceMemberSource, spaceMembersDataset, spacesController } from "./spaces";
+import { spaceMemberSource, spacesController } from "./spaces";
 import { usersController } from "./users";
 
 /** What tests may swap in when they build the app. */
 export type AppDeps = { db?: Pingable };
 
-/** Keep the API and standalone worker on the same trigger and notification definitions. */
+// Route order matters: /users/roles belongs to RBAC and precedes /users/:id.
+const installed = [
+  healthController, authController, oauthController, meController, notificationsController,
+  rbacController, usersController, auditController, dashboardController, projectsController,
+  spacesController, reportsController, mappingsController, approvalsController, integrationsController,
+];
+
+/** Discover reporting providers from the same modules mounted by the API, including in a standalone worker. */
 export function registerModuleDefinitions() {
   registerMappingCallVisibility(visibleMappingCall);
   registerMappingSources([spaceMemberSource]);
-  registerReportDatasets([spaceMembersDataset]);
+  for (const controller of installed) {
+    if ("reportDatasets" in controller) registerReportDatasets(controller.reportDatasets);
+  }
   registerTriggers(projectTriggers());
   registerNotifications([...workflowNotifications(), ...reportNotifications,...mappingNotifications]);
 }
 
-/**
- * The module registry: every module's controller, mounted in this order. A new module = its folder + one line here.
- * Each app gets its own controller instances. rbac comes before users: it owns GET /v1/users/roles, which users'
- * /v1/users/:id must not take. A module whose changes may need approval registers its triggers here (DEC-052).
- */
 export const modules = (deps: AppDeps = {}) => {
   registerModuleDefinitions();
-  return new Elysia()
-    .use(healthController(deps.db))
-    .use(authController())
-    .use(oauthController())
-    .use(meController())
-    .use(notificationsController())
-    .use(rbacController())
-    .use(usersController())
-    .use(auditController())
-    .use(dashboardController())
-    .use(projectsController())
-    .use(spacesController())
-    .use(reportsController())
-    .use(mappingsController())
-    .use(approvalsController())
-    .use(integrationsController());
+  const app = new Elysia();
+  for (const controller of installed) app.use(controller(deps.db));
+  return app;
 };

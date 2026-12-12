@@ -37,21 +37,19 @@ async function create(page: Page, root: string, name: string) {
   await page.goto(`${root}/templates`);
   await page.getByRole("button", { name: "New template" }).click();
   await page.getByLabel("Template name", { exact: true }).fill(name);
+  await page.getByLabel("Dataset", { exact: true }).selectOption({ label: "spaces / Space members (v1)" });
   await page.getByRole("button", { name: "Create draft" }).click();
   await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
   await expect(page.getByRole("button", { name: "Activate version" })).toBeVisible();
   return new URL(page.url()).pathname;
 }
 async function pane(page: Page, name: "Data" | "Settings", action: () => Promise<void>) {
-  const trigger = page.getByRole("button", { name, exact: true });
-  const narrow = await page.evaluate(() => !window.matchMedia("(min-width: 80rem)").matches);
-  if (narrow) await trigger.click();
+  const section = name === "Data" ? "fields" : "settings";
+  const show = page.getByRole("button", { name: `Show ${section}`, exact: true });
+  if (await show.isVisible()) await show.click();
   await action();
-  if (narrow) {
-    await page.keyboard.press("Escape");
-    await expect(page.getByRole("dialog",{ name, exact: true })).toHaveCount(0);
-    await expect(trigger).toBeFocused();
-  }
+  const hide = page.getByRole("button", { name: `Hide ${section}`, exact: true });
+  if (await hide.isVisible()) await hide.click();
 }
 async function headingEdit(page: Page, value: string) {
   await page.getByRole("region", { name: "Canvas" }).getByRole("button", { name: /Display name/ }).first().click();
@@ -69,6 +67,13 @@ test("design, activate and independently read every downloaded roster format", a
     const name = `Roster ${format.toUpperCase()}`;
     await create(page,root,name);
     await pane(page,"Data",async () => {
+      if (format === "csv") {
+        const source = page.locator("summary").filter({ hasText: "Data source · spaces" });
+        await source.evaluate(el => el.scrollIntoView({ block: "center" }));
+        await source.click();
+        const references = page.getByRole("list", { name: "Referenced tables" });
+        for (const table of ["users (id)", "roles (key)", "spaces (id)"]) await expect(references).toContainText(table);
+      }
       for (const label of ["Display name","Username","Role names","Active"]) await expect(page.getByRole("button",{ name: `Add ${label} as a column` })).toBeVisible();
     });
     await headingEdit(page,"Member");
@@ -76,8 +81,8 @@ test("design, activate and independently read every downloaded roster format", a
     await expect(page.getByRole("region",{ name: "Canvas" }).getByRole("button",{ name: "Display name row.name" })).toBeVisible();
     await page.getByRole("button",{ name: "Redo" }).click();
     await page.getByRole("button",{ name: "Report settings" }).click();
+    await page.getByRole("radio", { name: format === "txt" ? "Text" : format.toUpperCase(), exact: true }).click();
     await pane(page,"Settings",async () => {
-      await page.getByLabel("File format").selectOption(format);
       await page.getByLabel("Filename",{ exact: true }).fill("{name}-{param.period}-{date}");
       await expect(page.getByLabel("Delimiter")).toHaveCount(format === "csv" ? 1 : 0);
       await expect(page.getByLabel("Column separator")).toHaveCount(format === "txt" ? 1 : 0);
@@ -85,7 +90,7 @@ test("design, activate and independently read every downloaded roster format", a
     const selectColumn = async () => page.getByRole("region", { name: "Canvas" }).getByRole("button", { name: "Member row.name" }).click();
     const setFormat = async (next: string) => {
       await page.getByRole("button", { name: "Report settings" }).click();
-      await pane(page, "Settings", async () => { await page.getByLabel("File format").selectOption(next); });
+      await page.getByRole("radio", { name: next === "txt" ? "Text" : next.toUpperCase(), exact: true }).click();
     };
     await selectColumn();
     await pane(page, "Settings", async () => {
@@ -275,8 +280,10 @@ test("keyboard and pointer reorder the same document; formula, totals and remova
   await expect(canvas.locator("li")).toHaveCount(4);
   await page.getByRole("button",{ name: "Undo" }).click();
   await expect(canvas.locator("li")).toHaveCount(5);
+  await canvas.getByRole("combobox", { name: "Group by a field" }).selectOption("active");
   await canvas.getByRole("button",{ name: "Report settings" }).click();
   await pane(page,"Settings",async () => {
+    await expect(page.getByLabel("Group 1", { exact: true })).toHaveValue("active");
     await page.getByRole("switch",{ name: "Grand total" }).click();
     await page.getByLabel("Report title",{ exact: true }).fill("Roster for {param.region}");
   });

@@ -4,8 +4,9 @@ import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import type { ReportDatasetDto, ReportSpec, ReportTemplateDetail, ReportVersionDto } from "@starterkit/shared/contracts/reports";
+import { REPORT_FORMATS } from "@starterkit/shared/reports";
 import { history, type HistoryState } from "@starterkit/shared/editor-history";
-import { EditorLayout, ErrorState, Notice, StatusChip } from "@starterkit/ui/ds";
+import { Panel, Segmented, ErrorState, Notice, StatusChip } from "@starterkit/ui/ds";
 import { useDelayedFlag } from "@starterkit/ui/motion";
 import { LoadingShape } from "@/components/route-skeleton";
 import { DESIGNER_SHAPE } from "./shapes";
@@ -30,7 +31,7 @@ import { DocumentSettings } from "./document-settings";
 import { Choice, TextField } from "./controls";
 import { ParameterFields, reportParameters } from "./parameters";
 import { PreviewPanel } from "./preview-panel";
-import { addColumn, duplicateColumn, moveColumns, removeColumn, replaceColumn, type ReportColumn } from "./spec-model";
+import { addColumn, duplicateColumn, moveColumns, removeColumn, replaceColumn, setGroups, setOutputFormat, type ReportColumn } from "./spec-model";
 import { useReportPreview } from "./use-report-preview";
 import { useFileRequest } from "./use-file-request";
 
@@ -69,7 +70,13 @@ function Designer({ space, access, editable, dataset, template, version }: {
   const file = useFileRequest(space);
   const [seed, setSeed] = useState(() => ({ name: template.name, spec: version.spec, revision: version.revision }));
   const [doc, setDoc] = useState(() => edits.start({ name: seed.name, spec: seed.spec }));
-  const [selected, select] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [dataOpen, setDataOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  function select(id: string | null) {
+    setSelected(id);
+    setSettingsOpen(true);
+  }
   const [state, setState] = useState<DraftSaveState<Draft>>({ kind: "saved", revision: seed.revision });
   const [activeAction,setActiveAction] = useState<string | null>(null);
   const busy = activeAction !== null;
@@ -182,33 +189,41 @@ function Designer({ space, access, editable, dataset, template, version }: {
       </>}
     </section>}
     {problem && <Notice live tone="error">{problem}</Notice>}
-    <fieldset disabled={busy} className="grid min-w-0 rounded-md border border-line bg-card xl:max-h-[70svh] xl:overflow-hidden">
-      <EditorLayout readOnly={!editable} selectionLabel={column?.header || "Report settings"}
-        catalog={<DataPane {...{ dataset, spec, add }} />}
-        canvas={<ReportCanvas {...{ spec, selected, select, dataset, add }} readOnly={!editable} reorder={ids => edit(moveColumns(spec,ids))} />}
-        inspector={column ? <InspectorPane format={spec.output.format} problems={columnProblems} column={column} fields={dataset.fields} atLimit={spec.columns.length >= 100}
+    <div className={editable ? "grid min-w-0 items-start gap-section xl:grid-cols-[16rem_minmax(0,1fr)_18rem]" : "grid min-w-0 gap-section"}>
+      {editable && <Panel title="Data" className="xl:sticky xl:top-3" collapsible={{ open: dataOpen, onOpenChange: setDataOpen, what: "fields" }}>
+        <fieldset disabled={busy}><DataPane {...{ dataset, spec, add }} /></fieldset>
+      </Panel>}
+      <Panel title="Report" bodyClassName="grid min-w-0 gap-list" actions={editable ? <fieldset disabled={busy}><Segmented label="File format" value={spec.output.format}
+        options={REPORT_FORMATS.map(format => ({ value: format, label: format === "txt" ? "Text" : format.toUpperCase() }))}
+        onChange={format => edit(setOutputFormat(spec, format))} /></fieldset> : undefined}>
+        <section aria-label="Canvas" className="grid min-w-0 gap-list">
+          <fieldset disabled={busy} className="min-w-0"><ReportCanvas {...{ spec, selected, select, dataset, add }} readOnly={!editable} group={key => edit(setGroups(spec, [...spec.groups, key]))} reorder={ids => edit(moveColumns(spec, ids))} /></fieldset>
+          <PreviewPanel result={shownPreview} error={preview.error} busy={preview.busy} stale={preview.stale} onSelectColumn={editable && !busy ? select : undefined} />
+        </section>
+        <section aria-label="Preview and generation" className="grid min-w-0 gap-list">
+          <ParameterFields spec={spec} raw={params} onChange={p => { setParams(p); preview.clear(); }} />
+          <Choice label="File data" value={fileMasking} options={access.canFull ? [["masked","Masked"],["full","Full data"]] : [["masked","Masked"]]} onChange={setRequestedMasking} />
+          <div className="flex flex-wrap gap-2">
+            <Button variant="secondary" pending={activeAction === "preview" || preview.busy} disabled={busy && activeAction !== "preview" || (spec.output.masking === "full" && !access.canFull)} onClick={() => void run("preview", async () => {
+              await preview.previewSaved(reportParameters(spec,params), flush);
+            })}>Preview sample</Button>
+            {(editable || (access.canGenerate && !template.archived && version.status === "active")) && <Button variant="secondary" pending={activeAction === "file"} disabled={busy && activeAction !== "file"} onClick={() => void run("file", async () => {
+              const values = reportParameters(spec,params); const expected = await flush();
+              await file(editable ? `${path}/sample` : `${reportRoot(space)}/files`, editable ? { revision: expected } : { templateId: template.id }, fileMasking, values);
+            })}>{editable ? "Generate sample file" : "Generate report"}</Button>}
+          </div>
+        </section>
+      </Panel>
+      {editable && <Panel title="Settings" className="xl:sticky xl:top-3" collapsible={{ open: settingsOpen, onOpenChange: setSettingsOpen, what: "settings" }}>
+        <fieldset disabled={busy} className="min-w-0">{column ? <InspectorPane format={spec.output.format} problems={columnProblems} column={column} fields={dataset.fields} atLimit={spec.columns.length >= 100}
           change={(c,k) => edit(replaceColumn(spec,c), k && `${c.id}.${k}`)}
           duplicate={() => { const id = crypto.randomUUID(); edit(duplicateColumn(spec,column.id,id)); select(id); }}
           remove={() => { edit(removeColumn(spec,column.id)); select(null); requestAnimationFrame(() => templateName.current?.focus()); }} /> : <div className="grid min-w-0 gap-list">
           <TextField inputRef={templateName} label="Template name" maxLength={160} value={name} onChange={value => apply(edits.push(doc,{ name: value, spec },{ at: Date.now(),key: "name" }))} />
           <DocumentSettings {...{ spec, edit }} fields={dataset.fields} canFull={access.canFull} />
-        </div>} />
-    </fieldset>
-    <section className="grid min-w-0 gap-list rounded-md border border-line bg-card p-card" aria-label="Preview and generation">
-      <h2 className="text-label">Preview and generation</h2>
-      <ParameterFields spec={spec} raw={params} onChange={p => { setParams(p); preview.clear(); }} />
-      <Choice label="File data" value={fileMasking} options={access.canFull ? [["masked","Masked"],["full","Full data"]] : [["masked","Masked"]]} onChange={setRequestedMasking} />
-      <div className="flex flex-wrap gap-2">
-        <Button variant="secondary" pending={activeAction === "preview" || preview.busy} disabled={busy && activeAction !== "preview" || (spec.output.masking === "full" && !access.canFull)} onClick={() => void run("preview", async () => {
-          await preview.previewSaved(reportParameters(spec,params), flush);
-        })}>Preview sample</Button>
-        {(editable || (access.canGenerate && !template.archived && version.status === "active")) && <Button variant="secondary" pending={activeAction === "file"} disabled={busy && activeAction !== "file"} onClick={() => void run("file", async () => {
-          const values = reportParameters(spec,params); const expected = await flush();
-          await file(editable ? `${path}/sample` : `${reportRoot(space)}/files`, editable ? { revision: expected } : { templateId: template.id }, fileMasking, values);
-        })}>{editable ? "Generate sample file" : "Generate report"}</Button>}
-      </div>
-      <PreviewPanel result={shownPreview} error={preview.error} busy={preview.busy} stale={preview.stale} />
-    </section>
+        </div>}</fieldset>
+      </Panel>}
+    </div>
     {guard.leaving && <LazyConfirmActionDialog open onOpenChange={open => { if (!open) guard.stay(); }} auditFields={false} reasons={[]} destructive
       title="Leave without saving" description="Your report design has unsaved changes." impact={["Unsaved edits will be discarded."]} actionLabel="Leave page"
       onCloseAutoFocus={e => { e.preventDefault(); guard.restoreFocus(); }} onConfirm={async () => guard.leave()} />}

@@ -10,7 +10,7 @@ import { users } from "../users";
 import { spaceAccessOf } from "./access";
 import { spaceMembers, spaces } from "./schema";
 
-async function authorize(tx: InTx, scope: DatasetScope): Promise<boolean> {
+export async function canReadSpaceReports(tx: InTx, scope: DatasetScope): Promise<boolean> {
   const [actor] = await tx.select({ roles: rolesOf(users.id) }).from(users)
     .innerJoin(spaces, eq(spaces.id, scope.spaceId))
     .where(and(eq(users.id, scope.userId), eq(users.isActive, true), eq(users.mustChangePassword, false)));
@@ -20,6 +20,7 @@ async function authorize(tx: InTx, scope: DatasetScope): Promise<boolean> {
 }
 
 export const spaceMembersDataset: DatasetProvider = {
+  sourceTable: spaceMembers,
   key: "spaces.members", version: 1, label: "Space members",
   fields: [
     { key: "name", label: "Display name", type: "text", sensitive: false },
@@ -27,15 +28,15 @@ export const spaceMembersDataset: DatasetProvider = {
     { key: "roleNames", label: "Role names", type: "text", sensitive: false },
     { key: "active", label: "Active", type: "boolean", sensitive: false },
   ],
-  authorize,
+  authorize: canReadSpaceReports,
   async boundary(tx, scope) {
-    if (!await authorize(tx, scope)) throw new ApiError("forbidden");
+    if (!await canReadSpaceReports(tx, scope)) throw new ApiError("forbidden");
     const [last] = await tx.select({ id: spaceMembers.userId }).from(spaceMembers)
       .where(eq(spaceMembers.spaceId, scope.spaceId)).orderBy(desc(spaceMembers.userId)).limit(1);
     return { kind: "live", cutoff: last?.id ?? "", capturedAt: new Date().toISOString() };
   },
   async read(tx, scope, boundary, cursor, limit) {
-    if (!await authorize(tx, scope)) throw new ApiError("forbidden");
+    if (!await canReadSpaceReports(tx, scope)) throw new ApiError("forbidden");
     if (!Number.isInteger(limit) || limit < 1 || limit > REPORT_LIMITS.page) throw new ApiError("bad_request", "Choose a page size from 1 to 500.");
     if (!boundary.cutoff) return { rows: [], next: null };
     const members = await tx.select({ id: users.id, name: users.name, username: users.username, active: users.isActive,
@@ -46,6 +47,6 @@ export const spaceMembersDataset: DatasetProvider = {
     return { rows: members.map(({ id, ...values }) => ({ id, values })), next: members.length === limit ? members.at(-1)!.id : null };
   },
   async authorizeArtifact(tx, scope, context) {
-    return context.policyVersion === 1 && context.datasetVersion === 1 && authorize(tx, scope);
+    return context.policyVersion === 1 && context.datasetVersion === 1 && canReadSpaceReports(tx, scope);
   },
 };
