@@ -19,6 +19,15 @@ describe("API contract (docs/api)", () => {
     for (const [file, text] of Object.entries(want)) expect(have[file], file).toBe(text);
   });
 
+  it("describes the mapping spec accepted by creation, draft save and unsaved preview", () => {
+    const docs = apiSchemas();
+    for (const name of ["CreateMappingBody", "SaveMappingVersionBody", "PreviewMappingBody"]) {
+      const field = JSON.parse(docs[name + ".json"]!).properties.spec;
+      const spec = field.$ref ? JSON.parse(docs[field.$ref]!) : field;
+      expect(spec.required, name).toEqual(expect.arrayContaining(["schemaVersion", "source", "operation", "fields", "lookups"]));
+    }
+  });
+
   it("the activity action table is generated from ACTION_LABEL and has a shape for every action (run `bun run api:schemas`)", () => {
     expect(Object.keys(ACTION_SHAPES).sort()).toEqual(Object.keys(ACTION_LABEL).sort());
     expect(README).toContain("<!-- actions:start -->");

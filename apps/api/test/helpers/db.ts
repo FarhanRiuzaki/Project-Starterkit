@@ -1,6 +1,6 @@
-import { getTableColumns } from "drizzle-orm";
+import { getTableColumns, sql } from "drizzle-orm";
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
-import { client, db, type Tx } from "../../src/kernel/db";
+import { client, db, type InTx, type Tx } from "../../src/kernel/db";
 
 /** Empties every table of the current schema except schema_migrations. */
 export async function truncateAll(): Promise<void> {
@@ -93,4 +93,11 @@ export async function countQueries<T>(fn: () => Promise<T>): Promise<{ queries: 
     const result = await fn();
     return { queries: n.queries, result };
   } finally { session.client = real; }
+}
+
+/** Arrange a failure specifically at COMMIT, after a successful callback has returned. */
+export async function failOnCommit(tx: InTx) {
+  await tx.execute(sql`create temp table fence_parent(id int primary key) on commit drop`);
+  await tx.execute(sql`create temp table fence_child(id int references fence_parent(id) deferrable initially deferred) on commit drop`);
+  await tx.execute(sql`insert into fence_child values(42)`);
 }

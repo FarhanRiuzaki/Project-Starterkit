@@ -265,6 +265,16 @@ only: the stored snapshots, JSON DTO, CSV column order, filters and formula-safe
 | `report.check_delivery` | Report delivery check requested | report_send | – | delivery state |
 | `report.generate` | Report generation requested | report_file | – | version ID, sample and masking mode |
 | `report.download` | Report file downloaded | report_file | – | size and checksum |
+| `mapping.create` | Mapping created | mapping | – | initial version metadata |
+| `mapping.archive` | Mapping archive status changed | mapping | archive flag | archive flag |
+| `mapping.draft` | Mapping draft opened | mapping | – | version metadata |
+| `mapping.save` | Mapping draft saved | mapping | version metadata | version metadata |
+| `mapping.discard` | Mapping draft discarded | mapping | version metadata | – |
+| `mapping.submit` | Mapping submitted for review | mapping | – | version metadata |
+| `mapping.publish` | Mapping published | mapping | version metadata | version metadata and override reason |
+| `mapping.reject` | Mapping returned to draft | mapping | version metadata | version metadata and override reason |
+| `mapping.queue` | Mapping execution queued | mapping | – | execution metadata |
+| `mapping.finish` | Mapping execution finished | mapping | – | execution outcome |
 | `report.create` | Report template created | report_template | – | template and initial version |
 | `report.archive` | Report archive status changed | report_template | template | template |
 | `report.draft` | Report draft created | report_template | – | version |
@@ -424,6 +434,22 @@ endpoint adds to the guard's 401/403 and the 400 for an invalid body or query.
 | POST | `/api/spaces/{spaceId}/integration-bindings` | `member.manage` in the space and `integration.manage` | [CreateConnectorBindingBody](schemas/CreateConnectorBindingBody.json) | [ConnectorBindingDto](schemas/ConnectorBindingDto.json) | `forbidden`, `not_found`, `bad_request`, `invalid_state` |
 | PATCH | `/api/spaces/{spaceId}/integration-bindings/{id}` | `member.manage` in the space and `integration.manage` | [UpdateConnectorBindingBody](schemas/UpdateConnectorBindingBody.json) | [ConnectorBindingDto](schemas/ConnectorBindingDto.json) | `forbidden`, `not_found`, `bad_request`, `invalid_state` |
 | DELETE | `/api/spaces/{spaceId}/integration-bindings/{id}` | `member.manage` in the space and `integration.manage` | none | `{ ok: true }` | `forbidden`, `not_found`, `bad_request`, `invalid_state` |
+| GET | `/api/spaces/{spaceId}/mappings/sources` | `mapping.view` in the space | [MappingSourceListQuery](schemas/MappingSourceListQuery.json) | [MappingSourcePage](schemas/MappingSourcePage.json) | `forbidden`, `not_found` |
+| GET | `/api/spaces/{spaceId}/mappings` | `mapping.view` in the space | [MappingListQuery](schemas/MappingListQuery.json) | [MappingPage](schemas/MappingPage.json) | `forbidden`, `not_found` |
+| POST | `/api/spaces/{spaceId}/mappings` | `mapping.edit` in the space | [CreateMappingBody](schemas/CreateMappingBody.json) | [MappingDetailDto](schemas/MappingDetailDto.json), 201 | `forbidden`, `not_found`, `bad_request`, `space_archived`, `invalid_state` |
+| GET | `/api/spaces/{spaceId}/mappings/{id}` | `mapping.view` in the space | none | [MappingDetailDto](schemas/MappingDetailDto.json) | `forbidden`, `not_found` |
+| PATCH | `/api/spaces/{spaceId}/mappings/{id}` | `mapping.edit` in the space | [UpdateMappingBody](schemas/UpdateMappingBody.json) | [MappingDto](schemas/MappingDto.json) | `forbidden`, `not_found`, `bad_request`, `space_archived`, `invalid_state` |
+| POST | `/api/spaces/{spaceId}/mappings/{id}/draft` | `mapping.edit` in the space | none | [MappingVersionDto](schemas/MappingVersionDto.json) | `forbidden`, `not_found`, `bad_request`, `space_archived`, `invalid_state` |
+| GET | `/api/spaces/{spaceId}/mappings/{id}/versions/{versionId}` | `mapping.view` in the space | none | [MappingVersionDto](schemas/MappingVersionDto.json) | `forbidden`, `not_found` |
+| PATCH | `/api/spaces/{spaceId}/mappings/{id}/versions/{versionId}` | `mapping.edit` in the space | [SaveMappingVersionBody](schemas/SaveMappingVersionBody.json) | [MappingVersionDto](schemas/MappingVersionDto.json) | `forbidden`, `not_found`, `bad_request`, `space_archived`, `invalid_state` |
+| DELETE | `/api/spaces/{spaceId}/mappings/{id}/versions/{versionId}` | `mapping.edit` in the space | [MappingRevisionBody](schemas/MappingRevisionBody.json) | [OkDto](schemas/OkDto.json) | `forbidden`, `not_found`, `bad_request`, `space_archived`, `invalid_state` |
+| POST | `/api/spaces/{spaceId}/mappings/{id}/versions/{versionId}/submit` | `mapping.edit` in the space | [SubmitMappingVersionBody](schemas/SubmitMappingVersionBody.json) | [MappingVersionDto](schemas/MappingVersionDto.json) | `forbidden`, `not_found`, `bad_request`, `space_archived`, `invalid_state` |
+| POST | `/api/spaces/{spaceId}/mappings/{id}/versions/{versionId}/review/approve` | `mapping.publish` in the space | [ReviewMappingVersionBody](schemas/ReviewMappingVersionBody.json) | [MappingVersionDto](schemas/MappingVersionDto.json) | `forbidden`, `not_found`, `bad_request`, `space_archived`, `invalid_state`, `self_approval` |
+| POST | `/api/spaces/{spaceId}/mappings/{id}/versions/{versionId}/review/reject` | `mapping.publish` in the space | [ReviewMappingVersionBody](schemas/ReviewMappingVersionBody.json) | [MappingVersionDto](schemas/MappingVersionDto.json) | `forbidden`, `not_found`, `bad_request`, `space_archived`, `invalid_state`, `self_approval` |
+| POST | `/api/spaces/{spaceId}/mappings/{id}/versions/{versionId}/preview` | `mapping.view` in the space and `mapping.edit` for an unsaved spec | [PreviewMappingBody](schemas/PreviewMappingBody.json) | [MappingPreviewDto](schemas/MappingPreviewDto.json) | `forbidden`, `not_found`, `bad_request`, `space_archived`, `invalid_state` |
+| POST | `/api/spaces/{spaceId}/mappings/{id}/versions/{versionId}/test` | `mapping.test` in the space | [TestMappingBody](schemas/TestMappingBody.json) | [ExecutionDto](schemas/ExecutionDto.json), 202 | `forbidden`, `not_found`, `bad_request`, `space_archived`, `invalid_state`, `duplicate` |
+| GET | `/api/spaces/{spaceId}/mappings/{id}/executions` | `mapping.view` in the space | [MappingExecutionListQuery](schemas/MappingExecutionListQuery.json) | [ExecutionPage](schemas/ExecutionPage.json) | `forbidden`, `not_found` |
+| GET | `/api/spaces/{spaceId}/mappings/{id}/executions/{executionId}` | `mapping.view` in the space | none | [ExecutionDto](schemas/ExecutionDto.json) | `forbidden`, `not_found` |
 | GET | `/api/integrations/calls` | `integration.view` | [CallListQuery](schemas/CallListQuery.json) | [ConnectorCallPage](schemas/ConnectorCallPage.json) (newest first) | none |
 | GET | `/api/integrations/calls/facets` | permission `integration.view` | the list's filters (paging and `sort` ignored) | [FacetsDto](schemas/FacetsDto.json): per filter (`outcome`, `environment`, `origin`), counted with the other filters applied but its own | `bad_request` |
 | GET | `/api/integrations/calls/{id}` | `integration.view` | none | [ConnectorCallDto](schemas/ConnectorCallDto.json) (masked request and response) | `not_found` |
@@ -516,6 +542,26 @@ The caller owns every inbox operation (`guard: null`); the server accepts no rec
 | PATCH | `/api/notifications/{id}` | signed in | [UpdateNotificationBody](schemas/UpdateNotificationBody.json) | `{ ok: true }` | 400, 401, 404, 409 |
 
 An item mutation supplies its last-seen version. Conflicting read/unread choices return 409; repeating the already-applied action succeeds. Mark-all-read uses the recipient-bound encrypted snapshot from the summary, expires after one hour, and leaves subsequently delivered items unread. Archived/expired or inaccessible items do not count. A notification preference change is compare-and-set too. Recipient read/archive state and preferences are personal state and do not write business activity entries.
+
+## Space mappings
+
+An editor creates a mapping from a registered source version and an operation listed in the space's integration bindings.
+Each version pins the connector publication UUID and the operation schema hash. Saving a draft accepts incomplete field
+assignments. Submitting it validates the mapping against the selected source subject. A publisher approves or returns the
+version with its current revision. A Superadmin who reviews their own work supplies `override: true` and a reason in
+`comment`. Replacing a connector publication requires the editor to select the new publication and submit it for review.
+
+Preview reads the authorized subject and returns a masked payload and field trace. Field validation problems appear in
+`problems` with a null payload. Including an unsaved spec requires mapping.edit. The spaces.member source takes the
+`userId` of an active member from the space's paged roster. Source authorization also runs at publication and dispatch.
+
+The explicit test command uses the published mapping in development. It returns an execution that can be polled at
+its detail URL. Reusing the same idempotency key for the same command returns the original execution and version.
+Different inputs under that key return 409. A production business action calls the mappings module within its own
+authorized transaction. Its business record, the execution and the job commit together. A worker commits the running
+state before contacting the connector. An `unknown` outcome indicates that the provider may have acted. The worker
+preserves that outcome on redelivery. The execution's detail response includes an operation call ID when its retained
+evidence is visible to the current reader.
 
 ## Report templates
 

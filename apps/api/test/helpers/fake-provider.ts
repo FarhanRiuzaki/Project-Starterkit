@@ -30,7 +30,7 @@ export type FakeProvider = { url: string; cert: string; publicKey: string; clien
  * `tokenAnswer`: the token endpoint answers this text as it is (its own JSON spelling) instead of its token;
  * `tokenRedirect`: it answers 302 to this address; `tokenDelayMs`: it answers after this long (50 ms). `/redirect` answers 302 to the cloud metadata address.
  */
-export function fakeProvider(o: { clientId?: string; clientSecret?: string; tokenAnswer?: string; tokenRedirect?: string; tokenDelayMs?: number } = {}): FakeProvider {
+export function fakeProvider(o: { clientId?: string; clientSecret?: string; tokenAnswer?: string; tokenRedirect?: string; tokenDelayMs?: number; onToken?: () => Promise<void> } = {}): FakeProvider {
   const { cert: crt, key } = selfSigned();
   const pair = generateKeyPairSync("rsa", { modulusLength: 2048, publicKeyEncoding: { type: "spki", format: "pem" }, privateKeyEncoding: { type: "pkcs8", format: "pem" } });
   const p = { clientId: o.clientId ?? "client-1", clientSecret: o.clientSecret ?? "s3cret-value", tokens: 0, calls: [] as string[] };
@@ -41,6 +41,7 @@ export function fakeProvider(o: { clientId?: string; clientSecret?: string; toke
       const u = new URL(req.url);
       if (u.pathname === "/oauth/token") {
         p.tokens++;
+        await o.onToken?.();
         if (o.tokenRedirect) return new Response(null, { status: 302, headers: { Location: o.tokenRedirect } });
         await Bun.sleep(o.tokenDelayMs ?? 50);
         const want = "Basic " + Buffer.from(`${p.clientId}:${p.clientSecret}`).toString("base64");

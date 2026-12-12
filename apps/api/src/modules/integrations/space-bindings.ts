@@ -3,8 +3,8 @@ import type { Environment } from "@starterkit/shared/integrations";
 import { mappingTargets } from "@starterkit/shared/mapping";
 import { isSuperadmin } from "@starterkit/shared/permissions";
 import { and, eq, ilike, isNull, sql } from "drizzle-orm";
-import { type InTx } from "../../kernel/db";
-import { ApiError, isUniqueViolation, notFound } from "../../kernel/errors";
+import { db, type InTx } from "../../kernel/db";
+import { ApiError, errorDetail, isUniqueViolation, notFound } from "../../kernel/errors";
 import { isUuid } from "../../kernel/parse";
 import { likeEscape, one, pageQuery, sortSql } from "../../kernel/pagination";
 import { specHash } from "../../kernel/versions";
@@ -91,10 +91,7 @@ export function changeBinding(ctx: Ctx, id: string, input?: UpdateConnectorBindi
     const target = { type: "connector_binding", id, label: connector.name };
     const where = and(eq(bindings.spaceId, binding.spaceId), eq(bindings.id, id));
     if (!input) {
-      await tx.delete(bindings).where(where).catch((error: unknown) => {
-        if ((error as { cause?: { errno?: string } }).cause?.errno === "23503") throw new ApiError("invalid_state", "A mapping version uses this binding. Disable it to stop calls.");
-        throw error;
-      });
+      await tx.delete(bindings).where(where);
       await recordActivity(tx, actor, { action: "integration.binding_delete", target, before: auditBinding(binding) });
       return { ok: true };
     }
@@ -103,6 +100,10 @@ export function changeBinding(ctx: Ctx, id: string, input?: UpdateConnectorBindi
     const [row] = await tx.update(bindings).set(input).where(where).returning();
     await recordActivity(tx, actor, { action: "integration.binding_update", target, before: auditBinding(binding), after: auditBinding(row!) });
     return bindingDto(row!, connector.name, published);
+  }).catch((error: unknown) => {
+    const state = errorDetail(error).code;
+    if (!input && (state === "23001" || state === "23503")) throw new ApiError("invalid_state", "A mapping version uses this binding. Disable it to stop calls.");
+    throw error;
   });
 }
 
@@ -133,19 +134,24 @@ async function requireMappingView(tx: InTx, spaceId: string, userId: string) {
 
 export type BoundCommand = MappingOrigin & ({ ctx: Ctx; workerUserId?: never } | { workerUserId: string; ctx?: never }) & {
   bindingId: string; expectedConnectorVersionId: string; expectedSchemaHash: string; environment: Environment; operationKey: string;
-  body: unknown; maskedTargetPaths: readonly string[]; origin: CallOrigin; operationCallId: string;
+  origin: CallOrigin; operationCallId: string;
+  /** Serialize owner-row changes before taking the connector binding and publication locks. */
+  lockOwner?: (tx: InTx) => Promise<void>;
   /** The execution owner durably claims this attempt and checks its specific business guard in this transaction. */
   beforeDispatch: (tx: InTx, operationCallId: string) => Promise<void>;
-};
+} & ({ body: unknown; maskedTargetPaths: readonly string[]; preparePayload?: never } |
+  { preparePayload: (tx: InTx) => Promise<{body: unknown; maskedTargetPaths: readonly string[]}>; body?: never; maskedTargetPaths?: never });
 
 /** Captures exactly the authorized published operation before either network call; no retries or live lookup after commit. */
-export async function callBoundOperation(input: BoundCommand) {
+export async function callBoundOperation(input: BoundCommand, on: typeof db = db) {
+  if ("rollback" in on) throw new Error("Connector dispatch requires a top-level database pool.");
   const { bindingId, environment: env, spaceId, mappingId, mappingVersionId, executionId, operationCallId } = input;
   if (![spaceId, bindingId, mappingId, mappingVersionId, executionId, operationCallId, input.expectedConnectorVersionId].every(isUuid))
     throw new ApiError("bad_request", "Use a valid identifier for the mapping, publication and execution.");
   const actorId = input.ctx?.user.id ?? input.workerUserId!;
   const scope = { spaceId, mappingId, mappingVersionId, executionId };
   const captured = await withSpace({ spaceIds: [spaceId], userId: actorId }, async tx => {
+    await input.lockOwner?.(tx);
     const { connector, published, spec, op } = await publishedOperation(tx, spaceId, bindingId, input.operationKey, env);
     if (input.ctx) await currentMutationActor(tx, input.ctx, null, "request");
     await activeSpace(tx, spaceId);
@@ -156,13 +162,14 @@ export async function callBoundOperation(input: BoundCommand) {
     if (!allowed) throw new ApiError("forbidden");
     const projection = mappingTargets(op);
     if (!projection.ok || published.id !== input.expectedConnectorVersionId || operationSchemaHash(op, projection) !== input.expectedSchemaHash) throw unavailable();
-    const maskedTargetPaths = [...new Set([...input.maskedTargetPaths, ...projection.operationFields.targets.filter(t => t.masked || t.mode === "fixed").map(t => t.path)])];
+    const payload = input.preparePayload ? await input.preparePayload(tx) : input;
+    const maskedTargetPaths = [...new Set([...payload.maskedTargetPaths, ...projection.operationFields.targets.filter(t => t.masked || t.mode === "fixed").map(t => t.path)])];
     const transport = await captureTransport(tx, connector.id, env);
     await input.beforeDispatch(tx, operationCallId);
-    return { connectorId: connector.id, op, env, settings: spec.environments[env], ...transport, maskedTargetPaths,
+    return { body: payload.body, connectorId: connector.id, op, env, settings: spec.environments[env], ...transport, maskedTargetPaths,
       call: { origin: input.origin, actorId, scope, operationCallId, connectorVersion: published.version, connectorName: connector.name } };
-  });
-  const result = await sendCaptured({ ...captured, body: input.body });
+  }, on);
+  const result = await sendCaptured(captured);
   const { outcome, status, success, message, externalId, ms } = result;
   return { outcome, status, success, message, externalId, ms, operationCallId };
 }

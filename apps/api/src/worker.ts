@@ -6,6 +6,7 @@ import { log } from "./kernel/log";
 import { registerModuleDefinitions } from "./modules";
 import { approvalRecipientHandlers, enqueueApprovalRecipients } from "./modules/approvals";
 import { prepareReportWorker } from "./modules/reports";
+import { mappingHandlers } from "./modules/mappings";
 import { notificationHandlers } from "./modules/notifications";
 import { workerDb, workerClient } from "./kernel/worker-db";
 
@@ -17,7 +18,7 @@ const { API_HOST, WORKER_HEALTH_PORT } = loadWorkerConfig(process.env);
  */
 registerModuleDefinitions();
 const reports = await prepareReportWorker(workerDb);
-const HANDLERS: Partial<Record<QueueName, JobHandler>> = { ...reports.handlers, ...notificationHandlers(workerDb), ...approvalRecipientHandlers(workerDb) };
+const HANDLERS: Partial<Record<QueueName, JobHandler>> = { ...mappingHandlers(workerDb), ...reports.handlers, ...notificationHandlers(workerDb), ...approvalRecipientHandlers(workerDb) };
 
 const stopWorker = await startWorker(HANDLERS);
 // Include requests that were already waiting when the worker was deployed.

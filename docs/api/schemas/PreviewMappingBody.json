@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PreviewMappingBody",
+  "type": "object",
+  "properties": {
+    "revision": {
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991
+    },
+    "subjectId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "spec": {
+      "$ref": "MappingSpecBody.json"
+    }
+  },
+  "required": [
+    "revision",
+    "subjectId"
+  ],
+  "additionalProperties": false
+}

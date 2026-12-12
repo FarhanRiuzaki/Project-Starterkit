@@ -1,3 +1,4 @@
+import { ListQuery, sortParam } from "./common";
 import { z } from "zod";
 import { DATE_PATTERNS } from "@starterkit/ui/lib/column-format";
 import { APP_TIME_ZONE } from "@starterkit/ui/lib/format";
@@ -85,3 +86,59 @@ export const MappingSpec = z.unknown().superRefine((input, ctx) => {
   ctx.addIssue({ code: "custom", message: "Use a JSON mapping specification of at most 64 KiB." });
 }).pipe(structure).refine(fitsSpec, "The mapping with its defaults must fit in 64 KiB.");
 export type MappingSpec = z.infer<typeof MappingSpec>;
+
+const positive = z.int().positive();
+const name = z.string().trim().min(1).max(120);
+const subjectId = z.string().trim().min(1).max(128);
+const idempotencyKey = z.string().trim().min(1).max(128);
+export const MappingSourceListQuery = ListQuery.extend({ sort: sortParam(["label", "key"]) });
+export type MappingSourceListQuery = z.infer<typeof MappingSourceListQuery>;
+export const MappingSourceDto = SourceReference.extend({ label: z.string(), fields: z.array(z.object({
+  key, label: z.string(), type: z.enum(["text","number","date","boolean"]), sensitive: z.boolean(),
+  currencyField: key.optional(), money: z.object({ currency: z.string(), exponent: z.int() }).optional(),
+})) });
+export type MappingSourceDto = z.infer<typeof MappingSourceDto>;
+export const MappingListQuery = ListQuery.extend({ sort: sortParam(["name", "createdAt"]) });
+export type MappingListQuery = z.infer<typeof MappingListQuery>;
+// The input pipe checks untrusted original keys before parsing the structure. Document that structure for request bodies.
+const inputSpec = MappingSpec.meta({ $ref: "MappingSpecBody.json" });
+export const CreateMappingBody = z.strictObject({ name, spec: inputSpec });
+export type CreateMappingBody = z.infer<typeof CreateMappingBody>;
+export const UpdateMappingBody = z.strictObject({ archived: z.boolean() });
+export type UpdateMappingBody = z.infer<typeof UpdateMappingBody>;
+export const MappingRevisionBody = z.strictObject({ revision: positive });
+export type MappingRevisionBody = z.infer<typeof MappingRevisionBody>;
+export const SaveMappingVersionBody = MappingRevisionBody.extend({ spec: inputSpec });
+export type SaveMappingVersionBody = z.infer<typeof SaveMappingVersionBody>;
+export const SubmitMappingVersionBody = MappingRevisionBody.extend({ subjectId });
+export type SubmitMappingVersionBody = z.infer<typeof SubmitMappingVersionBody>;
+export const ReviewMappingVersionBody = MappingRevisionBody.extend({ override: z.boolean().optional(), comment: z.string().trim().min(1).max(500).optional() });
+export type ReviewMappingVersionBody = z.infer<typeof ReviewMappingVersionBody>;
+export const PreviewMappingBody = MappingRevisionBody.extend({ subjectId, spec: inputSpec.optional() });
+export type PreviewMappingBody = z.infer<typeof PreviewMappingBody>;
+export const MappingPreviewDto = z.object({ revision: positive, payload: z.record(z.string(), z.json()).nullable(),
+  trace: z.array(z.object({ path: z.string(), refs: z.array(z.string()), mode: MappingTarget.shape.mode, masked: z.boolean(), sample: atom })),
+  problems: z.array(z.object({ path: z.string(), code: z.string(), message: z.string() })),
+});
+export type MappingPreviewDto = z.infer<typeof MappingPreviewDto>;
+export const MappingDto = z.object({ id: z.uuid(), spaceId: z.uuid(), name, archived: z.boolean(), createdAt: z.string() });
+export type MappingDto = z.infer<typeof MappingDto>;
+export const MappingVersionSummary = z.object({ id: z.uuid(), mappingId: z.uuid(), version: positive, revision: positive,
+  status: z.enum(["draft","in_review","published","retired"]), makerId: z.uuid(), submittedBy: z.uuid().nullable(),
+  submittedAt: z.string().nullable(), decidedBy: z.uuid().nullable(), decidedAt: z.string().nullable(), reviewComment: z.string().nullable(),
+  overrideReason: z.string().nullable(), specHash: z.string(),
+});
+export type MappingVersionSummary = z.infer<typeof MappingVersionSummary>;
+export const MappingVersionDto = MappingVersionSummary.extend({ spec: MappingSpec });
+export type MappingVersionDto = z.infer<typeof MappingVersionDto>;
+export const MappingDetailDto = MappingDto.extend({ versions: z.array(MappingVersionSummary) });
+export type MappingDetailDto = z.infer<typeof MappingDetailDto>;
+export const TestMappingBody = z.strictObject({ subjectId, idempotencyKey, environment: z.literal("dev").optional() });
+export type TestMappingBody = z.infer<typeof TestMappingBody>;
+export const MappingExecutionListQuery = ListQuery.extend({ sort: sortParam(["createdAt","status"]) });
+export type MappingExecutionListQuery = z.infer<typeof MappingExecutionListQuery>;
+export const ExecutionDto = z.object({ id: z.uuid(), mappingId: z.uuid(), versionId: z.uuid(), actorId: z.uuid(), subjectId,
+  environment: z.enum(["dev","prod"]), status: z.enum(["queued","running","succeeded","failed","unknown"]),
+  operationCallId: z.uuid().nullable(), createdAt: z.string(), finishedAt: z.string().nullable(),
+});
+export type ExecutionDto = z.infer<typeof ExecutionDto>;

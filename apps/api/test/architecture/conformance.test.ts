@@ -261,6 +261,7 @@ const IN_HANDLER_GATES: Record<string, string> = {
 };
 /** Non-GET routes that change no record of the activity log's kind (an auth step, a viewer's own list preference), so they record no entry. */
 const NO_ACTIVITY: Record<string, string> = {
+  "POST /v1/spaces/:spaceId/mappings/:id/versions/:versionId/preview": "reads an authorized sample without writing data or contacting the connector",
   "POST /v1/spaces/:spaceId/reports/templates/:id/versions/:versionId/preview": "renders a bounded sample without persisting any design, file or record",
   "POST /v1/roles/:id/impact": "calculates a proposed role edit without changing any record",
   "PATCH /v1/notifications/:id": "recipient-owned read/archive state; no business record changes",
@@ -337,7 +338,7 @@ function routeViolations(files: File[], allow: Allow = REAL_ALLOW): string[] {
       if (h.method !== "GET" && !(key in (allow.noActivity ?? {})) && !reaches(recorders)) out.push(`${id}: no recordActivity (in the handler or a service it calls)`);
       // (d) lists page; a CSV branch calls a capped …Csv function
       // Dataset registrations form a finite in-memory catalog. Database lists must page in SQL.
-      const registryPage = key === "GET /v1/spaces/:spaceId/reports/datasets" && reaches(registryPagers);
+      const registryPage = ["GET /v1/spaces/:spaceId/reports/datasets", "GET /v1/spaces/:spaceId/mappings/sources"].includes(key) && reaches(registryPagers);
       if (h.method === "GET" && !(key in allow.nonList) && !ONE_RECORD.test(key) && !FACETS.test(key) && !registryPage && !reaches(pagers)) out.push(`${id}: GET answers a list without pageQuery`);
       if (h.csv && !reaches(csvReach)) out.push(`${id}: format=csv branch without a …Csv function`);
       // (e) nothing answers 404 or reads data before the body

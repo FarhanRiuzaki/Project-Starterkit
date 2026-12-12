@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "TestMappingBody",
+  "type": "object",
+  "properties": {
+    "subjectId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "idempotencyKey": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "environment": {
+      "type": "string",
+      "const": "dev"
+    }
+  },
+  "required": [
+    "subjectId",
+    "idempotencyKey"
+  ],
+  "additionalProperties": false
+}

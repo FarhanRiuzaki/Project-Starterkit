@@ -4,8 +4,8 @@ import { auditController } from "./audit";
 import { authController } from "./auth";
 import { dashboardController } from "./dashboard";
 import { healthController, type Pingable } from "./health";
-import { integrationsController } from "./integrations";
-import { registerMappingSources } from "./mappings";
+import { integrationsController, registerMappingCallVisibility } from "./integrations";
+import { mappingNotifications, mappingsController, registerMappingSources, visibleMappingCall } from "./mappings";
 import { meController } from "./me";
 import { notificationsController, registerNotifications } from "./notifications";
 import { oauthController } from "./oauth";
@@ -20,10 +20,11 @@ export type AppDeps = { db?: Pingable };
 
 /** Keep the API and standalone worker on the same trigger and notification definitions. */
 export function registerModuleDefinitions() {
+  registerMappingCallVisibility(visibleMappingCall);
   registerMappingSources([spaceMemberSource]);
   registerReportDatasets([spaceMembersDataset]);
   registerTriggers(projectTriggers());
-  registerNotifications([...workflowNotifications(), ...reportNotifications]);
+  registerNotifications([...workflowNotifications(), ...reportNotifications,...mappingNotifications]);
 }
 
 /**
@@ -46,6 +47,7 @@ export const modules = (deps: AppDeps = {}) => {
     .use(projectsController())
     .use(spacesController())
     .use(reportsController())
+    .use(mappingsController())
     .use(approvalsController())
     .use(integrationsController());
 };

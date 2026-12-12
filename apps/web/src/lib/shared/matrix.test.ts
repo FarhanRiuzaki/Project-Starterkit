@@ -160,7 +160,7 @@ it("each scope's bulk controls affect only its permissions, including custom act
   const spaceGrid = matrixFor(space!.catalog, space!.modules);
   expect(appGrid.names).toContain("user.custom");
   expect(appGrid.names).not.toContain("member.custom");
-  expect(spaceGrid.names).toEqual(["member.manage", "report.view", "report.edit", "report.generate", "report.download", "report.download_full", "report.deliver", "report.destination_manage", "mapping.view", "member.custom", "member.view"]);
+  expect(spaceGrid.names).toEqual(["member.manage", "report.view", "report.edit", "report.generate", "report.download", "report.download_full", "report.deliver", "report.destination_manage", "mapping.view", "mapping.edit", "mapping.publish", "mapping.test", "member.custom", "member.view"]);
   expect(appGrid.toggleAll(set(...appGrid.names, "member.custom"))).toEqual(set("member.custom"));
   const all = matrixFor(["member.custom", "member.view"]);
   expect(all.applyEdit(set(), null, (v) => spaceGrid.toggleCell(v, "member.manage"))).toEqual({ added: ["member.manage"], removed: [] });
