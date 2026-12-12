@@ -167,6 +167,7 @@ const VISIBLE = "space_visible(space_id)";
  * space row only in its space's scope. A stale entry fails.
  */
 const GLOBAL_OR_SPACE: Record<string, string> = {
+  connector_calls: "Global connector calls and evidence from a space mapping share one paged call log.",
   approval_recipient_notifications: "per-recipient action events for both global and space approval requests",
   notification_events: "durable intents from global and space modules",
   notification_items: "personal inbox spanning accessible global and space events; recipient checked by the service",
@@ -330,6 +331,11 @@ describe("module boundaries: fixtures", () => {
       await tx`alter table fx_mixed enable row level security`;
       await tx`alter table fx_mixed force row level security`;
       await tx`create policy fx_mixed_p on fx_mixed using (space_or_global(space_id)) with check (space_or_global(space_id))`;
+      // A space binding must never use the call log's more permissive mixed policy.
+      await tx`create table fx_binding (space_id uuid not null)`;
+      await tx`alter table fx_binding enable row level security`;
+      await tx`alter table fx_binding force row level security`;
+      await tx`create policy binding_p on fx_binding using (space_or_global(space_id)) with check (space_or_global(space_id))`;
       await tx`create table fx_mixed_bad (space_id uuid)`;
       await tx`select enable_space_rls('fx_mixed_bad')`;
       const q = tx as unknown as Q;
@@ -343,11 +349,12 @@ describe("module boundaries: fixtures", () => {
     const policy = (t: string) => `${t}: needs exactly one policy, for all commands, USING and WITH CHECK ${VISIBLE} (select enable_space_rls('${t}'))`;
     expect(seen).toEqual({
       gaps: [
+        policy("fx_binding"),
         "fx_mixed_bad: needs exactly one policy, for all commands, USING and WITH CHECK space_or_global(space_id)",
         "fx_none: has space_id but row level security is not enabled and forced", policy("fx_none"), "fx_soft: has space_id but row level security is not enabled and forced",
         policy("fx_wide"), "fx_write: allowlisted policy fx_write_more must be permissive and FOR SELECT only", "fx_gone.fx_gone_more: allowlisted read policy but no such policy",
       ],
-      tables: ["fx_mixed", "fx_mixed_bad", "fx_none", "fx_ok", "fx_plain", "fx_read", "fx_soft", "fx_wide", "fx_write"],
+      tables: ["fx_binding", "fx_mixed", "fx_mixed_bad", "fx_none", "fx_ok", "fx_plain", "fx_read", "fx_soft", "fx_wide", "fx_write"],
     });
     expect(rlsGaps([], { gone: "x" }, {}, {})).toEqual(["gone: exempt from the RLS rule but no such table has space_id"]);
     expect(rlsGaps([], {}, {}, { gone: "x" })).toEqual(["gone: in GLOBAL_OR_SPACE but no such table has space_id"]);

@@ -183,6 +183,13 @@
       "when": 1797044109978,
       "tag": "0025_report_storage_binding",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1797048095391,
+      "tag": "0026_space_connector_bindings",
+      "breakpoints": true
     }
   ]
 }

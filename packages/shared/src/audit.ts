@@ -75,6 +75,7 @@ export const ACTION_LABEL = {
   "binding.discard": "Approval rules draft discarded",
   "approval.request": "Approval requested", "approval.approve": "Approval given", "approval.reject": "Approval rejected",
   "approval.override": "Approval overridden", "approval.cancel": "Approval request cancelled",
+  "integration.binding_create": "Connector allowed in space", "integration.binding_update": "Space connector binding changed", "integration.binding_delete": "Space connector binding removed",
   "integration.create": "Connector created", "integration.save": "Connector draft saved", "integration.submit": "Connector sent for approval",
   "integration.publish": "Connector published", "integration.reject": "Connector sent back", "integration.discard": "Connector draft discarded",
   "integration.secrets": "Connector credentials replaced",

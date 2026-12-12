@@ -1,6 +1,6 @@
 export type Action = "view" | "create" | "edit" | "delete" | "manage" | "debug" | "generate" | "download" | "download_full" | "deliver" | "destination_manage";
 
-export const MODULES: { key: "user" | "role" | "permission" | "audit" | "project" | "space" | "workflow" | "integration" | "member" | "report"; scope: "app" | "space"; actions: Action[] }[] = [
+export const MODULES: { key: "user" | "role" | "permission" | "audit" | "project" | "space" | "workflow" | "integration" | "member" | "report" | "mapping"; scope: "app" | "space"; actions: Action[] }[] = [
   { key: "user", scope: "app", actions: ["view", "create", "edit", "delete"] },
   { key: "role", scope: "app", actions: ["view", "create", "edit", "delete"] },
   { key: "permission", scope: "app", actions: ["view", "create"] },
@@ -14,6 +14,7 @@ export const MODULES: { key: "user" | "role" | "permission" | "audit" | "project
   { key: "integration", scope: "app", actions: ["view", "manage", "debug"] },
   { key: "member", scope: "space", actions: ["manage"] },
   { key: "report", scope: "space", actions: ["view", "edit", "generate", "download", "download_full", "deliver", "destination_manage"] },
+  { key: "mapping", scope: "space", actions: ["view"] },
 ];
 
 export type PermissionName =
@@ -25,6 +26,7 @@ export type PermissionName =
   | "space.view" | "space.manage"
   | "workflow.view" | "workflow.manage"
   | "integration.view" | "integration.manage" | "integration.debug"
+  | "mapping.view"
   | "member.manage"
   | "report.view" | "report.edit" | "report.generate" | "report.download" | "report.download_full" | "report.deliver" | "report.destination_manage";
 

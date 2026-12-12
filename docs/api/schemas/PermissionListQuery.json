@@ -52,7 +52,8 @@
             "workflow",
             "integration",
             "member",
-            "report"
+            "report",
+            "mapping"
           ]
         },
         {
@@ -70,7 +71,8 @@
               "workflow",
               "integration",
               "member",
-              "report"
+              "report",
+              "mapping"
             ]
           }
         }

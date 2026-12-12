@@ -19,12 +19,14 @@ import { countN, facetOf, likeEscape, pageQuery, sortSql } from "../../kernel/pa
 import { userNames } from "../approvals";
 import { recordActivity } from "../audit";
 import type { Ctx } from "../auth";
+import { spaces, withSpace } from "../spaces";
+import { type MappingOrigin, withCallScope } from "./call-scope";
 import { callAad, connectorCalls, connectorVersions } from "./schema";
 
 /** Where a call came from, as its caller names it: `href` = the page of the thing it was for. */
 export type CallOrigin = { module: string; kind: string; refId: string | null; label: string; href: string | null };
 /** What the caller tells the log: origin, who (null = the system), on whose behalf, which attempt, the version used. */
-export type CallMeta = { origin: CallOrigin; actorId: string | null; onBehalfOf?: string | null; attempt?: number; connectorVersion: number | null; connectorName: string };
+export type CallMeta = { scope?: MappingOrigin; operationCallId?: string; origin: CallOrigin; actorId: string | null; onBehalfOf?: string | null; attempt?: number; connectorVersion: number | null; connectorName: string };
 /** The full call as stored (encrypted): every header as sent, the plain and the sealed body, the answer. */
 export type FullCall = {
   request: { method: string; url: string; headers: Record<string, string>; json: string | null; body: string | null };
@@ -78,13 +80,14 @@ export class CallDraft {
     try {
       const at = where(this.i.baseUrl, this.i.path);
       const full = r.full ? { ...r.full, response: r.full.response ? { ...r.full.response, raw: r.full.response.raw?.slice(0, RAW_MAX) ?? null } : null } : null;
-      const id = Bun.randomUUIDv7();
+      const { scope, operationCallId } = this.i.meta;
+      const id = (this.i.operationKey && operationCallId) || Bun.randomUUIDv7();
       recordCall({
-        id, connectorId: this.i.connectorId, connectorName: this.i.meta.connectorName, connectorVersion: this.i.meta.connectorVersion, environment: this.i.env, operationKey: this.i.operationKey,
+        id, ...scope, connectorId: this.i.connectorId, connectorName: this.i.meta.connectorName, connectorVersion: this.i.meta.connectorVersion, environment: this.i.env, operationKey: this.i.operationKey,
         method: this.i.method, host: at.host, path: at.path, startedAt: this.started, durationMs: Date.now() - this.started.getTime(), attempt: this.i.meta.attempt ?? 1,
         outcome: r.outcome, httpStatus: r.httpStatus ?? null, code: r.code ?? null, message: scrub(r.message, this.secrets), externalId: r.externalId ?? null,
         requestMasked: scrubJson(r.requestMasked, this.secrets), responseMasked: scrubJson(r.responseMasked, this.secrets),
-        fullEnc: full ? encryptSecret(scrub(JSON.stringify(full), this.secrets), callAad(id)) : null,
+        fullEnc: full ? encryptSecret(scrub(JSON.stringify(full), this.secrets), callAad(id, scope?.spaceId)) : null,
         origin: this.i.meta.origin, actorId: this.i.meta.actorId, onBehalfOf: this.i.meta.onBehalfOf ?? null,
       });
     } catch (e) {
@@ -96,7 +99,9 @@ export class CallDraft {
 const pending = new Set<Promise<void>>();
 /** Writes the row on its own (not awaited by the send); a failure is a warning, never the send's error. */
 function recordCall(row: typeof connectorCalls.$inferInsert): void {
-  const p: Promise<void> = db.insert(connectorCalls).values(row).then(
+  const insert = async (tx: Tx) => { await tx.insert(connectorCalls).values(row); };
+  const write = row.spaceId ? withSpace({ spaceIds: [row.spaceId], userId: row.actorId ?? null }, insert) : insert(db);
+  const p: Promise<void> = write.then(
     () => {},
     (e: unknown) => { log.warn({ err: errorDetail(e) }, "connector call not logged"); },
   ).finally(() => { pending.delete(p); });
@@ -127,6 +132,7 @@ function callsWhere(q: CallListQuery): SQL | undefined {
 }
 /** A row's columns, never `full_enc` (only whether it is still kept). */
 const ROW = {
+  spaceId: c.spaceId, mappingId: c.mappingId, mappingVersionId: c.mappingVersionId, executionId: c.executionId,
   id: c.id, connectorId: c.connectorId, connectorVersion: c.connectorVersion, environment: c.environment, operationKey: c.operationKey, method: c.method, host: c.host, path: c.path,
   startedAt: c.startedAt, durationMs: c.durationMs, attempt: c.attempt, outcome: c.outcome, httpStatus: c.httpStatus, code: c.code, message: c.message, externalId: c.externalId,
   origin: c.origin, actorId: c.actorId, onBehalfOf: c.onBehalfOf, full: sql<boolean>`${c.fullEnc} is not null`, connector: c.connectorName,
@@ -143,6 +149,7 @@ async function toRows(tx: InTx, rows: readonly Row[]): Promise<ConnectorCallRowD
   const names = await userNames(tx, rows.flatMap((r) => [r.actorId, r.onBehalfOf]));
   const person = (id: string | null) => (id ? { id, name: names.get(id) ?? null } : null);
   return rows.map((r) => ({
+    scope: r.spaceId && r.mappingId && r.mappingVersionId && r.executionId ? { spaceId: r.spaceId, mappingId: r.mappingId, mappingVersionId: r.mappingVersionId, executionId: r.executionId } : null,
     id: r.id, startedAt: r.startedAt.toISOString(), durationMs: r.durationMs, connector: { id: r.connectorId, name: r.connector }, version: r.connectorVersion,
     environment: r.environment as Environment, operation: r.operationKey ? { key: r.operationKey, name: opName(r) ?? r.operationKey } : null, method: r.method, host: r.host, path: r.path,
     outcome: r.outcome as CallOutcome, httpStatus: r.httpStatus, code: r.code, message: r.message, externalId: r.externalId, attempt: r.attempt,
@@ -151,9 +158,9 @@ async function toRows(tx: InTx, rows: readonly Row[]): Promise<ConnectorCallRowD
 }
 
 /** GET /integrations/calls: newest first. */
-export function callPage(q: CallListQuery): Promise<Page<ConnectorCallRowDto>> {
-  return db.transaction(async (tx) => {
-    const where = callsWhere(q);
+export function callPage(ctx: Ctx, q: CallListQuery): Promise<Page<ConnectorCallRowDto>> {
+  return withCallScope(ctx, async (tx, scope) => {
+    const where = and(scope, callsWhere(q));
     const page = await pageQuery({
       rows: rowsOf(tx, where), count: tx.select({ id: c.id }).from(c).where(where).$dynamic(),
       orderBy: sortSql(q.sort, { startedAt: c.startedAt, durationMs: c.durationMs }, "-startedAt", c.id), query: q, map: (r) => r, on: tx,
@@ -163,22 +170,23 @@ export function callPage(q: CallListQuery): Promise<Page<ConnectorCallRowDto>> {
 }
 
 /** GET /integrations/calls/facets: per check filter, the counts with the other filters applied. */
-export async function callFacets(q: CallListQuery): Promise<FacetsDto> {
-  const [outcome, environment, origin] = await Promise.all([
-    db.select({ v: c.outcome, n: countN }).from(c).where(callsWhere({ ...q, outcome: undefined })).groupBy(c.outcome),
-    db.select({ v: c.environment, n: countN }).from(c).where(callsWhere({ ...q, environment: undefined })).groupBy(c.environment),
-    db.select({ v: originKey, n: countN }).from(c).where(callsWhere({ ...q, origin: undefined })).groupBy(originKey),
-  ]);
-  return { outcome: facetOf(outcome), environment: facetOf(environment), origin: facetOf(origin) };
+export async function callFacets(ctx: Ctx, q: CallListQuery): Promise<FacetsDto> {
+  return withCallScope(ctx, async (tx, scope) => {
+    const [outcome, environment, origin] = await Promise.all([
+      tx.select({ v: c.outcome, n: countN }).from(c).where(and(scope, callsWhere({ ...q, outcome: undefined }))).groupBy(c.outcome),
+      tx.select({ v: c.environment, n: countN }).from(c).where(and(scope, callsWhere({ ...q, environment: undefined }))).groupBy(c.environment),
+      tx.select({ v: originKey, n: countN }).from(c).where(and(scope, callsWhere({ ...q, origin: undefined }))).groupBy(originKey),
+    ]);
+    return { outcome: facetOf(outcome), environment: facetOf(environment), origin: facetOf(origin) };
+  });
 }
 
 /** GET /integrations/calls/{id}: the row and its masked request and response. */
-export function callDetail(id: string): Promise<ConnectorCallDto> {
-  return db.transaction(async (tx) => {
-    const [r] = await rowsOf(tx, eq(c.id, id));
+export function callDetail(ctx: Ctx, id: string): Promise<ConnectorCallDto> {
+  return withCallScope(ctx, async (tx, scope) => {
+    const [r] = await tx.select({ ...ROW, request: c.requestMasked, response: c.responseMasked }).from(c).where(and(scope, eq(c.id, id)));
     if (!r) throw notFound("call");
-    const [m] = await tx.select({ request: c.requestMasked, response: c.responseMasked }).from(c).where(eq(c.id, id));
-    return { ...(await toRows(tx, [r]))[0]!, request: m!.request ?? null, response: m!.response ?? null };
+    return { ...(await toRows(tx, [r]))[0]!, request: r.request ?? null, response: r.response ?? null };
   });
 }
 
@@ -187,13 +195,22 @@ export function callDetail(id: string): Promise<ConnectorCallDto> {
  * never its content. 409 once the janitor has cleared it (CALL_LOG_FULL_RETENTION_DAYS).
  */
 export function revealCall(ctx: Ctx, id: string): Promise<ConnectorCallFullDto> {
-  return db.transaction(async (tx) => {
-    const [r] = await tx.select({ fullEnc: c.fullEnc, connectorId: c.connectorId, operation: c.operationKey, name: c.connectorName }).from(c).where(eq(c.id, id));
+  return withCallScope(ctx, async (tx, scope) => {
+    const [r] = await tx.select({ fullEnc: c.fullEnc, spaceId: c.spaceId, connectorId: c.connectorId, operation: c.operationKey, name: c.connectorName }).from(c).where(and(scope, eq(c.id, id)));
     if (!r) throw notFound("call");
     if (!r.fullEnc) throw new ApiError("invalid_state", `The full request and response are kept for ${config().CALL_LOG_FULL_RETENTION_DAYS} days; this call's are no longer kept.`);
-    const full = JSON.parse(decryptSecret(r.fullEnc, callAad(id))) as FullCall;
+    const full = JSON.parse(decryptSecret(r.fullEnc, callAad(id, r.spaceId))) as FullCall;
     await recordActivity(tx, ctx, { action: "integration.call_reveal", target: { type: "connector_call", id, label: `${r.name} · ${r.operation ?? "access token"}` }, after: { connectorId: r.connectorId, operation: r.operation } });
     return { id, request: full.request, response: full.response };
+  });
+}
+
+/** Resolve an execution link only when that exact operation row is retained and the reader may open it. */
+export function visibleOperationCallId(ctx: Ctx, ref: MappingOrigin, id: string): Promise<string | null> {
+  return withCallScope(ctx, async (tx, scope) => {
+    const [row] = await tx.select({ id: c.id }).from(c).where(and(scope, isNotNull(c.operationKey), eq(c.id, id),
+      eq(c.spaceId, ref.spaceId), eq(c.mappingId, ref.mappingId), eq(c.mappingVersionId, ref.mappingVersionId), eq(c.executionId, ref.executionId)));
+    return row?.id ?? null;
   });
 }
 
@@ -203,10 +220,13 @@ const PURGE_BATCH = 10_000;
  * CALL_LOG_RETENTION_DAYS, at most PURGE_BATCH each per run; answers how many.
  */
 export async function purgeCalls(tx: Tx): Promise<Record<string, number>> {
-  const ago = (days: number) => sql`now() - make_interval(days => ${days})`;
-  // oldest first, on connector_calls_full_purge (full) or connector_calls_started: a batch never skips older rows
-  const oldest = (days: number, full = false) => tx.select({ id: c.id }).from(c).where(and(lt(c.startedAt, ago(days)), full ? isNotNull(c.fullEnc) : undefined)).orderBy(c.startedAt).limit(PURGE_BATCH);
-  const deleted = (await tx.delete(c).where(inArray(c.id, oldest(config().CALL_LOG_RETENTION_DAYS))).returning({ one: sql`1` })).length;
-  const cleared = (await tx.update(c).set({ fullEnc: null }).where(inArray(c.id, oldest(config().CALL_LOG_FULL_RETENTION_DAYS, true))).returning({ one: sql`1` })).length;
-  return { connector_calls: deleted, connector_calls_full: cleared };
+  const ids = await tx.select({ id: spaces.id }).from(spaces);
+  return withSpace({ spaceIds: ids.map(s => s.id), userId: null }, async scoped => {
+    const ago = (days: number) => sql`now() - make_interval(days => ${days})`;
+    const oldest = (days: number, full = false) => scoped.select({ id: c.id }).from(c)
+      .where(and(lt(c.startedAt, ago(days)), full ? isNotNull(c.fullEnc) : undefined)).orderBy(c.startedAt).limit(PURGE_BATCH);
+    const deleted = await scoped.delete(c).where(inArray(c.id, oldest(config().CALL_LOG_RETENTION_DAYS))).returning({ id: c.id });
+    const cleared = await scoped.update(c).set({ fullEnc: null }).where(inArray(c.id, oldest(config().CALL_LOG_FULL_RETENTION_DAYS, true))).returning({ id: c.id });
+    return { connector_calls: deleted.length, connector_calls_full: cleared.length };
+  }, tx);
 }

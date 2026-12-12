@@ -6,7 +6,7 @@
 import type { Page } from "@starterkit/shared/contracts/common";
 import type {
   ConnectorDetailDto, ConnectorListQuery, SecretChangeDto, TokenCheckBody, TokenCheckDto, TryBody, TryDto, ConnectorRowDto, ConnectorSpec, ConnectorVersionDto, CreateConnectorBody, DisableConnectorBody, ReplaceSecretsBody,
-  SaveConnectorBody,
+  SaveConnectorBody, OperationSpec, EnvironmentSettings,
 } from "@starterkit/shared/contracts/integrations";
 import { ConnectorSpec as SpecSchema } from "@starterkit/shared/contracts/integrations";
 import type { ReviewVersionBody } from "@starterkit/shared/contracts/workflows";
@@ -20,7 +20,7 @@ import { specHash } from "../../kernel/versions";
 import { assertMaker, reviewCode, reviewRule, userNames, type VersionRow, versionDto, versionPeople } from "../approvals";
 import { recordActivity } from "../audit";
 import { type Ctx, RateLimiter, retryText } from "../auth";
-import type { CallOrigin } from "./call-log";
+import { CallDraft, type CallMeta, type CallOrigin } from "./call-log";
 import { publicKeyPem } from "./profile";
 import { connectorCircuits, connectors, connectorSecretChanges, connectorSecrets, connectorTokens, connectorVersions, secretChangeAad, secretsAad } from "./schema";
 import { accessToken, NotSent, type SendResult, sendOperation } from "./transport";
@@ -34,13 +34,13 @@ const named = async <T>(p: Promise<T>): Promise<T> => p.catch((e) => { throw isU
 export type Secrets = { clientId?: string; clientSecret?: string; publicKey?: string; caBundle?: string };
 const SECRET_KEYS = ["clientId", "clientSecret", "publicKey", "caBundle"] as const;
 
-async function connectorOf(tx: InTx, id: string, lock = false) {
+export async function connectorOf(tx: InTx, id: string, lock = false) {
   const q = tx.select().from(connectors).where(eq(connectors.id, id));
   const [c] = lock ? await q.for("update") : await q;
   if (!c) throw notFound("connector");
   return c;
 }
-async function versionsOf(tx: InTx, id: string) {
+export async function versionsOf(tx: InTx, id: string) {
   const rows = await tx.select().from(connectorVersions).where(and(eq(connectorVersions.connectorId, id), inArray(connectorVersions.status, ["draft", "in_review", "published"])));
   return { published: rows.find((r) => r.status === "published") ?? null, open: rows.find((r) => r.status === "draft" || r.status === "in_review") ?? null };
 }
@@ -410,25 +410,41 @@ export type CallResult = SendResult & { success: boolean | null; reference: stri
  * failures in a row stop calls to that environment for 60 s; any answer closes it.
  */
 export async function callOperation(i: { connectorId: string; operationKey: string; body: unknown; origin: CallOrigin; actorId: string | null; onBehalfOf?: string | null }): Promise<CallResult> {
-  const notSent = (message: string): CallResult => ({ outcome: "not_sent", status: null, externalId: null, ms: 0, json: null, raw: null, message, filled: {}, success: null, reference: null });
-  const w = await db.transaction(async (tx) => {
+  const w = await db.transaction(async tx => {
     const [c] = await tx.select().from(connectors).where(eq(connectors.id, i.connectorId));
-    const [v] = c ? await tx.select().from(connectorVersions).where(and(eq(connectorVersions.connectorId, c.id), eq(connectorVersions.status, "published"))) : [];
-    if (!c || !v) return null;
-    const spec = v.spec as ConnectorSpec;
-    const [k] = await tx.select().from(connectorCircuits).where(and(eq(connectorCircuits.connectorId, c.id), eq(connectorCircuits.environment, spec.active)));
-    return { c, spec, version: v.version, open: !!k?.openUntil && k.openUntil > new Date(), secrets: await secretsOf(tx, c.id, spec.active) };
+    if (!c) return null;
+    const { published } = await versionsOf(tx, c.id);
+    if (!published) return null;
+    const spec = published.spec as ConnectorSpec;
+    const op = spec.operations.find(op => op.key === i.operationKey);
+    return { op, c, version: published.version, env: spec.active, settings: spec.environments[spec.active],
+      ...await captureTransport(tx, c.id, spec.active) };
   });
   if (!w) return notSent("This connector has no published version.");
-  const op = w.spec.operations.find((o) => o.key === i.operationKey);
-  if (!op) return notSent("The connector's live version has no such operation.");
+  if (!w.op) return notSent("The connector's live version has no such operation.");
   if (w.c.disabledAt) return notSent(`This connector is turned off: ${w.c.disabledReason ?? ""}`.trim());
-  if (w.open) return notSent("The provider is unreachable: calls paused for 60 s.");
-  const env = w.spec.active;
-  const r = await sendOperation({
-    connectorId: i.connectorId, env, op, settings: w.spec.environments[env], secrets: w.secrets, body: i.body,
-    call: { origin: i.origin, actorId: i.actorId, onBehalfOf: i.onBehalfOf ?? null, connectorVersion: w.version, connectorName: w.c.name },
-  });
+  return sendCaptured({ ...w, op: w.op, connectorId: i.connectorId, body: i.body,
+    call: { origin: i.origin, actorId: i.actorId, onBehalfOf: i.onBehalfOf, connectorVersion: w.version, connectorName: w.c.name } });
+}
+
+const notSent = (message: string): CallResult => ({ outcome: "not_sent", status: null, externalId: null, ms: 0, json: null, raw: null, message, filled: {}, success: null, reference: null });
+
+export async function captureTransport(tx: InTx, connectorId: string, env: Environment) {
+  const [k] = await tx.select().from(connectorCircuits).where(and(eq(connectorCircuits.connectorId, connectorId), eq(connectorCircuits.environment, env)));
+  return { open: !!k?.openUntil && k.openUntil > new Date(), secrets: await secretsOf(tx, connectorId, env) };
+}
+
+/** Uses only the captured endpoint, credentials and operation. Global and bound calls share transport and circuit handling. */
+export async function sendCaptured(i: { connectorId: string; env: Environment; op: OperationSpec; settings: EnvironmentSettings;
+  secrets: Secrets | null; body: unknown; open: boolean; call: CallMeta; maskedTargetPaths?: readonly string[] }): Promise<CallResult> {
+  const { env, op } = i;
+  if (i.open) {
+    const result = notSent("The provider is unreachable: calls paused for 60 s.");
+    if (i.call.scope) new CallDraft({ connectorId: i.connectorId, env, meta: i.call, operationKey: op.key, method: op.method,
+      baseUrl: i.settings.baseUrl, path: op.path }).finish(result);
+    return result;
+  }
+  const r = await sendOperation(i);
   const failed = transportFailed(r);
   await db.insert(connectorCircuits).values({ connectorId: i.connectorId, environment: env, failures: failed ? 1 : 0, openUntil: null })
     .onConflictDoUpdate({

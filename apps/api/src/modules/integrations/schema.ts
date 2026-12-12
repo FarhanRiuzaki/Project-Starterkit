@@ -1,5 +1,7 @@
 import { sql } from "drizzle-orm";
-import { bigint, check, date, index, integer, pgTable, primaryKey, smallint, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import type { Environment } from "@starterkit/shared/integrations";
+import { spaces } from "../spaces/schema";
+import { bigint, boolean, unique, check, date, index, integer, pgTable, primaryKey, smallint, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { jsonb } from "../../kernel/columns";
 
 // Open API connectors (DEC-053, from the product fork): global (no space), so no row level security. A connector's
@@ -40,10 +42,21 @@ export const connectorVersions = pgTable("connector_versions", {
   check("connector_versions_status_check", sql`status in ('draft', 'in_review', 'published', 'retired')`),
 ]);
 
+/** Reviewed global connectors may be used only for these operations and environments in this space. */
+export const connectorSpaceBindings = pgTable("connector_space_bindings", {
+  id: uuid("id").primaryKey(),
+  spaceId: uuid("space_id").notNull().references(() => spaces.id, { onDelete: "cascade" }),
+  connectorId: uuid("connector_id").notNull().references(() => connectors.id, { onDelete: "restrict" }),
+  operationKeys: jsonb("operation_keys").$type<string[]>().notNull(),
+  environments: jsonb("environments").$type<Environment[]>().notNull(),
+  enabled: boolean("enabled").notNull().default(true),
+  createdBy: uuid("created_by").notNull(),
+}, t => [unique().on(t.spaceId, t.connectorId), unique().on(t.spaceId, t.id)]);
+
 /** The AAD (kernel/crypto.ts) of each encrypted column: the row it belongs to, so a value copied to another row fails to decrypt. */
 export const secretsAad = (connectorId: string, env: string) => `connector:${connectorId}:${env}:secrets`;
 export const tokenAad = (connectorId: string, env: string) => `connector:${connectorId}:${env}:token`;
-export const callAad = (callId: string) => `connector_call:${callId}`;
+export const callAad = (callId: string, spaceId?: string | null) => spaceId ? `connector_call:${spaceId}:${callId}` : `connector_call:${callId}`;
 export const secretChangeAad = (connectorId: string, env: string) => `connector:${connectorId}:${env}:secret_change`;
 
 /** An environment's secrets: `secret_enc` = encryptSecret(JSON { clientId?, clientSecret?, publicKey?, caBundle? }). */
@@ -100,9 +113,14 @@ export const connectorExternalIds = pgTable("connector_external_ids", {
  * refId, label, href }) and on whose behalf (`actor_id`, null = the system; `on_behalf_of`). `request_masked` /
  * `response_masked` = the connector's masking; `full_enc` = encryptSecret(JSON of the full call: headers as sent, plain
  * and sealed body, the answer's headers, raw and decrypted), never a secret, a private key or a whole token; cleared
- * after CALL_LOG_FULL_RETENTION_DAYS, the row deleted after CALL_LOG_RETENTION_DAYS. Global like connectors.
+ * after CALL_LOG_FULL_RETENTION_DAYS, the row deleted after CALL_LOG_RETENTION_DAYS. Mapping calls keep immutable space provenance.
  */
 export const connectorCalls = pgTable("connector_calls", {
+  // Retention can enumerate the originating space until the evidence is purged.
+  spaceId: uuid("space_id").references(() => spaces.id, { onDelete: "restrict" }),
+  mappingId: uuid("mapping_id"),
+  mappingVersionId: uuid("mapping_version_id"),
+  executionId: uuid("execution_id"),
   id: uuid("id").primaryKey(),
   /** No foreign key: the log outlives its connector (a connector that goes keeps its calls, with this id and name). */
   connectorId: uuid("connector_id").notNull(),
@@ -129,6 +147,8 @@ export const connectorCalls = pgTable("connector_calls", {
   actorId: uuid("actor_id"),
   onBehalfOf: uuid("on_behalf_of"),
 }, (t) => [
+  check("connector_calls_scope_complete", sql`num_nonnulls(${t.spaceId}, ${t.mappingId}, ${t.mappingVersionId}, ${t.executionId}) in (0,4)`),
+  index("connector_calls_space_started").on(t.spaceId, t.startedAt),
   index("connector_calls_started").on(t.startedAt.desc(), t.id),
   index("connector_calls_connector").on(t.connectorId, t.startedAt),
   // the janitor's clearing of full calls past CALL_LOG_FULL_RETENTION_DAYS (purgeCalls): only the rows still holding one

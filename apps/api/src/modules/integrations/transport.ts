@@ -158,17 +158,29 @@ export async function nextExternalId(connectorId: string, now = new Date()): Pro
  * One call of `op` to the environment: signed, encrypted, within the operation's time. Never throws for the provider. Logged
  * once it ended (`call`), a call that never left too; its token request is logged on its own with the same origin.
  */
-export async function sendOperation(i: { connectorId: string; env: Environment; op: OperationSpec; settings: EnvironmentSettings; secrets: Secrets | null; body: unknown; call: CallMeta }): Promise<SendResult> {
+export async function sendOperation(i: { connectorId: string; env: Environment; op: OperationSpec; settings: EnvironmentSettings; secrets: Secrets | null; body: unknown; call: CallMeta; maskedTargetPaths?: readonly string[] }): Promise<SendResult> {
   const start = Date.now();
   let filled: Record<string, string> = {};
   const s = i.secrets ?? {};
   const logged = new CallDraft({ connectorId: i.connectorId, env: i.env, meta: i.call, operationKey: i.op.key, method: i.op.method, baseUrl: i.settings.baseUrl, path: i.op.path }).hide(s.clientSecret);
-  let requestMasked: unknown = maskTree(withPresets(i.body, i.op.presets), i.op.masked);
+  const prepared = withPresets(i.body, i.op.presets);
+  const privateValues = (i.maskedTargetPaths ?? []).map(path => readPath(prepared, path))
+    .filter((v): v is string | number | boolean => ["string", "number", "boolean"].includes(typeof v) && v !== "");
+  // A provider may echo a mapped value under a different response path. Keep the encrypted original for reveal.
+  function redactEchoes(value: unknown): unknown {
+    if (!privateValues.length || value === null || value === undefined) return value;
+    if (Array.isArray(value)) return value.map(redactEchoes);
+    if (typeof value === "object") return Object.fromEntries(Object.entries(value)
+      .filter(([key]) => !privateValues.some(v => key === String(v))).map(([key, v]) => [key, redactEchoes(v)]));
+    return privateValues.some(v => typeof value === "string" ? value.includes(String(v)) : value === v) ? "••••" : value;
+  }
+  const evidence = (value: unknown) => maskTree(redactEchoes(value), i.op.masked);
+  let requestMasked: unknown = evidence(prepared);
   let full: FullCall | null = null;
   const done = (r: Omit<SendResult, "ms" | "filled">): SendResult => {
     const code = r.json !== null && i.op.success ? String(readPath(r.json, i.op.success.field) ?? "") || null : null;
-    logged.finish({ outcome: r.outcome, httpStatus: r.status, code, message: r.message, externalId: r.externalId, requestMasked,
-      responseMasked: r.json !== null ? maskTree(r.json, i.op.masked) : r.raw !== null ? { raw: UNREADABLE, length: full?.response?.raw?.length ?? r.raw.length } : null, full });
+    logged.finish({ outcome: r.outcome, httpStatus: r.status, code: code === null ? null : String(redactEchoes(code)), message: r.message, externalId: r.externalId, requestMasked,
+      responseMasked: r.json !== null ? evidence(r.json) : r.raw !== null ? { raw: UNREADABLE, length: full?.response?.raw?.length ?? r.raw.length } : null, full });
     return { ...r, ms: Date.now() - start, filled };
   };
   if (!i.settings.baseUrl) return done({ outcome: "not_sent", status: null, externalId: null, json: null, raw: null, message: "Enter this environment's address first." });
@@ -191,7 +203,7 @@ export async function sendOperation(i: { connectorId: string; env: Environment; 
     // fixed values where the body leaves them out, then the auto values over whatever it has
     const auto = withAuto(withPresets(i.body, i.op.presets), i.op.auto ?? {}, { externalId, now: new Date() });
     filled = auto.filled;
-    requestMasked = maskTree(auto.body, i.op.masked);
+    requestMasked = evidence(auto.body);
     json = i.op.method === "GET" ? "" : JSON.stringify(auto.body);
     sealed = sealRequest({ method: i.op.method, path: i.op.path, json, accessToken: token, clientSecret: s.clientSecret, publicKey: s.publicKey, now: new Date() });
   } catch (e) {

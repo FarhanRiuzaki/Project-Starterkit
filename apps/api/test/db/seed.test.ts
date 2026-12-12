@@ -89,7 +89,7 @@ describe("seedSystem", () => {
     const first = await snapshot();
     expect(first.permissions.map((p: { name: string }) => p.name)).toEqual([...PERMISSIONS]);
     expect(first.roles.map((r: { name: string; locked: boolean; perms: string[] }) => [r.name, r.locked, r.perms])).toEqual([
-      ["Admin", false, PERMISSIONS.filter((p) => !p.startsWith("role.") && !p.startsWith("permission.") && p !== "integration.debug" && !p.startsWith("report.")).sort()],
+      ["Admin", false, PERMISSIONS.filter((p) => !p.startsWith("role.") && !p.startsWith("permission.") && p !== "integration.debug" && !p.startsWith("report.") && !p.startsWith("mapping.")).sort()],
       ["Approver", false, ["audit.view", "project.view", "user.view"]],
       ["Maker", false, ["audit.view", "user.view"]],
       ["Space admin", false, ["member.manage"]],

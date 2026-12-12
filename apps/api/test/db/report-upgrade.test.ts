@@ -75,7 +75,8 @@ it("preserves an existing ready file, customized membership and historical snaps
     const existing = () => Promise.all([db`select * from report_files`, db`select * from report_templates`, db`select * from report_versions`,
       db`select * from space_members`, db`select * from roles where key='maker'`]);
     const before = await existing();
-    expect(await migrate(db)).toEqual(["0024_report_delivery.sql", "0025_report_storage_binding.sql"]);
+    // Later feature migrations may follow the delivery upgrade on the way to the current schema.
+    expect((await migrate(db)).slice(0, 2)).toEqual(["0024_report_delivery.sql", "0025_report_storage_binding.sql"]);
     expect(await existing()).toEqual(before);
     expect(await db`select count(*)::int as sends from report_sends`).toEqual([{ sends: 0 }]);
     expect(await db`select * from report_storage_binding`).toEqual([]);

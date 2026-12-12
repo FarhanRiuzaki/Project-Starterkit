@@ -289,6 +289,9 @@ only: the stored snapshots, JSON DTO, CSV column order, filters and formula-safe
 | `approval.reject` | Approval rejected | approval_request (label: the subject) | – | `{ level, note }` |
 | `approval.override` | Approval overridden | approval_request (label: the subject) | – | `{ level, reason }` and what the trigger answered |
 | `approval.cancel` | Approval request cancelled | approval_request (label: the subject) | – | `{ level }`; `reason` when its subject went (deleted) |
+| `integration.binding_create` | Connector allowed in space | connector_binding | – | `{ spaceId, connectorId, operationKeys, environments, enabled }` |
+| `integration.binding_update` | Space connector binding changed | connector_binding | previous settings | new settings |
+| `integration.binding_delete` | Space connector binding removed | connector_binding | previous settings | – |
 | `integration.create` | Connector created | connector | – | `{ name, operations }` (operations: how many) |
 | `integration.save` | Connector draft saved | connector | – | `{ version, operations }`; a new draft: `{ version, from }` |
 | `integration.submit` | Connector sent for approval | connector | – | `{ version }` |
@@ -416,6 +419,11 @@ endpoint adds to the guard's 401/403 and the 400 for an invalid body or query.
 | POST | `/api/integrations/connectors/{id}/enable` | `integration.manage` | none | [ConnectorDetailDto](schemas/ConnectorDetailDto.json) | `not_found` |
 | POST | `/api/integrations/connectors/{id}/token-check` | `integration.manage` | [TokenCheckBody](schemas/TokenCheckBody.json) (production: the published settings only; 20 a minute per user, with Try) | [TokenCheckDto](schemas/TokenCheckDto.json) | `not_found`, `rate_limited` |
 | POST | `/api/integrations/connectors/{id}/try` | `integration.manage` | [TryBody](schemas/TryBody.json) (dev only, the version being worked on) | [TryDto](schemas/TryDto.json) (masked) | `not_found`, `bad_request`, `rate_limited` |
+| GET | `/api/spaces/{spaceId}/integration-bindings` | `mapping.view` in the space | [ConnectorBindingListQuery](schemas/ConnectorBindingListQuery.json) | [ConnectorBindingPage](schemas/ConnectorBindingPage.json) | `forbidden`, `not_found`, `bad_request`, `invalid_state` |
+| GET | `/api/spaces/{spaceId}/integration-bindings/admin` | `member.manage` in the space and `integration.manage` | [ConnectorBindingListQuery](schemas/ConnectorBindingListQuery.json) | [ConnectorBindingPage](schemas/ConnectorBindingPage.json) | `forbidden`, `not_found`, `bad_request`, `invalid_state` |
+| POST | `/api/spaces/{spaceId}/integration-bindings` | `member.manage` in the space and `integration.manage` | [CreateConnectorBindingBody](schemas/CreateConnectorBindingBody.json) | [ConnectorBindingDto](schemas/ConnectorBindingDto.json) | `forbidden`, `not_found`, `bad_request`, `invalid_state` |
+| PATCH | `/api/spaces/{spaceId}/integration-bindings/{id}` | `member.manage` in the space and `integration.manage` | [UpdateConnectorBindingBody](schemas/UpdateConnectorBindingBody.json) | [ConnectorBindingDto](schemas/ConnectorBindingDto.json) | `forbidden`, `not_found`, `bad_request`, `invalid_state` |
+| DELETE | `/api/spaces/{spaceId}/integration-bindings/{id}` | `member.manage` in the space and `integration.manage` | none | `{ ok: true }` | `forbidden`, `not_found`, `bad_request`, `invalid_state` |
 | GET | `/api/integrations/calls` | `integration.view` | [CallListQuery](schemas/CallListQuery.json) | [ConnectorCallPage](schemas/ConnectorCallPage.json) (newest first) | none |
 | GET | `/api/integrations/calls/facets` | permission `integration.view` | the list's filters (paging and `sort` ignored) | [FacetsDto](schemas/FacetsDto.json): per filter (`outcome`, `environment`, `origin`), counted with the other filters applied but its own | `bad_request` |
 | GET | `/api/integrations/calls/{id}` | `integration.view` | none | [ConnectorCallDto](schemas/ConnectorCallDto.json) (masked request and response) | `not_found` |
@@ -479,6 +487,10 @@ endpoint adds to the guard's 401/403 and the 400 for an invalid body or query.
 | GET | `/api/audit/activity/{id}` | `audit.view` | none | [ActivityDto](schemas/ActivityDto.json), retained entry independent of list range/filter/page | `not_found` (invalid UUID, missing or purged) |
 | GET | `/api/audit/auth` | `audit.view` | [AuthLogQuery](schemas/AuthLogQuery.json) | [AuthLogPage](schemas/AuthLogPage.json), or CSV with `format=csv` | none |
 | GET | `/api/audit/auth/facets` | permission `audit.view` | the list's filters (paging and `sort` ignored) | [FacetsDto](schemas/FacetsDto.json): per filter (`event`, `method`), per value, the rows the list would show with that value, counted with the other filters applied but its own | `bad_request` |
+
+Space connector bindings default to development. Binding management requires both `member.manage` in the space and `integration.manage`; the separate admin list includes disabled grants. Mappers with `mapping.view` see only allowed operations and their sanitized request fields. Each operation supplies its exact published connector version UUID and structural SHA-256 fingerprint. A new publication requires explicit review even when the structure matches.
+
+Scoped call list totals, facets, details and evidence links require `integration.view`, current access to the originating space, and visibility of the originating mapping version. Revealing a scoped payload also requires `integration.debug`. Missing mappings and versions hide their evidence. A scoped request captures the publication, destination and credentials before the execution owner records dispatch. Operation and token evidence share execution provenance and have separate call IDs.
 
 ### Notifications
 

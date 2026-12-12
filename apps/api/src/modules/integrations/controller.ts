@@ -2,11 +2,12 @@
 // version and replaces credentials. /v1/integrations/calls: the connector call log.
 import { Elysia } from "elysia";
 import { $ZodError } from "zod/v4/core";
-import { CallListQuery, ConnectorListQuery, CreateConnectorBody, DisableConnectorBody, ReplaceSecretsBody, SaveConnectorBody, TokenCheckBody, TryBody } from "@starterkit/shared/contracts/integrations";
+import { ConnectorBindingListQuery, CreateConnectorBindingBody, UpdateConnectorBindingBody, CallListQuery, ConnectorListQuery, CreateConnectorBody, DisableConnectorBody, ReplaceSecretsBody, SaveConnectorBody, TokenCheckBody, TryBody } from "@starterkit/shared/contracts/integrations";
 import { ReviewVersionBody } from "@starterkit/shared/contracts/workflows";
 import { ApiError } from "../../kernel/errors";
 import { body, idParam } from "../../kernel/parse";
 import { guard } from "../auth";
+import { bindingPage, createBinding, changeBinding } from "./space-bindings";
 import { callDetail, callFacets, callPage, revealCall } from "./call-log";
 import {
   connectorDetail, connectorPage, createConnector, disableConnector, discardDraft, discardSecretChange, enableConnector, replaceSecrets, reviewDraft, reviewedEnv, reviewSecretChange,
@@ -20,10 +21,25 @@ const reason = (e: unknown): never => {
 };
 
 export const integrationsController = () => new Elysia().use(guard)
+  .get("/v1/spaces/:spaceId/integration-bindings", ({ ctx, query }) => bindingPage(ctx, query, false),
+    { query: ConnectorBindingListQuery, guard: { space: "mapping.view" } })
+  .get("/v1/spaces/:spaceId/integration-bindings/admin", ({ ctx, query }) => bindingPage(ctx, query, true),
+    { query: ConnectorBindingListQuery, guard: { space: "member.manage", requireApp: "integration.manage" } })
+  .post("/v1/spaces/:spaceId/integration-bindings", async c => {
+    const result = await createBinding(c.ctx, await body(c, CreateConnectorBindingBody));
+    c.set.status = 201;
+    return result;
+  }, { guard: { space: "member.manage", requireApp: "integration.manage" } })
+  .patch("/v1/spaces/:spaceId/integration-bindings/:id", async c => {
+    const input = await body(c, UpdateConnectorBindingBody);
+    return changeBinding(c.ctx, idParam(c.params.id, "binding"), input);
+  }, { guard: { space: "member.manage", requireApp: "integration.manage" } })
+  .delete("/v1/spaces/:spaceId/integration-bindings/:id", c => changeBinding(c.ctx, idParam(c.params.id, "binding")),
+    { guard: { space: "member.manage", requireApp: "integration.manage" } })
   // the call log: integration.view reads it masked; integration.debug reads one call in full (an activity entry each time)
-  .get("/v1/integrations/calls", ({ query }) => callPage(query), { query: CallListQuery, guard: "integration.view" })
-  .get("/v1/integrations/calls/facets", ({ query }) => callFacets(query), { query: CallListQuery, guard: "integration.view" })
-  .get("/v1/integrations/calls/:id", ({ params }) => callDetail(idParam(params.id, "call")), { guard: "integration.view" })
+  .get("/v1/integrations/calls", ({ ctx, query }) => callPage(ctx, query), { query: CallListQuery, guard: "integration.view" })
+  .get("/v1/integrations/calls/facets", ({ ctx, query }) => callFacets(ctx, query), { query: CallListQuery, guard: "integration.view" })
+  .get("/v1/integrations/calls/:id", ({ ctx, params }) => callDetail(ctx, idParam(params.id, "call")), { guard: "integration.view" })
   .post("/v1/integrations/calls/:id/reveal", ({ ctx, params }) => revealCall(ctx, idParam(params.id, "call")), { guard: "integration.debug" })
   .get("/v1/integrations/connectors", ({ query }) => connectorPage(query), { query: ConnectorListQuery, guard: "integration.view" })
   .post("/v1/integrations/connectors", async (c) => {

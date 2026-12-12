@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MappingOperationFields } from "./mappings";
 import { isTimeExpression, timeRangeProblem } from "@starterkit/ui/lib/time-range";
 import { MAX_RANGE_DAYS, rangeProblem } from "../audit";
 import { CALL_SORTS, CONNECTOR_SORTS } from "../paging";
@@ -188,6 +189,7 @@ export const CallOriginDto = z.object({ module: z.string(), kind: z.string(), re
  * full request and response are still kept (integration.debug reads them).
  */
 export const ConnectorCallRowDto = z.object({
+  scope: z.object({ spaceId: z.uuid(), mappingId: z.uuid(), mappingVersionId: z.uuid(), executionId: z.uuid() }).nullable().optional(),
   id: z.string(), startedAt: z.string(), durationMs: z.number().int(),
   connector: z.object({ id: z.string(), name: z.string() }), version: z.number().int().nullable(), environment: z.enum(ENVIRONMENTS),
   operation: z.object({ key: z.string(), name: z.string() }).nullable(), method: z.string(), host: z.string(), path: z.string(),
@@ -209,3 +211,26 @@ export const ConnectorCallFullDto = z.object({
   response: z.object({ status: z.number().int(), headers: z.record(z.string(), z.string()), raw: z.string().nullable(), json: z.unknown() }).nullable(),
 });
 export type ConnectorCallFullDto = z.infer<typeof ConnectorCallFullDto>;
+
+const operationKeys = z.array(z.string().regex(/^[a-z][a-z0-9_]{0,39}$/)).min(1).max(OPERATIONS_MAX)
+  .refine(keys => new Set(keys).size === keys.length, "Allow each operation once.");
+const bindingEnvironments = z.array(z.enum(ENVIRONMENTS)).min(1).max(2)
+  .refine(envs => new Set(envs).size === envs.length, "Allow each environment once.");
+export const CreateConnectorBindingBody = z.strictObject({
+  connectorId: z.uuid(), operationKeys, environments: bindingEnvironments.default(["dev"]), enabled: z.boolean().default(true),
+});
+export type CreateConnectorBindingBody = z.infer<typeof CreateConnectorBindingBody>;
+export const UpdateConnectorBindingBody = z.strictObject({
+  operationKeys: operationKeys.optional(), environments: bindingEnvironments.optional(), enabled: z.boolean().optional(),
+}).refine(body => Object.keys(body).length > 0, "Choose a setting to update.");
+export type UpdateConnectorBindingBody = z.infer<typeof UpdateConnectorBindingBody>;
+export const ConnectorBindingListQuery = ListQuery.extend({ sort: sortParam(["name"]) });
+export type ConnectorBindingListQuery = z.infer<typeof ConnectorBindingListQuery>;
+export const ConnectorBindingDto = z.object({
+  id: z.uuid(), connectorId: z.uuid(), name: z.string(), enabled: z.boolean(), operationKeys, environments: bindingEnvironments,
+  operations: z.array(z.object({
+    key: z.string(), name: z.string(), connectorVersionId: z.uuid(), schemaHash: z.string(),
+    fields: MappingOperationFields.nullable(), problems: z.array(z.object({ path: z.string(), code: z.string(), message: z.string() })),
+  })),
+});
+export type ConnectorBindingDto = z.infer<typeof ConnectorBindingDto>;
