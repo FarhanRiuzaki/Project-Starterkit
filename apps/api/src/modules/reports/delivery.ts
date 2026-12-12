@@ -121,7 +121,8 @@ export async function sendReport(on: Tx, job: Job): Promise<void> {
               await locked(tx);
               await tx.update(sends).set({ phase: "ack" }).where(where);
             });
-          }
+          },
+          on
         )
       );
       await scoped(async (tx) => finish(tx, await locked(tx), "sent", null));

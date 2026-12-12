@@ -1,15 +1,17 @@
+import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { provisionReportVolume } from "../../volume";
+import { makeReport } from "../../make";
 import { expect, it } from "bun:test";
 import { and, eq, sql } from "drizzle-orm";
-import { readdir, writeFile } from "node:fs/promises";
-import { join } from "node:path";
 import { db } from "../../../../kernel/db";
 import { users } from "../../../users";
 import { rolePermissions } from "../../../rbac";
 import { spaces, spaceMembers, withSpace } from "../../../spaces";
 import { reportFiles, reportWorkRows } from "../../schema";
-import { makeReport } from "../../make";
-import { call, signIn } from "../../../../../test/helpers/app";
-import { fileFixture } from "./file-fixture";
+import { call, resetData, signIn } from "../../../../../test/helpers/app";
+import { fileFixture, swapFixtureVolume } from "./file-fixture";
 
 it("reserves a single requester-private file, rejects conflicting reuse and hides queued bytes", async () => {
   const f = await fileFixture();
@@ -175,4 +177,43 @@ it("keeps draft previews and editing available while refusing a sample without a
     expect(sample.status).toBe(503);
     expect(await (await call("GET", f.base + "/files", { token: f.token })).json()).toMatchObject({ total: 0 });
   } finally { await f.cleanup(); }
+});
+
+it("concurrent provisioners bind only one existing directory and never recreate a bound missing marker", async () => {
+  await resetData();
+  const root = await mkdtemp(join(tmpdir(), "report-bind-"));
+  try {
+    const dirs = [join(root, "a"), join(root, "b")], ids = [crypto.randomUUID(), crypto.randomUUID()];
+    for (const [i, dir] of dirs.entries()) {
+      await mkdir(dir, { mode: 0o700 });
+      await writeFile(join(dir, ".report-volume"), ids[i]!, { mode: 0o600 });
+      await writeFile(join(dir, "legacy.done"), "preserved");
+    }
+    const results = await Promise.allSettled(dirs.map(dir => provisionReportVolume(dir, db)));
+    expect(results.filter(r => r.status === "fulfilled")).toHaveLength(1);
+    const accepted = results.findIndex(r => r.status === "fulfilled"), selected = dirs[accepted]!;
+    expect(await provisionReportVolume(selected, db)).toBe(ids[accepted]!);
+    expect(await readFile(join(selected, "legacy.done"), "utf8")).toBe("preserved");
+    await rm(join(selected, ".report-volume"));
+    await expect(provisionReportVolume(selected, db)).rejects.toThrow();
+    expect(await readdir(selected)).toEqual(["legacy.done"]);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+it("rejects both new generation and ready downloads on a substituted volume, even when the worker reports its identity", async () => {
+  const f = await fileFixture();
+  let restore: (() => Promise<void>) | undefined;
+  try {
+    await f.activate();
+    const { id } = await (await f.request()).json() as { id: string };
+    await makeReport(db, { spaceId: f.spaceId, fileId: id });
+    restore = await swapFixtureVolume(f.root);
+    f.workerHealth.storage = await readFile(join(f.root, ".report-volume"), "utf8");
+    expect((await f.request({ ...f.input, idempotencyKey: crypto.randomUUID() })).status).toBe(503);
+    expect((await call("GET", f.base + "/files/" + id + "/download", { token: f.token })).status).toBe(503);
+    await restore(); restore = undefined;
+    const download = await call("GET", f.base + "/files/" + id + "/download", { token: f.token });
+    expect(download.status).toBe(200);
+    expect((await download.arrayBuffer()).byteLength).toBeGreaterThan(0);
+  } finally { await restore?.(); await f.cleanup(); }
 });

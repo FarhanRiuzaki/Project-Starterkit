@@ -4,7 +4,8 @@ import { open, rename, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { Writable } from "node:stream";
 import { REPORT_LIMITS } from "@starterkit/shared/reports";
-import { privateRoot } from "./volume";
+import { boundVolume, VolumeUnavailable, type ReportVolume } from "./volume";
+import { db, type Tx } from "../../kernel/db";
 import { ApiError, notFound } from "../../kernel/errors";
 import { isUuid } from "../../kernel/parse";
 import type { FileRow } from "./file-access";
@@ -20,18 +21,20 @@ export function artifactName(spaceId: string, fileId: string, attempt: string) {
   if (![spaceId, fileId, attempt].every(isUuid)) throw new Error("Invalid report attempt identity");
   return [spaceId, fileId, attempt].join(".");
 }
-export async function removeArtifact(spaceId: string, fileId: string, attempt: string) {
-  const root = await privateRoot(), stem = artifactName(spaceId, fileId, attempt);
+export async function removeArtifact(volume: ReportVolume, spaceId: string, fileId: string, attempt: string) {
+  const root = volume.path, stem = artifactName(spaceId, fileId, attempt);
   let removed = 0;
   for (const extension of [".part", ".done"]) {
+    if (!await volume.current()) break;
     try { await unlink(join(root, stem + extension)); removed++; }
     catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e; }
   }
   return removed;
 }
 /** The sink counts actual encoded/compressed bytes and hashes precisely what reaches the exclusive attempt file. */
-export async function newArtifact(spaceId: string, fileId: string, attempt: string, signal: AbortSignal) {
-  const root = await privateRoot(), stem = artifactName(spaceId, fileId, attempt);
+export async function newArtifact(volume: ReportVolume, spaceId: string, fileId: string, attempt: string, signal: AbortSignal) {
+  await volume.check();
+  const root = volume.path, stem = artifactName(spaceId, fileId, attempt);
   const path = join(root, stem + ".part"), relativePath = stem + ".done";
   const handle = await open(path, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY | constants.O_NOFOLLOW, 0o600);
   const hash = createHash("sha256");
@@ -55,16 +58,20 @@ export async function newArtifact(spaceId: string, fileId: string, attempt: stri
     signal.throwIfAborted();
     await handle.sync();
     await handle.close();
+    await volume.check();
     await rename(path, join(root, relativePath));
-    const dir = await open(root, "r");
-    try { await dir.sync(); } finally { await dir.close(); }
+    await volume.sync();
+    await volume.check();
     return { bytes, checksum: hash.digest("hex"), relativePath };
   }, async close() { sink.destroy(); await handle.close(); } };
 }
 export class ArtifactLimit extends Error {}
-export async function openArtifact(f: FileRow) {
+export async function openArtifact(f: FileRow, on: Tx = db) {
   if (!f.attempt || f.relativePath !== artifactName(f.spaceId, f.id, f.attempt) + ".done") throw notFound("report file");
-  const handle = await open(join(await privateRoot(), f.relativePath), constants.O_RDONLY | constants.O_NOFOLLOW).catch(() => { throw notFound("report file"); });
+  const pin = await boundVolume(on);
+  if (!pin) throw new VolumeUnavailable();
+  const handle = await open(join(pin.path, f.relativePath), constants.O_RDONLY | constants.O_NOFOLLOW)
+    .catch(() => { throw notFound("report file"); }).finally(() => pin.close());
   try {
     const st = await handle.stat();
     if (!st.isFile() || st.size !== f.bytes) throw new ApiError("invalid_state", "The report file is unavailable.");

@@ -18,8 +18,8 @@ set -a
 set +a
 
 bun install --frozen-lockfile
-if mountpoint -q /var/lib/starterkit; then bun apps/api/src/modules/reports/volume.ts || true; fi
 bun run db:migrate
+bun apps/api/src/modules/reports/volume.ts || true
 bun run db:seed
 bun run db:seed:demo
 # As in production, the servers never see the owner's URL: they connect as the app role of DATABASE_URL.

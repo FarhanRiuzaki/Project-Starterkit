@@ -25,3 +25,19 @@ it("fails closed on malformed health, redirects, stalled bodies and a configured
     await worker.stop(true); await target.stop(true);
   }
 });
+
+it("keeps remote delivery checks available when local storage is disabled", async () => {
+  const prior = process.env.REPORT_ROOT, origin = process.env.REPORT_WORKER_ORIGIN;
+  const worker = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () =>
+    Response.json({ reports: { storage: crypto.randomUUID(), generate: true, deliver: true, checkDelivery: true } }) });
+  try {
+    process.env.REPORT_ROOT = ""; process.env.REPORT_WORKER_ORIGIN = worker.url.origin;
+    expect(await reportActionAvailable("generate")).toBe(false);
+    expect(await reportActionAvailable("deliver")).toBe(false);
+    expect(await reportActionAvailable("checkDelivery")).toBe(true);
+  } finally {
+    await worker.stop(true);
+    if (prior === undefined) delete process.env.REPORT_ROOT; else process.env.REPORT_ROOT = prior;
+    if (origin === undefined) delete process.env.REPORT_WORKER_ORIGIN; else process.env.REPORT_WORKER_ORIGIN = origin;
+  }
+});

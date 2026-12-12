@@ -110,6 +110,7 @@ grant select, insert, update, delete on all tables in schema pgboss to ${r};
 grant usage, select on all sequences in schema pgboss to ${r};
 alter default privileges in schema pgboss grant select, insert, update, delete on tables to ${r};
 alter default privileges in schema pgboss grant usage, select on sequences to ${r};
+revoke insert, update, delete on report_storage_binding from ${r};
 grant execute on function ensure_month_partitions(regclass, date, int) to ${r};`);
   } finally {
     await conn.close();

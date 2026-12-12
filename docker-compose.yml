@@ -35,7 +35,7 @@ services:
     image: starterkit-api:local
     volumes:
       - reportdata:/var/lib/starterkit/reports
-    command: ["sh", "-c", "(if mountpoint -q /var/lib/starterkit/reports; then bun src/modules/reports/volume.ts || true; fi) && bun run db:migrate && bun run db:seed"]
+    command: ["sh", "/app/with-report-mount.sh", "/var/lib/starterkit/reports", "sh", "-ec", "bun run db:migrate; bun src/modules/reports/volume.ts || true; bun run db:seed"]
     environment:
       REPORT_ROOT: ${REPORT_ROOT-/var/lib/starterkit/reports}
       MIGRATION_DATABASE_URL: ${MIGRATION_DATABASE_URL:?set in .env.compose}
@@ -50,6 +50,7 @@ services:
     restart: "no"
 
   api:
+    command: ["sh", "/app/with-report-mount.sh", "/var/lib/starterkit/reports", "bun", "src/index.ts"]
     volumes:
       - reportdata:/var/lib/starterkit/reports
     build: { context: ., dockerfile: apps/api/Dockerfile }
@@ -88,7 +89,7 @@ services:
     volumes:
       - reportdata:/var/lib/starterkit/reports
     image: starterkit-api:local
-    command: ["bun", "src/worker.ts"]
+    command: ["sh", "/app/with-report-mount.sh", "/var/lib/starterkit/reports", "bun", "src/worker.ts"]
     environment:
       DATABASE_URL: ${DATABASE_URL:?set in .env.compose}
       REPORT_ROOT: ${REPORT_ROOT-/var/lib/starterkit/reports}

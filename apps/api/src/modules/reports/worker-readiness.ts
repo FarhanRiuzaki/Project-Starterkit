@@ -7,8 +7,8 @@ import { probePdf } from "./write-pdf";
 import type { ReportCapabilities } from "./readiness";
 
 export async function prepareReportWorker(on: Tx) {
-  const volume = await reportVolume();
-  const generate = !!volume && (await reportVolume(true))?.id === volume.id && await probePdf();
+  const volume = await reportVolume(false, on);
+  const generate = !!volume && (await reportVolume(true, on))?.id === volume.id && await probePdf();
   let checkDelivery = false;
   try { checkDelivery = !!encryptionKey() && reportConfig().REPORT_SFTP_ALLOWED_HOSTS.length > 0; } catch { /* Optional delivery credentials. */ }
   const all = reportHandlers(on);
@@ -17,13 +17,13 @@ export async function prepareReportWorker(on: Tx) {
   if (checkDelivery) handlers[QUEUES.reportSend] = async job => {
     // A read-only check compares remote evidence. An ordinary send needs the original mounted storage.
     // Its durable queued reservation is picked up by the janitor after reconnection.
-    if (!(job.data as { checkId?: string }).checkId && (!volume || (await reportVolume())?.id !== volume.id)) return;
+    if (!(job.data as { checkId?: string }).checkId && (!volume || (await reportVolume(false, on))?.id !== volume.id)) return;
     await all[QUEUES.reportSend](job);
   };
   async function capabilities(): Promise<ReportCapabilities> {
-    const current = volume && await reportVolume();
+    const current = volume && await reportVolume(false, on);
     const shared = current?.id === volume?.id && !!current;
-    return { storage: shared ? current.id : null, generate: shared && generate && (await reportVolume(true))?.id === current.id, deliver: shared && checkDelivery, checkDelivery };
+    return { storage: shared ? current.id : null, generate: shared && generate && (await reportVolume(true, on))?.id === current.id, deliver: shared && checkDelivery, checkDelivery };
   }
   const generationStatus = generate ? "ready" : reportConfig().REPORT_ROOT?.trim() ? "unavailable" : "disabled";
   return { handlers, capabilities, generationStatus };

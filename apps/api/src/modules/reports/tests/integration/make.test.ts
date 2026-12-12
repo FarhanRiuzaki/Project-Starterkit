@@ -14,7 +14,7 @@ import { reportFiles, reportWorkRows } from "../../schema";
 import { createHash } from "node:crypto";
 import { call } from "../../../../../test/helpers/app";
 import { db } from "../../../../kernel/db";
-import { fileFixture } from "./file-fixture";
+import { fileFixture, swapFixtureVolume } from "./file-fixture";
 
 it("publishes complete masked bytes once across worker redelivery", async () => {
   const f = await fileFixture();
@@ -214,3 +214,35 @@ it("recovers an interrupted final pg-boss delivery under its original deadline",
     expect(text).toContain("Complete"); expect(text).not.toContain("private");
   } finally { interrupted.resolve(); await stop?.(); await f.cleanup(); }
 }, 15000);
+
+it("a queued generation survives volume substitution during staging with its original deadline", async () => {
+  let swap = async () => {}, restore: (() => Promise<void>) | undefined;
+  const f = await fileFixture({ read: async () => { await swap(); return { rows: [], next: null }; } });
+  let stop: (() => Promise<void>) | undefined;
+  try {
+    await f.activate();
+    const { id } = await (await f.request()).json() as { id: string };
+    swap = async () => { restore = await swapFixtureVolume(f.root); swap = async () => {}; };
+    const scope = { spaceIds: [f.spaceId], userId: null };
+    const row = async () => (await withSpace(scope, tx => tx.select().from(reportFiles).where(eq(reportFiles.id, id))))[0]!;
+    const deliveries: string[] = [], first = Promise.withResolvers<void>();
+    const handler = reportHandlers(db)[QUEUES.reportMake]!;
+    stop = await startWorker({ [QUEUES.reportMake]: async job => {
+      if ((job.data as { fileId: string }).fileId !== id) return;
+      deliveries.push(job.id);
+      try { await handler(job); } finally { first.resolve(); }
+    } }, { pollingSeconds: 0.5, concurrency: { [QUEUES.reportMake]: 1 } });
+    await first.promise;
+    const interrupted = await row();
+    expect(interrupted.state).toBe("queued");
+    expect(interrupted.policyContext.startedAt).toBeNumber();
+    expect(await readdir(f.root)).toEqual([".report-volume"]);
+    await restore!(); restore = undefined;
+    for (const until = Date.now() + 15_000; Date.now() < until && (await row()).state !== "ready"; ) await Bun.sleep(100);
+    const done = await row();
+    expect(done.state).toBe("ready");
+    expect(done.policyContext.startedAt).toBe(interrupted.policyContext.startedAt);
+    expect(new Set(deliveries).size).toBeGreaterThan(1);
+    expect(await readdir(f.root)).toContain(done.relativePath!);
+  } finally { await stop?.(); await restore?.(); await f.cleanup(); }
+}, 30_000);

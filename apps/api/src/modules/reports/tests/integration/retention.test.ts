@@ -1,13 +1,14 @@
+import { renameSync } from "node:fs";
 import { expect, it } from "bun:test";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/bun-sql";
-import { readdir, unlink, utimes, writeFile } from "node:fs/promises";
+import { mkdir, rm, readdir, unlink, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { client, db } from "../../../../kernel/db";
 import { spaces, withSpace } from "../../../spaces";
 import { purgeReportFiles } from "../../retention";
 import { reportFiles } from "../../schema";
-import { fileFixture } from "./file-fixture";
+import { fileFixture, swapFixtureVolume } from "./file-fixture";
 
 it("checks a thousand old ready artifacts in bounded scoped queries, preserving current attempts", async () => {
   const f = await fileFixture(), old = new Date(Date.now() - 120_000);
@@ -57,3 +58,48 @@ it("checks a thousand old ready artifacts in bounded scoped queries, preserving 
     expect(await readdir(f.root)).toContain(finished);
   } finally { await f.cleanup(); }
 }, 20_000);
+
+it("preserves foreign volume artifacts until the bound volume returns", async () => {
+  const f = await fileFixture(), name = [f.spaceId, crypto.randomUUID(), crypto.randomUUID(), "done"].join(".");
+  const old = new Date(Date.now() - 120_000);
+  async function orphan() { await writeFile(join(f.root, name), "private"); await utimes(join(f.root, name), old, old); }
+  let restore: (() => Promise<void>) | undefined;
+  try {
+    await orphan();
+    restore = await swapFixtureVolume(f.root);
+    await orphan();
+    expect(await purgeReportFiles(db)).toEqual({ removed: 0 });
+    expect(await readdir(f.root)).toContain(name);
+    await restore(); restore = undefined;
+    expect(await purgeReportFiles(db)).toEqual({ removed: 1 });
+    expect(await readdir(f.root)).not.toContain(name);
+  } finally { await restore?.(); await f.cleanup(); }
+});
+
+it("keeps a foreign sentinel when a mount changes during the orphan metadata lookup", async () => {
+  const f = await fileFixture(), original = f.root + "-original", other = f.root + "-other";
+  const name = [f.spaceId, crypto.randomUUID(), crypto.randomUUID(), "done"].join("."), old = new Date(Date.now() - 120_000);
+  let switched = false;
+  try {
+    await mkdir(other, { mode: 0o700 });
+    await writeFile(join(other, ".report-volume"), crypto.randomUUID(), { mode: 0o600 });
+    for (const dir of [f.root, other]) {
+      await writeFile(join(dir, name), "private");
+      await utimes(join(dir, name), old, old);
+    }
+    const on = drizzle({ client, logger: { logQuery(q) {
+      if (!switched && q.startsWith("select") && q.includes('from "report_files"') && q.includes('"relative_path"')) {
+        renameSync(f.root, original); renameSync(other, f.root); switched = true;
+      }
+    } } });
+    expect(await purgeReportFiles(on)).toEqual({ removed: 0 });
+    expect(switched).toBe(true);
+    expect(await readdir(f.root)).toContain(name);
+    renameSync(f.root, other); renameSync(original, f.root); switched = false;
+    expect(await purgeReportFiles(db)).toEqual({ removed: 1 });
+    expect(await readdir(other)).toContain(name);
+  } finally {
+    if (switched) { renameSync(f.root, other); renameSync(original, f.root); }
+    await rm(other, { recursive: true, force: true }); await f.cleanup();
+  }
+});

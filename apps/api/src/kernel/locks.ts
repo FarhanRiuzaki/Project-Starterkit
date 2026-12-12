@@ -15,6 +15,8 @@ export const LOCKS = {
   spaceAdmins: 50_004n,
   /** Adding monthly partitions to a space-owned table (kernel/partitions.ts): two callers never create one month at once. */
   partitions: 50_005n,
+  /** Initial report volume provisioning is serialized once per database. */
+  reportStorage: 50_006n,
 } as const;
 
 export type LockName = keyof typeof LOCKS;

@@ -16,6 +16,7 @@ import type { DatasetProvider } from "./registry";
 import { notifyReport } from "./notifications";
 import { reportFiles as files, reportTemplates, reportWorkRows as rows } from "./schema";
 import { ArtifactLimit, newArtifact, removeArtifact } from "./storage";
+import { boundVolume, VolumeUnavailable, type ReportVolume } from "./volume";
 import { writeCsvLines } from "./write-csv";
 import { writePdf } from "./write-pdf";
 import { writeTxt } from "./write-txt";
@@ -141,8 +142,13 @@ export async function makeReport(on: Tx, job: Job): Promise<void> {
     void batch(async () => {}).catch(e => stop.abort(e)).finally(() => { ticking = false; });
   }, 10_000);
   let artifact: Awaited<ReturnType<typeof newArtifact>> | undefined;
+  let volume: ReportVolume | null = null;
   try {
-    if (claim.old) await removeArtifact(f.spaceId, f.id, claim.old);
+    check();
+    volume = await boundVolume(on, true);
+    if (!volume) throw new VolumeUnavailable();
+    const target = volume;
+    if (claim.old) await removeArtifact(target, f.spaceId, f.id, claim.old);
     const report = await batch(async (_tx, provider) => {
       if (!f.boundary || f.datasetKey !== f.versionSnapshot.spec.dataset.key || f.datasetVersion !== f.versionSnapshot.spec.dataset.version ||
         specHash(f.versionSnapshot.spec) !== f.versionSnapshot.specHash) throw new ArtifactLimit("The captured report version is unavailable. Request a new file.");
@@ -152,7 +158,7 @@ export async function makeReport(on: Tx, job: Job): Promise<void> {
       return result;
     });
     await stage(job, f, report, batch, check);
-    artifact = await newArtifact(f.spaceId, f.id, attempt, signal);
+    artifact = await newArtifact(target, f.spaceId, f.id, attempt, signal);
     const writer = { csv: writeCsvLines, xlsx: writeXlsx, txt: writeTxt, pdf: writePdf }[report.spec.output.format];
     await writer({ spec: report.spec, lines: orderedLines(job, f, report, batch, check), sink: artifact.sink, signal, deadline });
     if (!artifact.sink.writableEnded) artifact.sink.end();
@@ -160,28 +166,31 @@ export async function makeReport(on: Tx, job: Job): Promise<void> {
     check();
     const metadata = await artifact.publish();
     await batch(async tx => {
+      await target.check();
       await tx.update(files).set({ ...metadata, state: "ready", error: null, heartbeatAt: null }).where(fence);
       await tx.delete(rows).where(rowsWhere(job, attempt));
       await notifyReport(tx, f, "ready");
+      await target.check();
     });
   } catch (caught) {
-    const e = signal.aborted ? signal.reason : caught;
+    const unavailable = caught instanceof VolumeUnavailable || (!!volume && !await volume.current());
+    const e = Date.now() >= deadline ? expiredTime() : signal.aborted ? signal.reason : caught;
     const error = e instanceof ArtifactLimit ? e.message : e instanceof ReportProblem ? e.path + ": " + e.message :
       e instanceof ApiError ? "Access to the report or dataset changed. Check your permissions." : "Generation failed. Check the dataset and report settings, then request a new file.";
     await scoped(async tx => {
       const [current] = await tx.select().from(files).where(filesWhere(job)).for("update");
       if (!current || current.attempt !== attempt || current.state !== "running") return;
       // Even the last pg-boss delivery can be interrupted. Commit its successor with the release.
-      const retry = job.signal?.aborted && Date.now() < deadline;
+      const retry = (unavailable || job.signal?.aborted) && Date.now() < deadline;
       await tx.update(files).set({ state: retry ? "queued" : "failed", error: retry ? null : error, heartbeatAt: null }).where(fence);
       await tx.delete(rows).where(rowsWhere(job, attempt));
-      if (retry) await enqueue(QUEUES.reportMake, { spaceId: f.spaceId, fileId: f.id }, { key: f.id, tx });
+      if (retry) await enqueue(QUEUES.reportMake, { spaceId: f.spaceId, fileId: f.id }, { key: f.id, tx, startAfter: unavailable ? new Date(Date.now() + 5000) : undefined });
       else await notifyReport(tx, f, "failed");
     });
     const keep = await scoped(async tx => (await tx.select({ attempt: files.attempt, state: files.state }).from(files).where(filesWhere(job)))[0]);
-    if (keep?.attempt !== attempt || keep.state !== "ready") await removeArtifact(f.spaceId, f.id, attempt);
+    if (volume && (keep?.attempt !== attempt || keep.state !== "ready")) await removeArtifact(volume, f.spaceId, f.id, attempt);
     if (job.signal?.aborted) throw new Error("Report worker stopped");
   } finally {
-    clearInterval(pulse); clearTimeout(timer); await artifact?.close();
+    clearInterval(pulse); clearTimeout(timer); try { await artifact?.close(); } finally { await volume?.close(); }
   }
 }

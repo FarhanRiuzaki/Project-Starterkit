@@ -32,6 +32,7 @@ COPY packages/ui/src/lib packages/ui/src/lib
 COPY apps/api/package.json apps/api/
 COPY apps/api/drizzle apps/api/drizzle
 COPY apps/api/src apps/api/src
+COPY scripts/with-report-mount.sh /app/with-report-mount.sh
 WORKDIR /app/apps/api
 RUN install -d -m 0700 -o pwuser -g pwuser /var/lib/starterkit/reports
 USER pwuser

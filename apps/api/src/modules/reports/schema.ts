@@ -18,6 +18,12 @@ const jsonb = customType<{ data: unknown; driverData: unknown }>({
 const spaceId = () => uuid("space_id").notNull().references(() => spaces.id, { onDelete: "cascade" });
 const time = (name: string) => timestamp(name, { withTimezone: true });
 
+/** The explicit provisioner owns the singleton binding. Runtime services only read it. */
+export const reportStorageBinding = pgTable("report_storage_binding", {
+  singleton: boolean("singleton").primaryKey().default(true),
+  volumeId: uuid("volume_id").notNull(),
+}, t => [check("report_storage_singleton", sql`${t.singleton} is true`)]);
+
 export const reportTemplates = pgTable("report_templates", {
   id: uuid("id").primaryKey(), spaceId: spaceId(), name: text("name").notNull(), datasetKey: text("dataset_key").notNull(),
   datasetVersion: integer("dataset_version").notNull(), archived: boolean("archived").notNull().default(false),

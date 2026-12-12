@@ -1,6 +1,6 @@
 import { expect } from "bun:test";
 import { eq } from "drizzle-orm";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { defaultReportSpec } from "@starterkit/shared/report-spec";
@@ -19,7 +19,7 @@ export async function fileFixture(custom?: Partial<DatasetProvider>) {
   const root = await mkdtemp(join(tmpdir(), "starterkit-reports-"));
   const previous = process.env.REPORT_ROOT;
   process.env.REPORT_ROOT = root;
-  const storage = await provisionReportVolume(root);
+  const storage = await provisionReportVolume(root, db);
   const previousOrigin = process.env.REPORT_WORKER_ORIGIN;
   const workerHealth = { storage, generate: true, deliver: true, checkDelivery: true };
   const probe = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: req => new URL(req.url).pathname === "/healthz"
@@ -57,4 +57,13 @@ export async function fileFixture(custom?: Partial<DatasetProvider>) {
   const input = { templateId: template.id, parameters: {}, masking: "masked", idempotencyKey: Bun.randomUUIDv7() };
   const request = (body: unknown = input) => call("POST", base + "/files", { token, body });
   return { cleanup, workerHealth, root, spaceId, token, admin, spec, base, template, versionRoute, roleId, activate, request, input };
+}
+
+/** Substitute a separately provisioned, private directory at the service's configured path. */
+export async function swapFixtureVolume(root: string) {
+  const original = root + "-original";
+  await rename(root, original);
+  await mkdir(root, { mode: 0o700 });
+  await writeFile(join(root, ".report-volume"), crypto.randomUUID(), { mode: 0o600 });
+  return async () => { await rm(root, { recursive: true }); await rename(original, root); };
 }

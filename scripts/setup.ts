@@ -73,8 +73,6 @@ async function main() {
     console.log("apps/api/.env written.");
   }
 
-  await run("bun", "src/modules/reports/volume.ts").catch(() => console.warn("Report storage is unavailable."));
-
   if (existsSync(webEnv)) {
     console.log("apps/web/.env.local exists: kept as it is. Its INTERNAL_API_TOKEN must equal the one in apps/api/.env.");
   } else {
@@ -86,6 +84,7 @@ async function main() {
   if (!url) throw new Error("apps/api/.env has no DATABASE_URL.");
   console.log((await createDatabase(url)) ? "Database created." : "Database exists.");
   await run("bun", "run", "db:migrate");
+  await run("bun", "src/modules/reports/volume.ts").catch(() => console.warn("Report storage is unavailable."));
   await run("bun", "run", "db:seed");
   await run("bun", "run", "db:seed:demo");
   console.log("Setup done. Start web and API with `bun run dev`.");

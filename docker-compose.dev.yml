@@ -40,7 +40,7 @@ services:
         COPY --from=oven/bun:1.4.3 /usr/local/bin/bun /usr/local/bin/bun
     image: starterkit-dev:local
     working_dir: /app
-    command: ["sh", "scripts/docker-dev.sh"]
+    command: ["sh", "scripts/with-report-mount.sh", "/var/lib/starterkit", "sh", "scripts/docker-dev.sh"]
     # Explicit values win over the mounted apps/api/.env and apps/web/.env.local (Bun and Next keep what is set).
     # Database roles as in production: the servers connect as starterkit_app (SELECT/INSERT/UPDATE/DELETE only);
     # migrations and seeds run as the owner, whose URL scripts/docker-dev.sh keeps from the servers. The tests
@@ -51,6 +51,7 @@ services:
       NODE_ENV: development
       NEXT_TELEMETRY_DISABLED: "1"
       DATABASE_URL: postgresql://starterkit_app:starterkit_app@postgres:5432/starterkit
+      APP_DB_ROLE: starterkit_app
       MIGRATION_DATABASE_URL: postgresql://postgres:postgres@postgres:5432/starterkit
       TEST_DATABASE_URL: postgresql://postgres:postgres@postgres:5432/starterkit_test
       API_BASE_URL: http://127.0.0.1:4000

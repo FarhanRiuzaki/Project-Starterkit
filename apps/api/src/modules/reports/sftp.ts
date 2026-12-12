@@ -6,6 +6,7 @@ import { allowHost } from "./destinations";
 import type { FileRow } from "./file-access";
 import type { Endpoint } from "./schema";
 import type { SendRow } from "./sends";
+import type { Tx } from "../../kernel/db";
 import { openArtifact } from "./storage";
 
 export class TransportUnavailable extends Error {}
@@ -88,10 +89,11 @@ export async function upload(
   file: FileRow,
   signal: AbortSignal,
   beforePublish: () => Promise<void>,
-  published: () => Promise<void>
+  published: () => Promise<void>,
+  on: Tx
 ) {
   const temp = posix.join(s.endpoint.directory, ".report-" + s.attempt + ".part");
-  const source = await openArtifact(file);
+  const source = await openArtifact(file, on);
   let cleanupSafe = false;
   try {
     const handle = await reply<Buffer>((cb) => sftp.open(temp, "wx", 0o600, cb));
