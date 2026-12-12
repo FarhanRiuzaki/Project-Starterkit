@@ -63,7 +63,7 @@ export const reportDestinations = pgTable("report_destinations", {
   secretEnc: text("secret_enc"), revision: integer("revision").notNull().default(1), deleted: boolean("deleted").notNull().default(false),
 }, t => [unique().on(t.spaceId, t.id), index("report_destinations_space_name").on(t.spaceId,t.name,t.id)]);
 
-export type Endpoint = Pick<typeof reportDestinations.$inferSelect, "name" | "host" | "port" | "directory" | "fingerprint"> & { accountBinding: string };
+export type Endpoint = Pick<typeof reportDestinations.$inferSelect, "name" | "host" | "port" | "directory" | "fingerprint"> & { accountBinding: string; revision?: number };
 export const reportSends = pgTable("report_sends", {
   id: uuid("id").primaryKey(), spaceId: spaceId(), fileId: uuid("file_id").notNull(), destinationId: uuid("destination_id").notNull(),
   actorId: uuid("actor_id").notNull().references(() => users.id, { onDelete: "cascade" }), actorName: text("actor_name").notNull(),

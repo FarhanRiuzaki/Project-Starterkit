@@ -1,4 +1,4 @@
-import { expect, it } from "bun:test";
+import { expect, it, spyOn } from "bun:test";
 import { call, signIn } from "../../../../../test/helpers/app";
 import { asAppRole } from "../../../../../test/helpers/app-role";
 import { fileFixture } from "./file-fixture";
@@ -33,7 +33,12 @@ it("creates an allowlisted space destination without returning its credential", 
   }
 });
 
-import { and, eq } from "drizzle-orm";
+import { Client } from "ssh2";
+import pino from "pino";
+import { log } from "../../../../kernel/log";
+import { join } from "node:path";
+import { unlink } from "node:fs/promises";
+import { and, eq, sql } from "drizzle-orm";
 import { createHash } from "node:crypto";
 import { localSftp } from "../../../../../test/helpers/report-sftp";
 import { db } from "../../../../kernel/db";
@@ -61,8 +66,9 @@ async function setupDelivery() {
   const res = await create(remote.input);
   expect(res.status).toBe(201);
   const { id: destinationId } = (await res.json()) as { id: string };
-  const send = (key = crypto.randomUUID(), token = f.token) =>
-    call("POST", sendUrl, { token, body: { destinationId, idempotencyKey: key } });
+  let currentRevision = 1;
+  const send = (key = crypto.randomUUID(), token = f.token, destinationRevision = currentRevision) =>
+    call("POST", sendUrl, { token, body: { destinationId, destinationRevision, idempotencyKey: key } });
   const reserve = async () => {
     const result = await send();
     expect(result.status).toBe(202);
@@ -70,7 +76,11 @@ async function setupDelivery() {
   };
   const run = (sendId: string, checkId?: string) => sendReport(db, { spaceId: f.spaceId, sendId, checkId });
   const row = async (id: string) => (await withSpace(scope, (tx) => tx.select().from(reportSends).where(eq(reportSends.id, id))))[0]!;
-  const change = (body: unknown) => call("PATCH", url + "/" + destinationId, { token: superadmin, body });
+  const change = async (body: unknown) => {
+    const res = await call("PATCH", url + "/" + destinationId, { token: superadmin, body });
+    if (res.ok) currentRevision = ((await res.clone().json()) as { revision: number }).revision;
+    return res;
+  };
   return {
     f,
     remote,
@@ -388,6 +398,160 @@ it("recovers a final pg-boss job that died before it recorded an attempt", async
     expect((await a.row(id)).state).toBe("sent");
     expect(a.remote.state.links).toBe(1);
   } finally {
+    await a.close();
+  }
+});
+
+it("serializes distinct confirmations and requires inspection after recipient collection", async () => {
+  const a = await setupDelivery();
+  try {
+    const key = crypto.randomUUID(),
+      other = crypto.randomUUID();
+    const results = await Promise.all([a.send(key), a.send(other)]);
+    expect(results.map((r) => r.status).sort()).toEqual([202, 409]);
+    const index = results[0]!.status === 202 ? 0 : 1;
+    const { id } = (await results[index]!.json()) as { id: string };
+    const replay = await a.send(index === 0 ? key : other);
+    expect(await replay.json()).toMatchObject({ id });
+    a.remote.state.mode = "loseReply";
+    await a.run(id);
+    const s = await a.row(id);
+    expect(s.state).toBe("unknown");
+    await unlink(join(a.remote.input.directory, s.filename));
+    expect((await a.send()).status).toBe(409);
+    await a.run(id);
+    expect(a.remote.state.links).toBe(1);
+    expect((await call("POST", a.f.base + "/sends/" + id + "/check", { token: a.f.token })).status).toBe(202);
+    await a.run(id, (await a.row(id)).checkId!);
+    expect(await a.row(id)).toMatchObject({ state: "unknown", detail: expect.stringContaining("missing") });
+    expect((await a.send()).status).toBe(202);
+    expect(a.remote.state.links).toBe(1);
+  } finally {
+    await a.close();
+  }
+});
+
+it("retains the linked temporary file when storing the publication acknowledgement fails", async () => {
+  const a = await setupDelivery();
+  try {
+    const id = await a.reserve();
+    // Only the ACK transaction fails. The OpenSSH process still runs the actual filesystem link.
+    await db.execute(sql`alter table report_sends add constraint fixture_refuse_ack check (phase <> 'ack') not valid`);
+    try {
+      await a.run(id);
+    } finally {
+      await db.execute(sql`alter table report_sends drop constraint fixture_refuse_ack`);
+    }
+    const s = await a.row(id);
+    expect(s).toMatchObject({ state: "unknown", phase: "publish" });
+    expect(await a.remote.read(".report-" + s.attempt + ".part")).toEqual(await a.remote.read(s.filename));
+    await a.run(id);
+    expect((await call("POST", a.f.base + "/sends/" + id + "/check", { token: a.f.token })).status).toBe(202);
+    await a.run(id, (await a.row(id)).checkId!);
+    expect((await a.row(id)).state).toBe("unknown");
+    expect(a.remote.state.links).toBe(1);
+    expect(a.remote.state.uploads).toBe(1);
+  } finally {
+    await a.close();
+  }
+});
+it("rechecks revoked grants after uploading and before issuing a link", async () => {
+  const a = await setupDelivery();
+  try {
+    const id = await a.reserve();
+    a.remote.state.beforeCloseReply = async () => {
+      expect((await a.send()).status).toBe(409);
+      await db.delete(rolePermissions).where(and(eq(rolePermissions.roleId, a.f.roleId), eq(rolePermissions.permission, "report.deliver")));
+    };
+    await a.run(id);
+    expect(await a.row(id)).toMatchObject({ state: "failed" });
+    expect(a.remote.state.uploads).toBe(1);
+    expect(a.remote.state.links).toBe(0);
+  } finally {
+    await a.close();
+  }
+});
+
+it("binds a new confirmation to the current destination revision and replays the original admitted intent", async () => {
+  const a = await setupDelivery();
+  try {
+    const key = crypto.randomUUID();
+    const old = await a.send(key);
+    expect(old.status).toBe(202);
+    const { id } = (await old.json()) as { id: string };
+    expect((await a.change({ ...a.remote.input, directory: "/changed", revision: 1 })).status).toBe(200);
+    expect((await a.send(crypto.randomUUID(), a.f.token, 1)).status).toBe(409);
+    const replay = await a.send(key, a.f.token, 1);
+    expect(replay.status).toBe(202);
+    expect(await replay.json()).toMatchObject({ id });
+    expect(await a.row(id)).toMatchObject({ endpoint: { revision: 1, directory: a.remote.input.directory } });
+    expect((await a.send(key, a.f.token, 2)).status).toBe(409);
+    await a.run(id);
+    expect((await a.row(id)).state).toBe("failed");
+    expect(a.remote.state.connections).toBe(0);
+    const fresh = await a.send();
+    expect(fresh.status).toBe(202);
+    const next = (await fresh.json()) as { id: string };
+    expect(next.id).not.toBe(id);
+    expect(await a.row(next.id)).toMatchObject({ endpoint: { revision: 2, directory: "/changed" } });
+  } finally {
+    await a.close();
+  }
+});
+
+it("retries a stalled SFTP setup within its own deadline after SSH has authenticated", async () => {
+  const a = await setupDelivery();
+  const version = Promise.withResolvers<void>();
+  let negotiated = 0;
+  a.remote.state.beforeVersionReply = async () => {
+    negotiated++;
+    await version.promise;
+  };
+  try {
+    const id = await a.reserve(),
+      start = Date.now();
+    await sendReport(db, { spaceId: a.f.spaceId, sendId: id, signal: AbortSignal.timeout(14_000) });
+    expect(negotiated).toBe(1);
+    expect(Date.now() - start).toBeGreaterThanOrEqual(9800);
+    expect(Date.now() - start).toBeLessThan(13_500);
+    expect(await a.row(id)).toMatchObject({ state: "queued", attempts: 1 });
+    expect(a.remote.state.uploads).toBe(0);
+  } finally {
+    version.resolve();
+    await a.close();
+  }
+}, 25_000);
+
+it("keeps credential-shaped subsystem errors out of worker logs, history and audit", async () => {
+  const a = await setupDelivery();
+  const marker = crypto.randomUUID();
+  const transportError = new Error("SFTP password=" + marker);
+  const setup = spyOn(Client.prototype, "sftp").mockImplementation(function (this: Client, cb) {
+    cb(transportError, undefined!);
+    return this;
+  });
+  const records: string[] = [];
+  const sink = (log as unknown as { [pino.symbols.streamSym]: { write(line: string): boolean } })[pino.symbols.streamSym];
+  const output = spyOn(sink, "write").mockImplementation((line) => {
+    records.push(line);
+    return true;
+  });
+  const level = log.level;
+  try {
+    log.level = "trace";
+    log.info("observing delivery worker output");
+    const id = await a.reserve();
+    await a.run(id);
+    expect(setup).toHaveBeenCalledTimes(1);
+    const s = await a.row(id);
+    expect(s.state).toBe("queued");
+    const auditRows = await db.select().from(activity).where(eq(activity.targetId, id));
+    expect(records.join("")).toContain("observing delivery worker output");
+    expect(records.join("") + JSON.stringify([s, auditRows])).not.toContain(marker);
+  } finally {
+    log.level = level;
+    output.mockRestore();
+    setup.mockRestore();
     await a.close();
   }
 });

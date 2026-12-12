@@ -1,13 +1,13 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { SavedViewsMenu } from "@/components/saved-views-menu";
 import { ColumnsMenu, Toolbar, ConfirmActionDialog, DataTable, Notice, Panel, StatusChip, type Column } from "@starterkit/ui/ds";
 import { formatDateTime } from "@starterkit/ui/lib/format";
 import { Button } from "@starterkit/ui/ui/button";
 import { FileIcon } from "@starterkit/ui/ui/icons";
-import type { ReportFileDto, ReportSendDto } from "@starterkit/shared/contracts/reports";
+import type { ReportDestinationChoice, ReportFileDto, ReportSendDto } from "@starterkit/shared/contracts/reports";
 import { api, errorText } from "@/lib/client/api";
 import { useTableQuery } from "@/lib/client/use-table-query";
 import { statusChip } from "@/lib/shared/categories";
@@ -20,17 +20,20 @@ export function SendsPanel({ space, file }: { space: string; file: ReportFileDto
   const client = useQueryClient();
   const [send, setSend] = useState<ReportSendDto | "new" | null>(null);
   const [check, setCheck] = useState<ReportSendDto | null>(null);
-  const keys = useRef(new Map<string, string>());
   const t = useTableQuery<ReportSendDto, Record<string, never>>(reportSends(space, file.id), true, (rows) =>
     rows.some((r) => r.state === "queued" || r.state === "sending" || r.checking) ? 1500 : false
   );
   const root = reportRoot(space);
-  async function confirm(destinationId: string) {
-    const idempotencyKey = keys.current.get(destinationId) ?? crypto.randomUUID();
-    keys.current.set(destinationId, idempotencyKey);
-    await api(root + "/files/" + file.id + "/send", { method: "POST", body: JSON.stringify({ destinationId, idempotencyKey }) });
-    keys.current.delete(destinationId);
-    await client.invalidateQueries({ queryKey: REPORTS_KEY });
+  async function confirm(destination: ReportDestinationChoice, idempotencyKey: string) {
+    try {
+      await api(root + "/files/" + file.id + "/send", {
+        method: "POST",
+        body: JSON.stringify({ destinationId: destination.id, destinationRevision: destination.revision, idempotencyKey }),
+      });
+    } finally {
+      // A lost HTTP response can still have committed a reservation.
+      await client.invalidateQueries({ queryKey: REPORTS_KEY });
+    }
   }
   if (accessLost(t.query.error)) return <Notice tone="warn">Delivery access is unavailable.</Notice>;
   const columns: Column<ReportSendDto>[] = [

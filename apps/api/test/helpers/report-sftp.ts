@@ -43,6 +43,7 @@ export async function localSftp() {
     acknowledgedClose: false,
     linkedAfterClose: false,
     connections: 0,
+    beforeVersionReply: undefined as (() => Promise<void>) | undefined,
     beforeCloseReply: undefined as (() => Promise<void>) | undefined,
   };
   const clients = new Set<Connection>();
@@ -100,6 +101,7 @@ export async function localSftp() {
             child.stdout.on(
               "data",
               frames(async (packet) => {
+                if (packet[4] === 2) await state.beforeVersionReply?.();
                 if (packet[4] === 2 && state.mode === "unsupported") {
                   const version = Buffer.from(packet.subarray(0, 9));
                   version.writeUInt32BE(5);

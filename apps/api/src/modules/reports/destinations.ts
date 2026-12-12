@@ -18,14 +18,14 @@ import { reportDestinations as dest, type Endpoint } from "./schema";
 type Destination = typeof dest.$inferSelect;
 export const deliveryScope = <T>(ctx: Ctx, run: (tx: InTx) => Promise<T>) =>
   withSpace({ spaceIds: [ctx.space!.id], userId: ctx.user.id }, run);
-type Address = Omit<Endpoint, "accountBinding">;
+type Address = Omit<Endpoint, "accountBinding" | "revision">;
 function address(d: Address): Address {
   const { name, host, port, directory, fingerprint } = d;
   return { name, host, port, directory, fingerprint };
 }
 // Bind the original remote account without copying a credential into the send history.
 export function snapshot(d: Destination): Endpoint {
-  return { ...address(d), accountBinding: hashToken(d.username).toString("hex") };
+  return { ...address(d), revision: d.revision, accountBinding: hashToken(d.username).toString("hex") };
 }
 const sameAddress = (a: Address, b: Address) =>
   a.host === b.host && a.port === b.port && a.directory === b.directory && a.fingerprint === b.fingerprint;
@@ -65,6 +65,7 @@ export function destinationPage(ctx: Ctx, q: ReportDestinationListQuery, manage:
     const where = and(
       eq(dest.spaceId, ctx.space!.id),
       eq(dest.deleted, false),
+      q.destinationId ? eq(dest.id, q.destinationId) : undefined,
       q.q ? ilike(dest.name, "%" + likeEscape(q.q) + "%") : undefined
     );
     return pageQuery({
@@ -73,7 +74,7 @@ export function destinationPage(ctx: Ctx, q: ReportDestinationListQuery, manage:
       orderBy: sortSql(q.sort, { name: dest.name }, "name", dest.id),
       query: q,
       on: tx,
-      map: (d) => (manage ? dto(d) : { id: d.id, name: d.name }),
+      map: (d) => (manage ? dto(d) : { id: d.id, name: d.name, revision: d.revision, host: d.host, port: d.port, directory: d.directory }),
     });
   });
 }

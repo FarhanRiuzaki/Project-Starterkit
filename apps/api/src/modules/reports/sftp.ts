@@ -28,9 +28,15 @@ export async function withSftp<T>(
   const abort = () => client.destroy();
   signal.addEventListener("abort", abort, { once: true });
   let hostRejected = false;
+  let setupDeadline: ReturnType<typeof setTimeout> | undefined;
   try {
     const sftp = await new Promise<SFTPWrapper>((resolve, reject) => {
       const unavailable = () => reject(new TransportUnavailable());
+      // SSH readyTimeout ends at authentication; the SFTP version exchange also has to complete.
+      setupDeadline = setTimeout(() => {
+        unavailable();
+        client.destroy();
+      }, 10_000);
       client
         .on("error", (err: Error & { level?: string }) => {
           if (hostRejected || err.level === "client-authentication")
@@ -50,6 +56,7 @@ export async function withSftp<T>(
         },
       });
     });
+    clearTimeout(setupDeadline);
     const closed = new AbortController();
     const connected = AbortSignal.any([signal, closed.signal]);
     const disconnected = new Promise<never>((_, reject) => {
@@ -69,6 +76,7 @@ export async function withSftp<T>(
       })(),
     ]);
   } finally {
+    clearTimeout(setupDeadline);
     signal.removeEventListener("abort", abort);
     client.destroy();
   }
@@ -84,10 +92,10 @@ export async function upload(
 ) {
   const temp = posix.join(s.endpoint.directory, ".report-" + s.attempt + ".part");
   const source = await openArtifact(file);
-  let owned = false;
+  let cleanupSafe = false;
   try {
     const handle = await reply<Buffer>((cb) => sftp.open(temp, "wx", 0o600, cb));
-    owned = true;
+    cleanupSafe = true;
     const reader = source.stream().getReader(),
       hash = createHash("sha256");
     let offset = 0;
@@ -108,20 +116,27 @@ export async function upload(
     if (offset !== s.bytes || hash.digest("hex") !== s.checksum) throw new DeliveryRefused("The generated file failed its checksum check.");
     await beforePublish();
     signal.throwIfAborted();
+    // After the request might have left the client, preserve evidence until ACK commits.
+    cleanupSafe = false;
     try {
       await ack((cb) => sftp.ext_openssh_hardlink(temp, remotePath(s), cb));
     } catch (error) {
-      if (error instanceof Error && error.message === "Server does not support this extended request")
+      if (error instanceof Error && error.message === "Server does not support this extended request") {
+        cleanupSafe = true;
         throw new DeliveryRefused("This server must support the OpenSSH hardlink extension.");
+      }
       const code = (error as NodeJS.ErrnoException).code;
-      if (typeof code === "number" && [2, 3, 4, 8, 11].includes(code))
+      if (typeof code === "number" && [2, 3, 4, 8, 11].includes(code)) {
+        cleanupSafe = true;
         throw new DeliveryRefused("The server refused publication. Check the filename, directory permissions and hardlink support.");
+      }
       throw error;
     }
     await published();
+    cleanupSafe = true;
   } finally {
     await source.close();
-    if (owned && !signal.aborted) await ack((cb) => sftp.unlink(temp, cb)).catch(() => undefined);
+    if (cleanupSafe && !signal.aborted) await ack((cb) => sftp.unlink(temp, cb)).catch(() => undefined);
   }
 }
 export async function matchingRemote(sftp: SFTPWrapper, s: SendRow, signal: AbortSignal) {

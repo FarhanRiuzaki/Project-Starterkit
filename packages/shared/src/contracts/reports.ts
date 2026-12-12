@@ -110,11 +110,12 @@ export const UpdateReportDestinationBody = endpoint.extend({ username: username.
 export type UpdateReportDestinationBody = z.infer<typeof UpdateReportDestinationBody>;
 export const ReportDestinationDto = endpoint.extend({ id: z.uuid(), revision: z.int().positive() });
 export type ReportDestinationDto = z.infer<typeof ReportDestinationDto>;
-export const ReportDestinationChoice = z.object({ id: z.uuid(), name: label });
+export const ReportDestinationChoice = endpoint.pick({ name: true, host: true, port: true, directory: true })
+  .extend({ id: z.uuid(), revision: z.int().positive() });
 export type ReportDestinationChoice = z.infer<typeof ReportDestinationChoice>;
-export const ReportDestinationListQuery = ListQuery.extend({ sort: sortParam(["name"] as const) });
+export const ReportDestinationListQuery = ListQuery.extend({ destinationId: z.uuid().optional(), sort: sortParam(["name"] as const) });
 export type ReportDestinationListQuery = z.infer<typeof ReportDestinationListQuery>;
-export const SendReportBody = z.strictObject({ destinationId: z.uuid(), idempotencyKey: z.string().trim().min(1).max(128) });
+export const SendReportBody = z.strictObject({ destinationId: z.uuid(), destinationRevision: z.int().positive(), idempotencyKey: z.string().trim().min(1).max(128) });
 export type SendReportBody = z.infer<typeof SendReportBody>;
 const sendState = z.enum(["queued", "sending", "sent", "failed", "unknown"]);
 export const ReportSendListQuery = ListQuery.extend({ sort: sortParam(["createdAt","state"] as const), fileId: z.uuid().optional(), state: sendState.optional() });

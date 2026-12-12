@@ -1,4 +1,4 @@
-import { and, eq, ilike, isNull } from "drizzle-orm";
+import { and, eq, ilike, inArray, isNull, or } from "drizzle-orm";
 import type { ReportSendDto, ReportSendListQuery, SendReportBody } from "@starterkit/shared/contracts/reports";
 import type { InTx } from "../../kernel/db";
 import { ApiError, notFound } from "../../kernel/errors";
@@ -34,6 +34,7 @@ export async function deliveryAccess(tx: InTx, scope: DatasetScope) {
 }
 export async function sendInputs(tx: InTx, s: SendRow) {
   const scope = { userId: s.actorId, spaceId: s.spaceId };
+  if (s.state === "sending" && !s.endpoint.revision) throw new ApiError("invalid_state", "Confirm the current destination before sending.");
   await activeSpace(tx, s.spaceId);
   await deliveryAccess(tx, scope);
   const file = readyArtifact(await fileForScope(tx, scope, s.fileId, "report.download"));
@@ -62,17 +63,20 @@ export function createSend(ctx: Ctx, fileId: string, input: SendReportBody) {
     await deliveryAccess(tx, scope);
     if (!locked) throw notFound("report file");
     const file = readyArtifact(await fileForScope(tx, scope, fileId, "report.download"));
-    const destination = await destinationRow(tx, scope.spaceId, input.destinationId);
-    allowHost(destination.host);
     const key = and(eq(sends.spaceId, scope.spaceId), eq(sends.actorId, scope.userId), eq(sends.idempotencyKey, input.idempotencyKey));
     const replay = async () => {
       const [s] = await tx.select().from(sends).where(key);
-      if (s && (s.fileId !== fileId || s.destinationId !== input.destinationId)) throw new ApiError("duplicate");
+      if (s && (s.fileId !== fileId || s.destinationId !== input.destinationId || s.endpoint.revision !== input.destinationRevision))
+        throw new ApiError("duplicate");
       return s;
     };
     const previous = await replay();
     if (previous) return sendDto(previous);
-    const [uncertain] = await tx
+    const destination = await destinationRow(tx, scope.spaceId, input.destinationId);
+    allowHost(destination.host);
+    if (destination.revision !== input.destinationRevision)
+      throw new ApiError("invalid_state", "The destination changed. Select its current settings and confirm again.");
+    const [outstanding] = await tx
       .select(one)
       .from(sends)
       .where(
@@ -80,12 +84,12 @@ export function createSend(ctx: Ctx, fileId: string, input: SendReportBody) {
           eq(sends.spaceId, scope.spaceId),
           eq(sends.fileId, fileId),
           eq(sends.destinationId, destination.id),
-          eq(sends.state, "unknown"),
-          isNull(sends.checkedAt)
+          or(inArray(sends.state, ["queued", "sending"]), and(eq(sends.state, "unknown"), isNull(sends.checkedAt)))
         )
       )
       .limit(1);
-    if (uncertain) throw new ApiError("invalid_state", "Check the uncertain delivery before sending again.");
+    if (outstanding)
+      throw new ApiError("invalid_state", "Wait for the outstanding delivery or check its uncertain result before sending again.");
     const [s] = await tx
       .insert(sends)
       .values({

@@ -7,7 +7,8 @@ import { axeSerious, csrfOf, expectNoHorizontalScroll } from "./helpers";
 test.use({ storageState: AUTH_STATE, reducedMotion: "reduce" });
 test("confirms a manual delivery, checks a lost reply and confirms a new send", async ({ page }, info) => {
   test.setTimeout(90_000);
-  const remote = await localSftp();
+  const remote = await localSftp(),
+    nextRemote = await localSftp();
   try {
     remote.state.mode = "loseReply";
     if (info.project.name === "mobile") await page.setViewportSize({ width: 360, height: 800 });
@@ -21,12 +22,12 @@ test("confirms a manual delivery, checks a lost reply and confirms a new send", 
       name = "Loopback " + info.project.name;
     for (const [label, value] of [
       ["Destination name", name],
-      ["Hostname", remote.input.host],
-      ["Port", String(remote.input.port)],
-      ["Remote directory", remote.input.directory],
-      ["Username", remote.input.username],
-      ["SHA-256 host key", remote.input.fingerprint],
-      ["Password", remote.input.password],
+      ["Hostname", nextRemote.input.host],
+      ["Port", String(nextRemote.input.port)],
+      ["Remote directory", nextRemote.input.directory],
+      ["Username", nextRemote.input.username],
+      ["SHA-256 host key", nextRemote.input.fingerprint],
+      ["Password", nextRemote.input.password],
     ]) {
       await dialog
         .locator("input")
@@ -38,6 +39,12 @@ test("confirms a manual delivery, checks a lost reply and confirms a new send", 
     await expect(page.getByText(name, { exact: true }).first()).toBeVisible();
     await expectNoHorizontalScroll(page);
     const headers = { "x-csrf-token": await csrfOf(page) };
+    const destinations = base + "/destinations";
+    const { items: choices } = await (await page.request.get(destinations + "?q=" + encodeURIComponent(name))).json();
+    const current = choices.find((d: { name: string }) => d.name === name);
+    const duplicate = await page.request.post(destinations, { headers, data: { ...nextRemote.input, name } });
+    expect(duplicate.status()).toBe(201);
+    const duplicateId = (await duplicate.json()).id;
     const templates = await (await page.request.get(base + "/templates")).json();
     const template = templates.items.find((t: { name: string }) => t.name === "Space roster");
     const result = await page.request.post(base + "/files", {
@@ -49,17 +56,71 @@ test("confirms a manual delivery, checks a lost reply and confirms a new send", 
     await expect
       .poll(async () => (await (await page.request.get(base + "/files/" + file.id)).json()).state, { timeout: 30000 })
       .toBe("ready");
-    await page.goto(root + "/files/" + file.id);
-    await page.getByRole("button", { name: "Send file", exact: true }).click();
+    const filePath = root + "/files/" + file.id;
+    expect(filePath).toHaveLength(95);
+    await page.goto(filePath + "?sort=state");
+    const viewName = "Delivery status";
+    await page.getByRole("button", { name: "Views", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Save view as…" }).click();
+    const view = page.getByRole("dialog", { name: "Save view" });
+    await view.getByLabel("Name", { exact: true }).fill(viewName);
+    await view.getByRole("button", { name: "Save view" }).click();
+    await expect(view).toHaveCount(0);
+    await page.goto(filePath);
+    await page.getByRole("button", { name: "Views", exact: true }).click();
+    await page.getByRole("menuitemradio", { name: viewName }).click();
+    await expect(page).toHaveURL((url) => url.pathname === filePath && url.searchParams.get("sort") === "state");
+
+    const open = page.getByRole("button", { name: "Send file", exact: true });
     const confirm = page.getByRole("dialog", { name: "Send this file?" });
-    await confirm.getByLabel("Destination", { exact: true }).selectOption({ label: name });
-    await confirm.getByRole("button", { name: "Cancel" }).click();
+    const choice = confirm.getByLabel("Destination", { exact: true });
+    const submit = confirm.getByRole("button", { name: "Confirm send" });
     const sends = async () => (await (await page.request.get(base + "/sends?fileId=" + file.id)).json()).items;
+    await open.click();
+    for (const id of [current.id, duplicateId]) {
+      const label = await choice.locator('option[value="' + id + '"]').textContent();
+      expect(label).toContain(name);
+      expect(label).toContain(id);
+      expect(label).toContain(nextRemote.input.directory);
+    }
+    await choice.selectOption(current.id);
+    await confirm.getByRole("button", { name: "Cancel" }).click();
     expect(await sends()).toHaveLength(0);
     expect(remote.state.uploads).toBe(0);
-    await page.getByRole("button", { name: "Send file", exact: true }).click();
-    await confirm.getByLabel("Destination", { exact: true }).selectOption({ label: name });
-    await confirm.getByRole("button", { name: "Confirm send" }).click();
+    expect((await page.request.delete(destinations + "/" + duplicateId, { headers })).ok()).toBe(true);
+
+    await open.click();
+    await choice.selectOption(current.id);
+    const update = (revision: number, input: typeof remote.input, name: string) =>
+      page.request.patch(destinations + "/" + current.id, { headers, data: { ...input, name, revision } });
+    expect((await update(1, remote.input, name)).ok()).toBe(true);
+    await submit.click();
+    await expect(confirm.getByText(/destination changed/i)).toBeVisible();
+    await expect(submit).toBeDisabled();
+    expect(nextRemote.state.uploads).toBe(0);
+    expect(remote.state.uploads).toBe(0);
+    expect(await sends()).toHaveLength(0);
+    await choice.selectOption(current.id);
+    await expect(confirm.getByText(/Revision 2/)).toContainText(remote.input.directory);
+
+    const sendUrl = base + "/files/" + file.id + "/send";
+    const lost: { key: string; id: string; status: number }[] = [];
+    await page.route("**" + sendUrl, async (route) => {
+      const result = await route.fetch();
+      lost.push({ key: route.request().postDataJSON().idempotencyKey, id: (await result.json()).id, status: result.status() });
+      await route.abort("failed");
+    });
+    for (const count of [1, 2]) {
+      await submit.click();
+      await expect.poll(() => lost.length).toBe(count);
+      await expect(confirm.getByText(/server can't be reached/i)).toBeVisible();
+      await expect(submit).toBeEnabled();
+    }
+    expect(lost[0]!.status).toBe(202);
+    expect(lost[0]).toEqual(lost[1]);
+    await page.unroute("**" + sendUrl);
+    await confirm.getByRole("button", { name: "Cancel" }).click();
+    expect(await sends()).toHaveLength(1);
     const check = page.getByRole("button", { name: "Check delivery", exact: true }).filter({ visible: true });
     await expect(check).toBeVisible({ timeout: 30000 });
     const metadata = await (await page.request.get(base + "/files/" + file.id)).json();
@@ -76,25 +137,49 @@ test("confirms a manual delivery, checks a lost reply and confirms a new send", 
     expect(remote.state.uploads).toBe(1);
     await expectNoHorizontalScroll(page);
     expect(await axeSerious(page)).toEqual([]);
+    const moved = name + " recipient B";
+    expect((await update(2, nextRemote.input, moved)).ok()).toBe(true);
     await again.click();
-    await page.getByRole("button", { name: "Confirm send" }).click();
-    await expect
-      .poll(async () => (await sends()).map((s: { state: string }) => s.state), { timeout: 30000 })
-      .toEqual(["failed", "unknown"]);
-    expect(remote.state.links).toBe(2);
+    const reconfirm = page.getByRole("dialog", { name: "Send this file again?" });
+    const sendAgain = reconfirm.getByRole("button", { name: "Confirm send" });
+    await expect(sendAgain).toBeDisabled();
+    const freshChoice = reconfirm.getByLabel("Destination", { exact: true });
+    await freshChoice.selectOption(current.id);
+    await expect(reconfirm.getByText(moved, { exact: true }).filter({ visible: true }).first()).toBeVisible();
+    await expect(reconfirm.getByText(/Revision 3/)).toContainText(nextRemote.input.directory);
+    expect(nextRemote.state.uploads).toBe(0);
+    const request = page.waitForRequest((r) => new URL(r.url()).pathname === sendUrl && r.method() === "POST");
+    await sendAgain.click();
+    const input = (await request).postDataJSON();
+    expect(input.idempotencyKey).not.toBe(lost[0]!.key);
+    expect(input.destinationRevision).toBe(3);
+    await expect.poll(async () => (await sends()).map((s: { state: string }) => s.state), { timeout: 30000 }).toEqual(["sent", "unknown"]);
+    expect(remote.state.links).toBe(1);
+    expect(nextRemote.state.links).toBe(1);
+    expect(
+      createHash("sha256")
+        .update(await nextRemote.read(metadata.filename))
+        .digest("hex")
+    ).toBe(metadata.checksum);
     await page.goto(root + "/destinations");
-    await page.getByRole("button",{name:"Actions for "+name}).filter({visible:true}).click();
-    await page.getByRole("menuitem",{name:"Edit destination"}).click();
-    const edit = page.getByRole("dialog",{name:"Edit destination"});
+    await page
+      .getByRole("button", { name: "Actions for " + moved })
+      .filter({ visible: true })
+      .click();
+    await page.getByRole("menuitem", { name: "Edit destination" }).click();
+    const edit = page.getByRole("dialog", { name: "Edit destination" });
     await expect(edit.getByLabel("Username")).toHaveValue("");
     await expect(edit.locator('input[name="password"]')).toHaveValue("");
-    await edit.getByLabel("Destination name").fill(name+" updated");
-    await edit.getByRole("button",{name:"Save destination"}).click();
-    await page.getByRole("button",{name:"Actions for "+name+" updated"}).filter({visible:true}).click();
-    await page.getByRole("menuitem",{name:"Delete destination"}).click();
-    await page.getByRole("dialog",{name:"Delete destination?"}).getByRole("button",{name:"Delete destination"}).click();
-    await expect(page.getByText(name+" updated",{exact:true})).toHaveCount(0);
+    await edit.getByLabel("Destination name").fill(name + " updated");
+    await edit.getByRole("button", { name: "Save destination" }).click();
+    await page
+      .getByRole("button", { name: "Actions for " + name + " updated" })
+      .filter({ visible: true })
+      .click();
+    await page.getByRole("menuitem", { name: "Delete destination" }).click();
+    await page.getByRole("dialog", { name: "Delete destination?" }).getByRole("button", { name: "Delete destination" }).click();
+    await expect(page.getByText(name + " updated", { exact: true })).toHaveCount(0);
   } finally {
-    await remote.close();
+    await Promise.all([remote.close(), nextRemote.close()]);
   }
 });

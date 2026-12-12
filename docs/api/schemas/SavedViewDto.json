@@ -7,8 +7,18 @@
       "type": "string"
     },
     "path": {
-      "type": "string",
-      "pattern": "^\\/[a-z][a-z0-9/-]{0,79}$"
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^\\/[a-z][a-z0-9/-]{0,79}$"
+        },
+        {
+          "type": "string",
+          "minLength": 95,
+          "maxLength": 95,
+          "pattern": "^\\/spaces\\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\/reports\\/files\\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        }
+      ]
     },
     "name": {
       "type": "string"
