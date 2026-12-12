@@ -13,6 +13,7 @@ const COPY: Partial<Record<ErrorCode, string>> = {
   not_found: "This page doesn't exist or was deleted.",
   bad_request: "A request parameter has an unsupported value.",
   account_inactive: "This account is inactive. Ask an administrator to reactivate it.",
+  unavailable: "This report action is temporarily unavailable. Try again later.",
   internal: INTERNAL,
   // protection rules (PROTECTED in the web)
   self_action: "You can't do this to your own account. Ask another administrator.",

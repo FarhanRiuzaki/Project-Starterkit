@@ -23,6 +23,7 @@ function failure(env: Record<string, string | undefined>): string {
 describe("loadConfig", () => {
   it("applies the defaults", () => {
     const c = loadConfig(base);
+    expect(c.REPORT_ROOT).toBeUndefined();
     expect(c).toMatchObject({
       NODE_ENV: "development", API_HOST: "127.0.0.1", API_PORT: 4000, MIGRATION_DATABASE_URL: base.DATABASE_URL,
       DB_POOL_MAX: 10, SESSION_TTL_HOURS: 12, SESSION_IDLE_MINUTES: 120, APP_URL: "http://localhost:3000",

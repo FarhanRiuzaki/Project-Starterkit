@@ -1,5 +1,5 @@
 import { expect, it } from "bun:test";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { db } from "../../../../kernel/db";
@@ -60,7 +60,7 @@ it("rejects path substitution, expires artifacts and removes staged rows and orp
     const { purgeReportFiles } = await import("../../retention");
     expect((await purgeReportFiles(db, future)).removed).toBeGreaterThan(0);
     expect((await call("GET", url, { token: f.token })).status).toBe(404);
-    expect(await readdir(f.root)).toEqual([]);
+    expect(await readdir(f.root)).toEqual([".report-volume"]);
     expect(await withSpace(scope, tx => tx.select().from(reportWorkRows))).toHaveLength(0);
   } finally { await f.cleanup(); }
 });
@@ -87,5 +87,92 @@ it("checks ownership, scoped provider policy and current membership on protected
     const other = Bun.randomUUIDv7();
     await db.insert(spaces).values({ id: other, name: "Other", code: "other" });
     expect((await call("GET", url.replace(f.spaceId, other), { token: superadmin })).status).toBe(404);
+  } finally { await f.cleanup(); }
+});
+
+it("refuses new jobs during a worker outage, replays admitted work and serves its ready bytes", async () => {
+  const f = await fileFixture();
+  const origin = process.env.REPORT_WORKER_ORIGIN;
+  try {
+    await f.activate();
+    const first = await f.request();
+    expect(first.status).toBe(202);
+    const { id } = await first.json() as { id: string };
+    await makeReport(db, { spaceId: f.spaceId, fileId: id });
+    process.env.REPORT_WORKER_ORIGIN = "http://127.0.0.1:1";
+    const unavailable = await f.request({ ...f.input, idempotencyKey: Bun.randomUUIDv7() });
+    expect(unavailable.status).toBe(503);
+    expect(await unavailable.json()).toMatchObject({ error: { code: "unavailable" } });
+    expect(await (await f.request()).json()).toMatchObject({ id, state: "ready" });
+    const response = await call("GET", f.base + "/files/" + id + "/download", { token: f.token });
+    expect(response.status).toBe(200);
+    expect((await response.arrayBuffer()).byteLength).toBeGreaterThan(0);
+    expect(await (await call("GET", f.base + "/files", { token: f.token })).json()).toMatchObject({ total: 1 });
+  } finally {
+    if (origin === undefined) delete process.env.REPORT_WORKER_ORIGIN; else process.env.REPORT_WORKER_ORIGIN = origin;
+    await f.cleanup();
+  }
+});
+
+it("keeps retained metadata and bytes across a missing volume and refuses a different worker volume", async () => {
+  const f = await fileFixture();
+  try {
+    await f.activate();
+    const { id } = await (await f.request()).json() as { id: string };
+    await makeReport(db, { spaceId: f.spaceId, fileId: id });
+    const url = f.base + "/files/" + id + "/download";
+    const next = { ...f.input, idempotencyKey: Bun.randomUUIDv7() };
+    f.workerHealth.storage = crypto.randomUUID();
+    expect((await f.request(next)).status).toBe(503);
+    process.env.REPORT_ROOT = f.root + "/missing";
+    const download = await call("GET", url, { token: f.token });
+    expect(download.status).toBe(503);
+    const { purgeReportFiles } = await import("../../retention");
+    expect(await purgeReportFiles(db, new Date(Date.now() + 8 * 86400000))).toEqual({ removed: 0 });
+    process.env.REPORT_ROOT = f.root;
+    const restored = await call("GET", url, { token: f.token });
+    expect(restored.status).toBe(200); await restored.body?.cancel();
+  } finally { await f.cleanup(); }
+});
+
+it("finds captured names in historical and new JSONB rows without changing requester visibility", async () => {
+  const f = await fileFixture();
+  try {
+    await f.activate();
+    const { id } = await (await f.request()).json() as { id: string };
+    const scope = { spaceIds: [f.spaceId], userId: null };
+    const store = () => withSpace(scope, tx => tx.select({
+      shape: sql<string>`jsonb_typeof(${reportFiles.policyContext})`,
+      context: reportFiles.policyContext, snapshot: reportFiles.versionSnapshot,
+    }).from(reportFiles).where(eq(reportFiles.id, id)));
+    const [before] = await store();
+    const lookup = (token: string) => call("GET", f.base + "/files?q=oste", { token }).then(r => r.json());
+    expect(await lookup(f.token)).toMatchObject({ total: 1, items: [{ id }] });
+    expect(before?.shape).toBe("object");
+    await withSpace(scope, tx => tx.update(reportFiles).set({
+      policyContext: sql`to_jsonb(${reportFiles.policyContext}::text)`,
+      versionSnapshot: sql`to_jsonb(${reportFiles.versionSnapshot}::text)`,
+    }).where(eq(reportFiles.id, id)));
+    const [historical] = await store();
+    expect(historical).toEqual({ ...before!, shape: "string" });
+    expect(await lookup(f.token)).toMatchObject({ total: 1, items: [{ id }] });
+    expect(await lookup(f.admin)).toMatchObject({ total: 0, items: [] });
+    expect(await (await f.request()).json()).toMatchObject({ id });
+    await makeReport(db, { spaceId: f.spaceId, fileId: id });
+    expect(await (await call("GET", f.base + "/files/" + id, { token: f.token })).json()).toMatchObject({ id, state: "ready" });
+  } finally { await f.cleanup(); }
+});
+
+it("keeps draft previews and editing available while refusing a sample without a renderer", async () => {
+  const f = await fileFixture();
+  try {
+    f.workerHealth.generate = false;
+    const save = await call("PATCH", f.versionRoute, { token: f.token, body: { spec: f.spec, revision: 1 } });
+    expect(save.status).toBe(200);
+    const { revision } = await save.json() as { revision: number };
+    expect((await call("POST", f.versionRoute + "/preview", { token: f.token, body: { revision } })).status).toBe(200);
+    const sample = await call("POST", f.versionRoute + "/sample", { token: f.token, body: { revision, masking: "masked", idempotencyKey: crypto.randomUUID() } });
+    expect(sample.status).toBe(503);
+    expect(await (await call("GET", f.base + "/files", { token: f.token })).json()).toMatchObject({ total: 0 });
   } finally { await f.cleanup(); }
 });

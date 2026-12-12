@@ -8,6 +8,7 @@ import { recordActivity } from "../audit";
 import { currentMutationActor, type Ctx } from "../auth";
 import { activeSpace, allowHost, deliveryScope, destinationRow, sameEndpoint, snapshot } from "./destinations";
 import { fileForScope, readyArtifact, reportAccess, scopeOf } from "./file-access";
+import { reportActionAvailable } from "./readiness";
 import { visibleFileRows } from "./files";
 import type { DatasetScope } from "./registry";
 import { reportFiles as files, reportSends as sends } from "./schema";
@@ -50,7 +51,8 @@ export async function sendInputs(tx: InTx, s: SendRow) {
   return { file, destination };
 }
 export const sendTarget = (id: string) => ({ type: "report_send", id, label: "Report delivery" });
-export function createSend(ctx: Ctx, fileId: string, input: SendReportBody) {
+export async function createSend(ctx: Ctx, fileId: string, input: SendReportBody) {
+  const available = await reportActionAvailable("deliver");
   return deliveryScope(ctx, async (tx) => {
     const scope = scopeOf(ctx);
     const [locked] = await tx
@@ -90,6 +92,7 @@ export function createSend(ctx: Ctx, fileId: string, input: SendReportBody) {
       .limit(1);
     if (outstanding)
       throw new ApiError("invalid_state", "Wait for the outstanding delivery or check its uncertain result before sending again.");
+    if (!available) throw new ApiError("unavailable");
     const [s] = await tx
       .insert(sends)
       .values({
@@ -141,7 +144,8 @@ export function sendPage(ctx: Ctx, q: ReportSendListQuery) {
     });
   });
 }
-export function checkDelivery(ctx: Ctx, id: string) {
+export async function checkDelivery(ctx: Ctx, id: string) {
+  const available = await reportActionAvailable("checkDelivery");
   return deliveryScope(ctx, async (tx) => {
     const scope = scopeOf(ctx);
     const [s] = await tx
@@ -155,6 +159,7 @@ export function checkDelivery(ctx: Ctx, id: string) {
     await sendInputs(tx, s);
     if (s.state !== "unknown") throw new ApiError("invalid_state", "Only uncertain deliveries can be checked.");
     if (s.checkId) return sendDto(s);
+    if (!available) throw new ApiError("unavailable");
     const checkId = Bun.randomUUIDv7();
     await tx.update(sends).set({ checkId, dueAt: new Date() }).where(eq(sends.id, id));
     await enqueue(QUEUES.reportSend, { spaceId: s.spaceId, sendId: id, checkId }, { key: checkId, tx });

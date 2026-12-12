@@ -33,8 +33,11 @@ services:
   migrate:
     build: { context: ., dockerfile: apps/api/Dockerfile }
     image: starterkit-api:local
-    command: ["sh", "-c", "bun run db:migrate && bun run db:seed"]
+    volumes:
+      - reportdata:/var/lib/starterkit/reports
+    command: ["sh", "-c", "(if mountpoint -q /var/lib/starterkit/reports; then bun src/modules/reports/volume.ts || true; fi) && bun run db:migrate && bun run db:seed"]
     environment:
+      REPORT_ROOT: ${REPORT_ROOT-/var/lib/starterkit/reports}
       MIGRATION_DATABASE_URL: ${MIGRATION_DATABASE_URL:?set in .env.compose}
       APP_DB_ROLE: starterkit_app
       DATABASE_URL: ${DATABASE_URL:?set in .env.compose}
@@ -53,7 +56,9 @@ services:
     image: starterkit-api:local
     environment:
       DATABASE_URL: ${DATABASE_URL:?set in .env.compose}
+      REPORT_WORKER_ORIGIN: http://worker:4100
       INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:?set in .env.compose}
+      REPORT_ROOT: ${REPORT_ROOT-/var/lib/starterkit/reports}
       REPORT_SFTP_ALLOWED_HOSTS: ${REPORT_SFTP_ALLOWED_HOSTS:-}
       DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:?set in .env.compose}
       MAIL_TRANSPORT: ${MAIL_TRANSPORT:-smtp}
@@ -86,6 +91,7 @@ services:
     command: ["bun", "src/worker.ts"]
     environment:
       DATABASE_URL: ${DATABASE_URL:?set in .env.compose}
+      REPORT_ROOT: ${REPORT_ROOT-/var/lib/starterkit/reports}
       REPORT_SFTP_ALLOWED_HOSTS: ${REPORT_SFTP_ALLOWED_HOSTS:-}
       DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:?set in .env.compose}
       API_HOST: 0.0.0.0

@@ -11,7 +11,8 @@ const Fields = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   API_HOST: z.string().default("127.0.0.1"),
   REPORT_SFTP_ALLOWED_HOSTS: z.string().default("").transform(s => s.toLowerCase().split(",").map(h => h.trim()).filter(Boolean)),
-  REPORT_ROOT: z.string().min(1).default(".report-files"),
+  REPORT_ROOT: z.string().optional(),
+  REPORT_WORKER_ORIGIN: z.string().optional(),
   REPORT_CHROMIUM_PATH: z.string().min(1).optional(),
   API_PORT: int(1, 65535, 4000),
   DATABASE_URL: z.string(),
@@ -75,7 +76,7 @@ const WorkerFields = Fields.pick({
   DATABASE_URL: true, JOBS_POOL_MAX: true, API_HOST: true, WORKER_DB_POOL_MAX: true, JOB_STATEMENT_TIMEOUT_MS: true, WORKER_HEALTH_PORT: true,
 });
 /** The key of encryptSecret/decryptSecret (kernel/crypto.ts), read alone so the worker decrypts without the API's secrets. */
-const ReportFields = Fields.pick({ REPORT_SFTP_ALLOWED_HOSTS: true, REPORT_ROOT: true, REPORT_CHROMIUM_PATH: true });
+const ReportFields = Fields.pick({ REPORT_SFTP_ALLOWED_HOSTS: true, REPORT_ROOT: true, REPORT_CHROMIUM_PATH: true, REPORT_WORKER_ORIGIN: true });
 export const reportConfig = () => loadPicked(ReportFields, process.env);
 const KeyFields = Fields.pick({ DATA_ENCRYPTION_KEY: true });
 

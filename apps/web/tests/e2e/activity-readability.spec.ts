@@ -99,7 +99,7 @@ for (const width of [360, 390, 834, 1440]) for (const colorScheme of ["light", "
       expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
       await page.screenshot({ path: path.join(SCRATCH, `batch-a-audit-${width}-${colorScheme}-${index}.png`), animations: "disabled", scale: "css" });
       if (index === 1) {
-        await dialog.getByText("legacy_".repeat(20), { exact: true }).scrollIntoViewIfNeeded();
+        await dialog.getByText("Legacy" + " legacy".repeat(19), { exact: true }).scrollIntoViewIfNeeded();
         await page.screenshot({ path: path.join(SCRATCH, `batch-a-audit-${width}-${colorScheme}-long-values.png`), animations: "disabled", scale: "css" });
       }
       if (index === 0) expect(await axeSerious(page)).toEqual([]);

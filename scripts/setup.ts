@@ -43,6 +43,7 @@ const mocks = (env: Record<string, string | undefined>, keys: string[]): [string
 export function apiEnvText(databaseUrl: string, token: string, env: Record<string, string | undefined>): string {
   return "# Written by `bun run setup`. Never commit this file. Keys: apps/api/.env.example.\n" + lines([
     ["DATABASE_URL", databaseUrl],
+    ["REPORT_ROOT", env.REPORT_ROOT ?? (env.NODE_ENV === "production" ? "" : ".report-files")],
     ["INTERNAL_API_TOKEN", token],
     ["DATA_ENCRYPTION_KEY", randomBytes(32).toString("base64")],
     ...mocks(env, ["OAUTH_MOCK", "LDAP_MOCK"]),
@@ -71,6 +72,8 @@ async function main() {
     writeSecret(apiEnv, apiEnvText(urlArg, token, process.env));
     console.log("apps/api/.env written.");
   }
+
+  await run("bun", "src/modules/reports/volume.ts").catch(() => console.warn("Report storage is unavailable."));
 
   if (existsSync(webEnv)) {
     console.log("apps/web/.env.local exists: kept as it is. Its INTERNAL_API_TOKEN must equal the one in apps/api/.env.");

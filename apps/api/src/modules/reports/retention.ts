@@ -1,4 +1,4 @@
-import { and, eq, gt, lt, lte, ne, or } from "drizzle-orm";
+import { and, eq, gt, inArray, lt, lte, ne, or } from "drizzle-orm";
 import { lstat, opendir, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import type { Tx } from "../../kernel/db";
@@ -8,35 +8,50 @@ import { spaces, withSpace } from "../spaces";
 import { recoverDeliveries } from "./delivery";
 import { STALE_MS } from "./make";
 import { reportFiles as files, reportWorkRows as rows } from "./schema";
-import { removeArtifact, storageRoot } from "./storage";
+import { removeArtifact } from "./storage";
+import { reportVolume } from "./volume";
 
-async function removeOrphans(on: Tx, now: Date) {
-  const root = storageRoot();
-  const dir = await opendir(root).catch((e: NodeJS.ErrnoException) => { if (e.code !== "ENOENT") throw e; });
-  if (!dir) return 0;
+type Candidate = { spaceId: string; id: string; attempt: string; name: string };
+const missing = (e: NodeJS.ErrnoException) => { if (e.code !== "ENOENT") throw e; };
+
+async function discardObsolete(on: Tx, root: string, batch: Candidate[]) {
+  let removed = 0;
+  for (const [spaceId, candidates] of Map.groupBy(batch, c => c.spaceId)) {
+    const ids = [...new Set(candidates.map(c => c.id))];
+    const records = await withSpace({ spaceIds: [spaceId], userId: null }, tx => tx
+      .select({ id: files.id, state: files.state, attempt: files.attempt, path: files.relativePath }).from(files)
+      .where(and(eq(files.spaceId, spaceId), inArray(files.id, ids))), on);
+    const current = new Map(records.map(f => [f.id, f]));
+    for (const c of candidates) {
+      const f = current.get(c.id);
+      if (f && f.attempt === c.attempt && (f.state === "running" || (f.state === "ready" && f.path === c.name))) continue;
+      try { await unlink(join(root, c.name)); removed++; } catch (e) { missing(e as NodeJS.ErrnoException); }
+    }
+  }
+  return removed;
+}
+async function removeOrphans(on: Tx, root: string, now: Date) {
+  const pending: Candidate[] = [];
   let count = 0;
-  for await (const entry of dir) {
+  for await (const entry of await opendir(root)) {
     const parts = entry.name.split("."), [spaceId, id, attempt, extension] = parts;
     if (parts.length !== 4 || !spaceId || !id || !attempt || !isUuid(spaceId) || !isUuid(id) || !isUuid(attempt) || !["part", "done"].includes(extension!)) continue;
-    const path = join(root, entry.name);
-    const st = await lstat(path).catch((e: NodeJS.ErrnoException) => { if (e.code !== "ENOENT") throw e; });
+    const st = await lstat(join(root, entry.name)).catch(missing);
     if (!st || !st.isFile() || now.getTime() - st.mtimeMs <= STALE_MS) continue;
-    const keep = await withSpace({ spaceIds: [spaceId!], userId: null }, async tx => {
-      const [f] = await tx.select({ state: files.state, attempt: files.attempt, path: files.relativePath })
-        .from(files).where(and(eq(files.id, id!), eq(files.spaceId, spaceId!)));
-      return !!f && f.attempt === attempt && (f.state === "running" || (f.state === "ready" && f.path === entry.name));
-    }, on);
-    if (!keep) { await unlink(path).catch((e: NodeJS.ErrnoException) => { if (e.code !== "ENOENT") throw e; }); count++; }
+    pending.push({ spaceId: spaceId.toLowerCase(), id: id.toLowerCase(), attempt, name: entry.name });
+    if (pending.length === 100) count += await discardObsolete(on, root, pending.splice(0));
   }
-  return count;
+  return count + await discardObsolete(on, root, pending);
 }
 /** Short scoped database batches, followed by filesystem cleanup outside their transactions. */
 export async function purgeReportFiles(on: Tx, now = new Date()): Promise<{ removed: number }> {
+  const volume = await reportVolume(true);
   let last: string | undefined, removed = 0;
   for (;;) {
     const page = await on.select({ id: spaces.id }).from(spaces).where(last ? gt(spaces.id, last) : undefined).orderBy(spaces.id).limit(100);
     for (const { id: spaceId } of page) {
       await withSpace({ spaceIds: [spaceId], userId:null }, tx => recoverDeliveries(tx,spaceId,now),on);
+      if (!volume) continue;
       for (;;) {
         const batch = await withSpace({ spaceIds: [spaceId], userId: null }, async tx => {
           const expired = and(ne(files.state, "expired"), lte(files.expiresAt, now));
@@ -59,5 +74,5 @@ export async function purgeReportFiles(on: Tx, now = new Date()): Promise<{ remo
     if (page.length < 100) break;
     last = page.at(-1)!.id;
   }
-  return { removed: removed + await removeOrphans(on, now) };
+  return { removed: removed + (volume ? await removeOrphans(on, volume.root, now) : 0) };
 }

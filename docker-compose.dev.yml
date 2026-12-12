@@ -47,7 +47,7 @@ services:
     # (`exec app bun run check`) use the owner through TEST_DATABASE_URL: they create and migrate starterkit_test.
     environment:
       REPORT_SFTP_ALLOWED_HOSTS: ${REPORT_SFTP_ALLOWED_HOSTS:-}
-      REPORT_ROOT: /var/lib/starterkit/reports
+      REPORT_ROOT: ${REPORT_ROOT-/var/lib/starterkit/reports}
       NODE_ENV: development
       NEXT_TELEMETRY_DISABLED: "1"
       DATABASE_URL: postgresql://starterkit_app:starterkit_app@postgres:5432/starterkit

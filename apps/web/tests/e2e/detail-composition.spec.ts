@@ -13,11 +13,11 @@ for (const colorScheme of ["light", "dark"] as const) test(`Role permissions ${c
   const { superadminRole } = await demoIds(baseURL);
   await page.goto(`/roles/${superadminRole}`);
   const panel = section(page, "Permissions");
-  const notice = panel.getByText("Superadmin always holds every permission, so this matrix can't be changed.", { exact: true }).locator("..");
+  const notice = panel.getByText("Superadmin always holds every permission, so this role can't be changed.", { exact: true }).locator("..");
   await expect(notice).toBeVisible();
   await settleAnimations(page);
   const box = (await notice.boundingBox())!;
-  const grid = (await panel.getByRole("grid").boundingBox())!;
+  const grid = (await panel.getByRole("grid", { name: "Permissions of Superadmin · In the app", exact: true }).boundingBox())!;
   const card = (await notice.locator("../..").boundingBox())!;
   // Check rendered geometry, including wrapped copy on phones; the matrix keeps its full-width scroll surface.
   expect(grid.y - box.y - box.height).toBeGreaterThanOrEqual(11);
@@ -86,7 +86,7 @@ test("User detail: empty sections are one line with their action, and come back 
   await page.keyboard.press("Enter");
   const dialog = page.getByRole("dialog", { name: `Add ${user.name} to a space` });
   await dialog.getByRole("combobox", { name: /Space/ }).selectOption({ label: spaceName });
-  await dialog.getByRole("checkbox", { name: "Viewer" }).check();
+  await dialog.getByRole("checkbox", { name: "Space viewer", exact: true }).check();
   await dialog.getByRole("button", { name: "Add to space", exact: true }).click();
   await expect(dialog).toHaveCount(0);
   // The row brings the table back in place, and focus returns to the action.

@@ -10,6 +10,7 @@ import { db } from "../../../../kernel/db";
 import { roles, rolePermissions } from "../../../rbac";
 import { spaceMembers, spaces, spaceMembersDataset } from "../../../spaces";
 import { users } from "../../../users";
+import { provisionReportVolume } from "../../volume";
 import { registerReportDatasets, type DatasetProvider } from "../../registry";
 
 export async function fileFixture(custom?: Partial<DatasetProvider>) {
@@ -18,7 +19,15 @@ export async function fileFixture(custom?: Partial<DatasetProvider>) {
   const root = await mkdtemp(join(tmpdir(), "starterkit-reports-"));
   const previous = process.env.REPORT_ROOT;
   process.env.REPORT_ROOT = root;
+  const storage = await provisionReportVolume(root);
+  const previousOrigin = process.env.REPORT_WORKER_ORIGIN;
+  const workerHealth = { storage, generate: true, deliver: true, checkDelivery: true };
+  const probe = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: req => new URL(req.url).pathname === "/healthz"
+    ? Response.json({ reports: workerHealth }) : new Response(null, { status: 404 }) });
+  process.env.REPORT_WORKER_ORIGIN = probe.url.origin;
   const cleanup = async () => {
+    await probe.stop(true);
+    if (previousOrigin === undefined) delete process.env.REPORT_WORKER_ORIGIN; else process.env.REPORT_WORKER_ORIGIN = previousOrigin;
     if (previous === undefined) delete process.env.REPORT_ROOT; else process.env.REPORT_ROOT = previous;
     await rm(root, { recursive: true, force: true });
   };
@@ -47,5 +56,5 @@ export async function fileFixture(custom?: Partial<DatasetProvider>) {
   };
   const input = { templateId: template.id, parameters: {}, masking: "masked", idempotencyKey: Bun.randomUUIDv7() };
   const request = (body: unknown = input) => call("POST", base + "/files", { token, body });
-  return { cleanup, root, spaceId, token, admin, spec, base, template, versionRoute, roleId, activate, request, input };
+  return { cleanup, workerHealth, root, spaceId, token, admin, spec, base, template, versionRoute, roleId, activate, request, input };
 }

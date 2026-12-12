@@ -199,6 +199,18 @@ for (const colorScheme of ["light", "dark"] as const) test.describe(colorScheme,
       await audit(page, "space-scope", full);
       if (full) await targets(page, page.getByRole("button", { name: "Go to a page or task", exact: true }), "space-palette-trigger", isMobile);
       if (full && isMobile) {
+        for (const width of [360, 390]) {
+          await page.setViewportSize({ width, height: 844 });
+          for (const destination of ["/", `/spaces/${id}/members`]) {
+            await page.goto(destination);
+            const header = page.locator("[data-shell-header]");
+            if (destination === "/") await expect(header).toHaveAttribute("data-time-controls", "visible");
+            else await expect(scope).toHaveText(`Space: ${name}`);
+            const controls = header.getByRole("button", { name: /^(Go to a page or task|Notifications\b)/ });
+            await expect(controls).toHaveCount(2);
+            await targets(page, controls, `header-actions-${width}-${destination === "/" ? "home" : "members"}`, true);
+          }
+        }
         const narrow = await browser.newContext({ ...info.project.use, storageState: AUTH_STATE, viewport: { width: 320, height: 844 }, reducedMotion: "reduce" });
         try {
           const scoped = await narrow.newPage(); await scoped.goto(`/spaces/${id}/members`);

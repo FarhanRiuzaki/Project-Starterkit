@@ -1810,3 +1810,22 @@ desktop and phone sizes in Darwin and Linux.
 `bun run check` passed all four typechecks, lint and 2,666 tests. The production bundle passed all 39 route budgets.
 The graph and pointer sorting chunks were absent from all 41 first-load manifests. Evidence is under
 `.superpowers/scratch/shared-builders/b4/`.
+
+### Report generation and delivery operations
+
+The isolated Linux acceptance run used PostgreSQL 18, Bun 1.4.3, Playwright Core 1.63.0 and Chromium revision 1243. A non-root worker produced a PDF probe. Removing the mount or choosing a missing browser left queue liveness and API readiness healthy. New generation returned 503 and an existing authorized file still downloaded when only the worker or renderer was unavailable. A local OpenSSH SFTP subsystem supplied the destination for delivery and reconciliation tests.
+
+A SIGKILL during staging recovered under the original start time and a new attempt ID. The completed artifact had zero residual staged rows. A coordinated database dump and volume archive restored four retained file rows, their volume identity, file permissions and checksum-verified downloads into a separate database and volume. Expiring one restored file denied its download immediately and the janitor removed its bytes. A separate populated migration test applied the delivery migration to existing pre-delivery reports and verified unchanged captures, checksums and membership. The orphan scan used 10 scoped lookups for 1,000 old ready files in one space, compared with 1,000 before batching.
+
+Each row below ran as a fresh Linux Bun process with real pg-boss handling, scoped worker queries and an independent ZIP/XML or PDF reader. MiB uses 1,048,576 bytes. Stage and render CPU are approximate Bun process seconds split when the partial artifact became visible. The process-tree peak includes Chromium for PDF and the independent reader during validation.
+
+| Format | Detail rows × columns | Source pages | Artifact bytes | Elapsed seconds | Bun CPU stage / render | Bun RSS baseline / render peak, MiB | Process-tree peak, MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| XLSX | 10,000 × 12 | 20 | 749,778 | 0.65 | 0.26 / 0.53 | 237 / 308 | 382 |
+| XLSX | 100,000 × 12 | 200 | 7,434,270 | 5.13 | 0.84 / 3.47 | 211 / 358 | 380 |
+| XLSX | 500 × 100 | 1 | 327,305 | 0.17 | 0.09 / 0.15 | 217 / 285 | 325 |
+| PDF | 5,000 × 2 | 10 | 3,672,926 | 0.74 | 0.15 / 0.08 | 211 / 266 | 927 |
+
+For the equal-width XLSX cases, ten times as many rows added about 50 MiB to the sampled Bun render peak. The writer's blocked-sink regression independently checks bounded production during backpressure. These single-worker measurements describe this fixture and host. To reproduce, set `TEST_DATABASE_URL` to a disposable database ending in `_report_profile_test`, install Python and Poppler, and run `bun src/modules/reports/tests/operations/report-profile.ts <case>` from `apps/api`. Cases are `xlsx-10k`, `xlsx-100k`, `widest` and `pdf`. The fixture clears the selected database's application tables.
+
+The production web build passed all 46 route budgets. Playwright covered 1,170 desktop, tablet and phone cases across the original matrix and focused corrections, with 997 passes and 173 existing viewport or fixture guards. This includes independent CSV, XLSX, TXT and PDF parsing, local OpenSSH delivery and reconciliation, and report navigation beyond the first 100 spaces.

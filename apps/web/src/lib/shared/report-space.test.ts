@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { resolveReportSpace } from "./report-space";
+import { cachedReportSpace, resolveReportSpace } from "./report-space";
 
 const allowed = { id: "authorized", can: ["report.view"] };
 const denied = { id: "metadata-only", can: [] };
@@ -19,4 +19,17 @@ describe("report navigation", () => {
     expect(await resolveReportSpace(null, "missing", async () => null, pages)).toBe(allowed.id);
     expect(pages.mock.calls).toEqual([[1], [2]]);
   });
+});
+
+it("hydrates only conclusive visibility, retaining the permission evidence time", async () => {
+  const incomplete = { data: await list(1), dataUpdatedAt: 110, isInvalidated: false };
+  const complete = { ...incomplete, data: { page: 1, pageSize: 100, total: 2, items: [denied, allowed] } };
+  expect(cachedReportSpace(null, null, complete, undefined)).toEqual({ id: allowed.id, updatedAt: 110 });
+  expect(cachedReportSpace(null, null, incomplete, undefined)).toBeUndefined();
+  expect(cachedReportSpace(null, "unlisted", complete, undefined)).toBeUndefined();
+  expect(cachedReportSpace(denied.id, allowed.id, complete, undefined)).toEqual({ id: null, updatedAt: 110 });
+  const revoked = { data: { id: allowed.id, can: [] }, dataUpdatedAt: 120, isInvalidated: false };
+  expect(cachedReportSpace(null, allowed.id, complete, revoked)).toEqual({ id: null, updatedAt: 110 });
+  expect(cachedReportSpace(allowed.id, null, complete, revoked)).toEqual({ id: null, updatedAt: 120 });
+  expect(cachedReportSpace(null, null, { ...complete, isInvalidated: true }, undefined)).toBeUndefined();
 });

@@ -5,6 +5,19 @@ import { pdfHead, pdfRow } from "./pdf-html";
 import { ArtifactLimit } from "./storage";
 import { writeChunk, type WriterInput } from "./writer";
 
+const launch = (timeout: number) => chromium.launch({ executablePath: reportConfig().REPORT_CHROMIUM_PATH, headless: true, timeout });
+export async function probePdf(): Promise<boolean> {
+  try {
+    const browser = await launch(5000);
+    const timer = setTimeout(() => { void browser.close().catch(() => {}); }, 5000);
+    try {
+      const page = await browser.newPage({ javaScriptEnabled: false, offline: true, serviceWorkers: "block" });
+      await page.setContent("<p>Report</p>");
+      return (await page.pdf()).subarray(0, 5).toString() === "%PDF-";
+    } finally { clearTimeout(timer); await browser.close(); }
+  } catch { return false; }
+}
+
 export async function writePdf({ spec, lines, sink, signal, deadline }: WriterInput) {
   const chunks = [pdfHead(spec)];
   let htmlBytes = Buffer.byteLength(chunks[0]!) + 8;
@@ -17,8 +30,7 @@ export async function writePdf({ spec, lines, sink, signal, deadline }: WriterIn
   }
   chunks.push("</table>");
   signal.throwIfAborted();
-  const browser = await chromium.launch({ executablePath: reportConfig().REPORT_CHROMIUM_PATH, headless: true,
-    timeout: Math.max(1, Math.min(30000, (deadline ?? Date.now() + 30000) - Date.now())) });
+  const browser = await launch(Math.max(1, Math.min(30000, (deadline ?? Date.now() + 30000) - Date.now())));
   const cancel = () => { void browser.close().catch(() => {}); };
   signal.addEventListener("abort", cancel, { once: true });
   try {

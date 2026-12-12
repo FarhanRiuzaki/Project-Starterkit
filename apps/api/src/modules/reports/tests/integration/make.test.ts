@@ -103,7 +103,7 @@ it("checks the requester's full grant after each source page and removes staged 
     expect(reads).toBe(1);
     const [done] = await withSpace({ spaceIds: [f.spaceId], userId: null }, tx => tx.select().from(reportFiles).where(eq(reportFiles.id, id)));
     expect(done?.state).toBe("failed"); expect(done?.error).not.toContain("secret");
-    expect(await readdir(f.root)).toEqual([]);
+    expect(await readdir(f.root)).toEqual([".report-volume"]);
   } finally { await f.cleanup(); }
 });
 

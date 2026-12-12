@@ -555,3 +555,29 @@ it("keeps credential-shaped subsystem errors out of worker logs, history and aud
     await a.close();
   }
 });
+
+it("admits delivery without Chromium and checks remote evidence while local storage is disconnected", async () => {
+  const a = await setupDelivery();
+  try {
+    a.f.workerHealth.generate = false;
+    const key = crypto.randomUUID();
+    const accepted = await a.send(key);
+    expect(accepted.status).toBe(202);
+    const { id } = await accepted.json() as { id: string };
+    a.f.workerHealth.deliver = false;
+    expect((await a.send(key)).status).toBe(202);
+    a.remote.state.mode = "loseReply";
+    await a.run(id);
+    expect((await a.row(id)).state).toBe("unknown");
+    process.env.REPORT_ROOT = a.f.root + "/absent";
+    a.f.workerHealth.checkDelivery = false;
+    const check = () => call("POST", a.f.base + "/sends/" + id + "/check", { token: a.f.token });
+    expect((await check()).status).toBe(503);
+    expect(await a.row(id)).toMatchObject({ state: "unknown", checkId: null, checkedAt: null });
+    a.f.workerHealth.checkDelivery = true;
+    expect((await check()).status).toBe(202);
+    await a.run(id, (await a.row(id)).checkId!);
+    expect((await a.row(id)).state).toBe("unknown");
+    expect(a.remote.state.uploads).toBe(1);
+  } finally { await a.close(); }
+});

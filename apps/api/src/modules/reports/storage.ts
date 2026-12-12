@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
-import { lstat, mkdir, open, rename, unlink } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { open, rename, unlink } from "node:fs/promises";
+import { join } from "node:path";
 import { Writable } from "node:stream";
 import { REPORT_LIMITS } from "@starterkit/shared/reports";
-import { reportConfig } from "../../kernel/config";
+import { privateRoot } from "./volume";
 import { ApiError, notFound } from "../../kernel/errors";
 import { isUuid } from "../../kernel/parse";
 import type { FileRow } from "./file-access";
@@ -16,23 +16,15 @@ export const safeFilename = (value: string, format: keyof typeof MIME) => {
   const stem = cleaned.toLowerCase().endsWith("." + format) ? cleaned.slice(0, -(format.length + 1)) : cleaned;
   return (stem || "Report") + "." + format;
 };
-export const storageRoot = () => resolve(reportConfig().REPORT_ROOT);
-export async function privateRoot() {
-  const root = storageRoot();
-  await mkdir(root, { recursive: true, mode: 0o700 });
-  const directory = await lstat(root);
-  if (!directory.isDirectory() || (directory.mode & 0o077) !== 0) throw new Error("Report storage must be a private 0700 directory");
-  return root;
-}
 export function artifactName(spaceId: string, fileId: string, attempt: string) {
   if (![spaceId, fileId, attempt].every(isUuid)) throw new Error("Invalid report attempt identity");
   return [spaceId, fileId, attempt].join(".");
 }
 export async function removeArtifact(spaceId: string, fileId: string, attempt: string) {
-  const stem = artifactName(spaceId, fileId, attempt);
+  const root = await privateRoot(), stem = artifactName(spaceId, fileId, attempt);
   let removed = 0;
   for (const extension of [".part", ".done"]) {
-    try { await unlink(join(storageRoot(), stem + extension)); removed++; }
+    try { await unlink(join(root, stem + extension)); removed++; }
     catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e; }
   }
   return removed;

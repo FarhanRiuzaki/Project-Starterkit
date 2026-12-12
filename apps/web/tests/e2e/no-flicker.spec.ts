@@ -176,7 +176,7 @@ for (const mode of [{ name: "light", colorScheme: "light", reducedMotion: "no-pr
     test.use({ storageState: STATE, colorScheme: mode.colorScheme, reducedMotion: mode.reducedMotion });
 
     for (const p of PAGES) {
-      test(`${p.path} renders filled on first paint: no flash, no shift, no /api read`, async ({ page, baseURL }) => {
+      test(`${p.path} renders filled on first paint: no flash, no shift, no duplicate page read`, async ({ page, baseURL }) => {
         const filled = await withIds(p.filled, baseURL);
         // A 4× slower CPU (a CI runner, a phone): the browser gets to paint a frame before React's reveal script
         // runs, which is what app/layout.tsx's render-blocking link must cover.
@@ -194,7 +194,12 @@ for (const mode of [{ name: "light", colorScheme: "light", reducedMotion: "no-pr
         expect(m.doubled, "frames with the old page doubled (frozen copy over a leaving page)").toBe(0);
         expect(stuck(m.intervals), "loading states still on after settling").toEqual([]);
         expect(cls(m.shifts), "cumulative layout shift").toBeLessThan(CLS_MAX);
-        expect(api, "requests to /api during the document load").toEqual([]);
+        // The private inbox subscribes to SSE and the server's initial sync event refreshes its two snapshots.
+        const inbox = new Set(["GET /api/notifications/stream", "GET /api/notifications/summary", "GET /api/notifications/preferences"]);
+        const origin = new URL(page.url()).origin;
+        const operations = api.map(entry => entry.replace(" " + origin + "/", " /"));
+        expect(operations.filter(operation => !inbox.has(operation)), "page and shell data reads during the document load").toEqual([]);
+        expect(operations, "the live inbox connects on document load").toContain("GET /api/notifications/stream");
       });
     }
   });
@@ -236,7 +241,7 @@ test.describe("client navigation and table changes", () => {
   /** The navigations below click the sidebar ("Menu"): desktop only; a phone has it in the drawer (responsive.spec). */
   const PHONE = "sidebar navigation: a phone has the drawer (responsive.spec)";
 
-  test("fast client-side navigation between pages: no flash, no shift, no /api read", async ({ page, baseURL }) => {
+  test("fast client-side navigation between pages: no flash, no shift, no duplicate page read", async ({ page, baseURL }) => {
     test.skip(!!test.info().project.use.isMobile, PHONE);
     const { admin } = await demoIds(baseURL);
     await page.addInitScript(installProbe);

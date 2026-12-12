@@ -89,7 +89,7 @@ test("1440 sidebar and 390 drawer: Main, Space, Access, Configuration, Audit, Pe
   await page.goto("/");
   const nav = page.getByRole("navigation", { name: "Menu", exact: true });
   await expect(nav.getByRole("link", { name: "Integrations", exact: true })).toBeVisible();
-  const expected = [["Main", ["Dashboard", "Projects", "Approvals"]], ["Space", ["Members"]], ["Access", ["Users", "Roles", "Permissions"]],
+  const expected = [["Main", ["Dashboard", "Projects", "Approvals"]], ["Space", ["Members", "Reports"]], ["Access", ["Users", "Roles", "Permissions"]],
     ["Configuration", ["Workflows", "Integrations"]], ["Audit", ["Activity log", "Sign-in log"]], ["Personal", ["Design system", "Profile"]]];
   expect(await groupsOf(nav)).toEqual(expected);
   for (const g of GROUPS) await expect(nav.getByText(g, { exact: true })).toBeVisible();
@@ -123,11 +123,9 @@ test("1440 sidebar and 390 drawer: Main, Space, Access, Configuration, Audit, Pe
 });
 
 /**
- * The gate's fit requirement holds for a Superadmin in no space yet (the switcher hidden): at 1440 x 900 with the catalog
- * on, a list with no submenu open fits the sidebar (728 px in 746). Earlier specs create spaces, so the room the switcher
- * takes (its slot and margin) is added back: the list is measured against the box it gets without one. Known limit, not
- * asserted: with a space the box is 698 px and the list (728) needs a 30 px scroll, base 20 px; with the catalog off, as
- * in production, it fits (694). A submenu open may scroll the list, as before.
+ * At 1440 × 900 the closed catalog menu fits the expanded sidebar without a space switcher.
+ * Fixtures can create spaces earlier in the suite, so add the switcher's slot and margin back to the measured room.
+ * Expanded submenus remain scrollable.
  */
 test("1440 x 900, Superadmin in no space, catalog on: with no submenu open every nav item and heading fits without scrolling", async ({ page }) => {
   const nav = page.getByRole("navigation", { name: "Menu", exact: true });
@@ -310,7 +308,7 @@ for (const colorScheme of ["light", "dark"] as const) test(`1024 rail, ${colorSc
     const page = await context.newPage();
     await page.goto("/users");
     await page.waitForLoadState("networkidle");
-    const users = await tabTo(page, "Members", "Users");
+    const users = await tabTo(page, "Reports", "Users");
     await expect(users).toHaveAttribute("aria-current", "page");
     await users.click(); // the page it is on: no route change, focus stays
     await expect(users).toBeFocused();
@@ -362,7 +360,7 @@ test("1024 rail: a pointer press closes the label of a keyboard-focused link to 
     const page = await touch.newPage();
     await page.goto("/users");
     await page.waitForLoadState("networkidle");
-    const users = await tabTo(page, "Members", "Users");
+    const users = await tabTo(page, "Reports", "Users");
     await users.tap();
     await page.waitForTimeout(400);
     await expect(page.getByRole("tooltip")).toHaveCount(0);

@@ -534,3 +534,21 @@ Read `AGENTS.md` before a change; `bun run check` must pass before every commit.
 ## License
 
 No license file yet.
+
+A verified production web build can be reused for browser tests with `E2E_PREBUILT=1 NEXT_DIST_DIR=.next-e2e bun run e2e`. Build that directory from the candidate first. Each parallel shard needs its own test database, ports, dist directory and scratch directory.
+
+### Report storage and worker operations
+
+The API and worker use the same private report directory. Native `bun run setup` provisions `apps/api/.report-files` for a new development environment. For an existing native installation, set `REPORT_ROOT` in the API environment, then run `bun src/modules/reports/volume.ts` from `apps/api` as the service account. Provisioning preserves the existing volume identity and artifacts. Start the API and worker with the same absolute directory or working directory. The API reads the private worker probe at `REPORT_WORKER_ORIGIN` (default `http://127.0.0.1:4100`). The worker uses Playwright's pinned Chromium, or the executable in `REPORT_CHROMIUM_PATH`.
+
+Production Compose provisions the existing `reportdata` volume at `/var/lib/starterkit/reports` during the migration service. Development Compose provisions its mounted report directory before launching both processes. Clearing `REPORT_ROOT` disables generation. An unavailable mount or renderer leaves template editing, previews and unrelated services usable. New Generate and Create sample requests return 503 until the API and worker see the same provisioned volume and the worker can print a PDF. A ready download reads the API's storage after checking the caller's current access. Restore a disconnected mount and restart the worker after repairing storage or Chromium. The worker's private `GET /healthz` reports `generate`, `deliver`, `checkDelivery` and a storage identity under `reports`. Its HTTP status measures queue-loop liveness.
+
+#### Back up and restore reports
+
+Quiesce report writers and the janitor by stopping the API and worker together. Back up the database with `pg_dump -Fc` using the schema owner, then archive the whole report volume including the hidden `.report-volume` identity. Keep both backups private and record which pair belongs together. Secure the deployment's encryption key separately. Resume services after both captures finish.
+
+Restore the database into an initialized PostgreSQL instance with the schema owner and DML application role. Restore the matching archive at the original mount path, preserving the service UID/GID, 0700 directory and 0600 files. Apply pending migrations before starting the API and worker. Verify the worker reports generation available and compare an authorized, unexpired download's byte count and SHA-256 with its recorded metadata. Regular files expire seven days after request and sample files after 24 hours. The five-minute janitor removes expired and obsolete attempt files when storage is available. Authorization enforces expiry between cleanup passes. A killed worker can resume under the original job deadline.
+
+#### SFTP recovery
+
+Allow exact destination hostnames in `REPORT_SFTP_ALLOWED_HOSTS`. Managing a destination requires the space's `report.destination_manage` capability plus the application permission `integration.manage`. Sending requires a ready, authorized file and an explicitly confirmed destination revision. A send needs storage and a live delivery handler. Check delivery reads remote evidence using the live reconciliation handler, including when local storage or Chromium is unavailable. Keep remote credentials, the pinned host key and the original endpoint available for that check. If publication is uncertain, use **Check delivery** before confirming another send. A matching file alone cannot establish that this attempt published it. Automatic retries are limited to known pre-publication failures. Report files and recipients stay private under the original authorization policy.

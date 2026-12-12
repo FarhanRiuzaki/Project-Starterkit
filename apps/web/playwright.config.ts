@@ -64,21 +64,21 @@ export default defineConfig({
   webServer: [
     {
       // From the repo root: create the database when missing, drop + migrate + seed it, then serve.
-      command: `bun -e 'await (await import("./apps/api/src/db/migrate.ts")).createDatabase(process.env.DATABASE_URL)' && bun run --filter @starterkit/api db:reset && (bun apps/api/src/worker.ts & bun apps/api/src/index.ts)`,
+      command: `bun -e 'await (await import("./apps/api/src/db/migrate.ts")).createDatabase(process.env.DATABASE_URL)' && bun run --filter @starterkit/api db:reset && bun apps/api/src/modules/reports/volume.ts && (bun apps/api/src/worker.ts & bun apps/api/src/index.ts)`,
       cwd: ROOT,
       url: `http://127.0.0.1:${API_PORT}/readyz`,
       reuseExistingServer: process.env.E2E_REUSE === "1",
       timeout: 120_000,
       // Explicit values win over apps/api/.env, which Bun also loads: nothing here can reach the dev database.
       env: {
-        NODE_ENV: "development", REPORT_SFTP_ALLOWED_HOSTS: "127.0.0.1", REPORT_ROOT: path.join(SCRATCH, "report-files"), DATABASE_URL: DB, MIGRATION_DATABASE_URL: DB, API_HOST: "127.0.0.1", API_PORT: String(API_PORT), WORKER_HEALTH_PORT: String(API_PORT + 1),
+        NODE_ENV: "development", REPORT_SFTP_ALLOWED_HOSTS: "127.0.0.1", REPORT_ROOT: path.join(SCRATCH, "report-files"), DATABASE_URL: DB, MIGRATION_DATABASE_URL: DB, API_HOST: "127.0.0.1", API_PORT: String(API_PORT), WORKER_HEALTH_PORT: String(API_PORT + 1), REPORT_WORKER_ORIGIN: `http://127.0.0.1:${API_PORT + 1}`,
         INTERNAL_API_TOKEN, DATA_ENCRYPTION_KEY: randomBytes(32).toString("base64"), APP_URL: `http://localhost:${PORT}`,
         OAUTH_MOCK: "true", LDAP_MOCK: "true", MAIL_TRANSPORT: "log", LOG_LEVEL: "warn",
         SEED_SUPERADMIN_NAME: "", SEED_SUPERADMIN_EMAIL: "", SEED_SUPERADMIN_USERNAME: "", SEED_SUPERADMIN_PASSWORD: "",
       },
     },
     {
-      command: `bun run build && bun run start -- -p ${PORT}`,
+      command: process.env.E2E_PREBUILT === "1" ? `bun run start -- -p ${PORT}` : `bun run build && bun run start -- -p ${PORT}`,
       url: `http://localhost:${PORT}/login`,
       reuseExistingServer: process.env.E2E_REUSE === "1",
       timeout: 300_000,

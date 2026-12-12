@@ -241,5 +241,7 @@ Rujukan: [desain adopsi shared builders](superpowers/specs/2026-12-11-shared-bui
 | --- | --- | --- | --- | --- |
 | BUILD-A | P1 | Plan review | Review rencana dan metode eksekusi | Custom role per space, migration preserving data, scope isolation, last-manager concurrency protection, dynamic approvers. |
 | BUILD-B | P1 | Plan review | BUILD-A; DS | Shared editor/canvas/inspector, keyboard/touch parity, undo/redo, serialized saves and two-tab conflict handling. |
-| BUILD-C | P1 | Plan review | BUILD-A/B | Working roster report in four formats, bounded preview, secure generation/download/retention, explicit safe SFTP delivery. |
+| BUILD-C | P1 | Operational acceptance | BUILD-A/B | Working roster report in four formats, bounded preview, secure generation/download/retention, explicit safe SFTP delivery. |
 | BUILD-D | P1 | Plan review | BUILD-A/B; existing integrations | Working member-source mapping, authorized connector binding, side-effect-free preview, explicit test request and version drift protection. |
+
+The report generator now includes provider registration, bounded previews, requester-private generation and downloads, manual SFTP delivery and operational recovery. Scheduled delivery, additional dataset providers and general-purpose external lookups remain separate backlog items. Review and deployment evidence is recorded in the report-generator task handoff.

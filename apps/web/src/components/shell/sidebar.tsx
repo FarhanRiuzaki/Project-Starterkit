@@ -90,7 +90,7 @@ export function Sidebar({ mark, wordmark, space }: { mark: ReactNode; wordmark: 
       <nav data-slot="sidebar-nav" aria-label="Menu" className="mt-1 flex min-h-0 flex-1 flex-col">
         <ScrollArea className="-mx-1 px-1" thumbClassName="-right-2">
         {sections.map((s, si) => (
-          <div key={s.id} role="group" aria-labelledby={`nav-section-${s.id}`} className={cn("grid gap-0.5", si > 0 && "mt-3")}>
+          <div key={s.id} role="group" aria-labelledby={`nav-section-${s.id}`} className={cn("grid gap-0.5", si > 0 && "mt-2")}>
             {/* The rail has no group labels: a hairline separates the groups instead. */}
             {si > 0 && <div aria-hidden="true" className={cn("mx-2 mb-2 border-t border-line", !collapsed && "xl:hidden")} />}
             {/* Hidden in the rail, still names the group (aria-labelledby reads hidden text). */}

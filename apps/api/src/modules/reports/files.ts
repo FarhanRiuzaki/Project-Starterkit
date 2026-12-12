@@ -12,6 +12,7 @@ import { spaces, withSpace } from "../spaces";
 import { compileReport, fillReportTokens } from "./cells";
 import { authorizeReportFile, fileForActor, fileProvider, reportAccess, scopeOf, type FileRow } from "./file-access";
 import { ReportProblem } from "./fields";
+import { reportActionAvailable } from "./readiness";
 import { registeredDatasets } from "./registry";
 import { activationProblem } from "./rules";
 import { reportFiles as files, reportVersions as versions } from "./schema";
@@ -28,7 +29,7 @@ const fileDto = (f: FileRow): ReportFileDto => ({ id: f.id, templateId: f.versio
   capturedAt: f.boundary?.capturedAt ?? null, createdAt: f.createdAt.toISOString(), expiresAt: f.expiresAt.toISOString(),
   scanned: f.scanned, detailRows: f.detailRows, bytes: f.bytes, checksum: f.checksum, error: f.error });
 
-export async function enqueueReport(tx: InTx, ctx: Ctx, input: Input): Promise<ReportFileDto> {
+async function enqueueReport(tx: InTx, ctx: Ctx, input: Input, available: boolean): Promise<ReportFileDto> {
   const scope = scopeOf(ctx), sample = !!input.versionId;
   const actor = await currentMutationActor(tx, ctx, null, "request"), access = await reportAccess(tx, scope);
   if (!access.can("report.view") || !access.can(sample ? "report.edit" : "report.generate") || (input.masking === "full" && !access.can("report.download_full"))) throw new ApiError("forbidden");
@@ -62,6 +63,7 @@ export async function enqueueReport(tx: InTx, ctx: Ctx, input: Input): Promise<R
   let filename: string;
   try { filename = safeFilename(fillReportTokens(spec.output.filename, { name: t.name, parameters: input.parameters, date: appDate(Date.parse(boundary.capturedAt)) }, "output.filename"), spec.output.format); }
   catch (e) { if (e instanceof ReportProblem) throw new ApiError("bad_request", e.message); throw e; }
+  if (!available) throw new ApiError("unavailable");
   const [f] = await tx.insert(files).values({ id: Bun.randomUUIDv7(), spaceId: scope.spaceId, requesterId: scope.userId, versionId: v.id,
     versionSnapshot: { id: v.id, templateId: t.id, version: v.version, revision: v.revision, spec: v.spec, specHash: v.specHash },
     datasetKey, datasetVersion, policyVersion: 1, policyContext: { requestHash: fingerprint, name: t.name, filename }, boundary, masking: input.masking,
@@ -73,7 +75,10 @@ export async function enqueueReport(tx: InTx, ctx: Ctx, input: Input): Promise<R
     after: { versionId: v.id, masking: f.masking, sample } });
   return fileDto(f);
 }
-export function createReportFile(ctx: Ctx, input: Input) { return scoped(ctx, tx => enqueueReport(tx, ctx, input)); }
+export async function createReportFile(ctx: Ctx, input: Input) {
+  const available = await reportActionAvailable("generate");
+  return scoped(ctx, tx => enqueueReport(tx, ctx, input, available));
+}
 export function reportFileDetail(ctx: Ctx, id: string) { return scoped(ctx, async tx => fileDto(await fileForActor(tx, ctx, id, "report.view"))); }
 export async function visibleFileRows(tx: InTx, scope: ReturnType<typeof scopeOf>, access: Awaited<ReturnType<typeof reportAccess>>) {
   const allowed = [];
@@ -91,7 +96,7 @@ export function reportFilePage(ctx: Ctx, q: ReportFileListQuery) {
     if (!access.can("report.view")) throw new ApiError("forbidden");
     const state = sql`case when ${files.expiresAt} <= now() then 'expired' else ${files.state} end`;
     const where = and(await visibleFileRows(tx, scope, access),
-      q.state ? eq(state, q.state) : undefined, q.q ? ilike(sql`${files.policyContext}->>'name'`, "%" + likeEscape(q.q) + "%") : undefined);
+      q.state ? eq(state, q.state) : undefined, q.q ? ilike(sql`(${files.policyContext} #>> '{}')::jsonb->>'name'`, "%" + likeEscape(q.q) + "%") : undefined);
     return pageQuery({ rows: tx.select().from(files).where(where).$dynamic(), count: tx.select(one).from(files).where(where).$dynamic(),
       orderBy: sortSql(q.sort, { createdAt: files.createdAt, state }, "-createdAt", files.id), query: q, map: fileDto, on: tx });
   });

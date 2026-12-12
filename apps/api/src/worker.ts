@@ -5,7 +5,7 @@ import { closeJobs, type JobHandler, type QueueName, startWorker, workerAlive } 
 import { log } from "./kernel/log";
 import { registerModuleDefinitions } from "./modules";
 import { approvalRecipientHandlers, enqueueApprovalRecipients } from "./modules/approvals";
-import { reportHandlers } from "./modules/reports";
+import { prepareReportWorker } from "./modules/reports";
 import { notificationHandlers } from "./modules/notifications";
 import { workerDb, workerClient } from "./kernel/worker-db";
 
@@ -16,7 +16,8 @@ const { API_HOST, WORKER_HEALTH_PORT } = loadWorkerConfig(process.env);
  * and it is spread in here; schedules (`scheduleEvery`) go right after startWorker. None yet.
  */
 registerModuleDefinitions();
-const HANDLERS: Partial<Record<QueueName, JobHandler>> = { ...reportHandlers(workerDb), ...notificationHandlers(workerDb), ...approvalRecipientHandlers(workerDb) };
+const reports = await prepareReportWorker(workerDb);
+const HANDLERS: Partial<Record<QueueName, JobHandler>> = { ...reports.handlers, ...notificationHandlers(workerDb), ...approvalRecipientHandlers(workerDb) };
 
 const stopWorker = await startWorker(HANDLERS);
 // Include requests that were already waiting when the worker was deployed.
@@ -25,9 +26,12 @@ await workerDb.transaction(tx => enqueueApprovalRecipients(tx, {}));
 const server = Bun.serve({
   hostname: API_HOST,
   port: WORKER_HEALTH_PORT,
-  fetch: (r) => new Response(null, { status: r.method === "GET" && new URL(r.url).pathname === "/healthz" ? (workerAlive() ? 200 : 503) : 404 }),
+  fetch: async (r) => {
+    if (r.method !== "GET" || new URL(r.url).pathname !== "/healthz") return new Response(null, { status: 404 });
+    return Response.json({ reports: await reports.capabilities() }, { status: workerAlive() ? 200 : 503, headers: { "Cache-Control": "no-store" } });
+  },
 });
-log.info({ url: server.url.href }, "worker running");
+log.info({ url: server.url.href, reportGeneration: reports.generationStatus }, "worker running");
 
 let stopping = false;
 /** Take no new job, let the running ones end (25 s at most), close both pools, exit 0. */

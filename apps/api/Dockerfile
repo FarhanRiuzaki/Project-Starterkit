@@ -33,7 +33,6 @@ COPY apps/api/package.json apps/api/
 COPY apps/api/drizzle apps/api/drizzle
 COPY apps/api/src apps/api/src
 WORKDIR /app/apps/api
-ENV REPORT_ROOT=/var/lib/starterkit/reports
 RUN install -d -m 0700 -o pwuser -g pwuser /var/lib/starterkit/reports
 USER pwuser
 RUN bun -e 'const { chromium }=require("playwright-core"); const p=chromium.executablePath(); if (!p.includes("chromium-1243/") || !await Bun.file(p).exists()) process.exit(1); const b=await chromium.launch(); try { const page=await b.newPage({javaScriptEnabled:false,offline:true}); await page.setContent("<p>Report</p>"); if (!(await page.pdf()).length) process.exitCode=1; } finally { await b.close(); }'

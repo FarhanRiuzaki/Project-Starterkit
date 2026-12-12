@@ -21,3 +21,28 @@ export async function resolveReportSpace(current: string | null, remembered: str
   }
   return null;
 }
+
+type Cached<T> = { data?: T; dataUpdatedAt: number; isInvalidated: boolean };
+/** Undefined leaves discovery to the full resolver. A null ID is a conclusive permission result. */
+export function cachedReportSpace(current: string | null, remembered: string | null,
+  first: Cached<Page<ReportSpace>> | undefined, detail: Cached<ReportSpace> | undefined,
+): { id: string | null; updatedAt: number } | undefined {
+  if (first?.isInvalidated || detail?.isInvalidated) return;
+  const preferred = current ?? remembered, page = first?.data;
+  let updatedAt = first?.dataUpdatedAt ?? 0;
+  if (preferred) {
+    const listed = page?.items.find(s => s.id === preferred);
+    const fromDetail = detail?.data?.id === preferred && (!listed || detail.dataUpdatedAt >= updatedAt);
+    const row = fromDetail ? detail!.data : listed;
+    if (!row) return;
+    const observedAt = fromDetail ? detail!.dataUpdatedAt : updatedAt;
+    if (row.can.includes("report.view")) return { id: row.id, updatedAt: observedAt };
+    if (current) return { id: null, updatedAt: observedAt };
+    updatedAt = Math.min(updatedAt, observedAt);
+  }
+  if (!page) return;
+  // A newer detail record may have revoked a remembered grant still present in the list.
+  const match = page.items.find(s => s.id !== preferred && s.can.includes("report.view"));
+  if (match) return { id: match.id, updatedAt };
+  if (page.items.length < page.pageSize || page.pageSize >= page.total) return { id: null, updatedAt };
+}

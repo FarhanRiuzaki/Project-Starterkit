@@ -36,6 +36,6 @@ for (const mode of ["scanned", "pdf", "staged", "encoded"] as const) it("fails t
     expect(done?.error).toContain({ scanned: "100,000", pdf: "5,000", staged: "Staged data exceeds 256 MiB", encoded: "Output exceeds 256 MiB" }[mode]);
     expect((await call("GET", f.base + "/files/" + id + "/download", { token: f.token })).status).toBe(409);
     expect(await withSpace(scope, tx => tx.select().from(reportWorkRows))).toHaveLength(0);
-    expect(await readdir(f.root)).toEqual([]);
+    expect(await readdir(f.root)).toEqual([".report-volume"]);
   } finally { await f.cleanup(); }
 }, 90000);

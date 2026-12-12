@@ -1272,3 +1272,9 @@ rekomendasi QA; keputusan Product Lead dan status remote CI tetap terpisah.
 ## Usulan editor report dan mapping — 11 Desember 2026
 
 [desain adopsi shared builders](superpowers/specs/2026-12-11-shared-builders-design.md) menetapkan arah reuse DS saat ini: field catalog, preview/canvas, inspector, alternatif list untuk keyboard/touch, history, status autosave dan conflict recovery. Komponen baru dipamerkan pada halaman DS sebelum dipakai feature. Referensi recon adalah perilaku editor, sementara token, badge, toast, notice, filter dan shell mengikuti starterkit terbaru. Desain disetujui pemilik pada 11 Desember 2026. [Rencana B](superpowers/plans/2026-12-11-editor-foundations.md) menetapkan DS examples dan pengujian keyboard/touch sebelum konsumsi fitur; belum ada perubahan Figma atau visual acceptance.
+
+### Report action states
+
+A report preview shows up to five matching detail rows from at most 200 scanned records. Its totals are sample totals. Editors can preview and change drafts while generation is unavailable. Creating a sample produces a requester-private artifact that expires after 24 hours. Generated reports show their live-read consistency, masking choice, state, row count and retention deadline. A temporarily unavailable action gives the user a retry message. Ready files remain downloadable through an authorized API while the worker is offline.
+
+Send requires a selected destination and explicit confirmation. A changed destination revision requires a fresh selection. An outstanding or uncertain send appears in history with its state. Check delivery inspects the original remote endpoint and retained evidence. A new send requires fresh confirmation after reconciliation.

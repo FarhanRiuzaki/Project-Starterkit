@@ -7,11 +7,30 @@ import { axeSerious, csrfOf, expectNoHorizontalScroll, settleAnimations, signIn 
 
 test.use({ storageState: AUTH_STATE, reducedMotion: "reduce" });
 
-async function fixture(page: Page) {
-  const headers = { "x-csrf-token": await csrfOf(page) };
-  const r = await page.request.post("/api/spaces", { headers, data: { code: `report-${crypto.randomUUID().slice(0,8)}`, name: "Report acceptance" } });
+const fixtureSpaces: string[] = [];
+
+test.afterEach(() => {
+  if (!fixtureSpaces.length) return;
+  if (!URL.parse(process.env.E2E_DB ?? "")?.pathname.endsWith("_e2e")) throw new Error("Report fixtures require an isolated E2E database");
+  const cleanup = `const db = new Bun.SQL(process.env.E2E_DB);
+    const ids = JSON.parse(process.env.REPORT_FIXTURE_IDS);
+    await db\`delete from spaces where id in \${db(ids)} and (code like 'report-%' or code like 'nav-%')\`;
+    await db.close();`;
+  execFileSync("bun", ["-e", cleanup], { env: { ...process.env, REPORT_FIXTURE_IDS: JSON.stringify(fixtureSpaces) } });
+  fixtureSpaces.length = 0;
+});
+
+async function createSpace(page: Page, headers: Record<string, string>, prefix: string, name: string) {
+  const r = await page.request.post("/api/spaces", { headers, data: { code: `${prefix}-${crypto.randomUUID().slice(0,8)}`, name } });
   expect(r.status()).toBe(201);
   const space = (await r.json()).id as string;
+  fixtureSpaces.push(space);
+  return space;
+}
+
+async function fixture(page: Page) {
+  const headers = { "x-csrf-token": await csrfOf(page) };
+  const space = await createSpace(page, headers, "report", "Report acceptance");
   return { space, headers, root: `/spaces/${space}/reports`, apiRoot: `/api/spaces/${space}/reports` };
 }
 async function create(page: Page, root: string, name: string) {
@@ -420,7 +439,7 @@ test("review lifecycle: the global entry and current scope find a grant beyond t
   await page.goto("/");
   const existing = (await (await page.request.get("/api/spaces?q=AA%20Report%20scope&pageSize=100")).json()).total;
   for (let i = existing; i < 100; i++) {
-    expect((await page.request.post("/api/spaces",{ headers,data: { code: `nav-${crypto.randomUUID().slice(0,8)}`,name: `AA Report scope ${i}` } })).status()).toBe(201);
+    await createSpace(page, headers, "nav", `AA Report scope ${i}`);
   }
   const admin = (await (await page.request.get("/api/users?q=admin%40example.com")).json()).items.find((u: { username: string }) => u.username === "admin");
   const member = `/api/spaces/${space}/members/${admin.id}`;

@@ -1,10 +1,19 @@
 import { sql } from "drizzle-orm";
-import { boolean, check, foreignKey, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, customType, foreignKey, index, integer, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import type { DataValue } from "@starterkit/shared/data-fields";
 import type { ReportSpec } from "@starterkit/shared/report-spec";
 import { spaces } from "../spaces/schema";
 import { users } from "../users/schema";
 import type { DatasetBoundary } from "./registry";
+
+/** Bun serializes JSONB parameters. Older report rows contain Drizzle's extra layer of JSON text.
+ * Every report JSONB column contains a structured object or an array, so the two encodings are unambiguous.
+ */
+const jsonb = customType<{ data: unknown; driverData: unknown }>({
+  dataType: () => "jsonb",
+  toDriver: value => value,
+  fromDriver: value => typeof value === "string" ? JSON.parse(value) as unknown : value,
+});
 
 const spaceId = () => uuid("space_id").notNull().references(() => spaces.id, { onDelete: "cascade" });
 const time = (name: string) => timestamp(name, { withTimezone: true });
