@@ -1,4 +1,5 @@
 import { SQL } from "bun";
+import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/bun-sql";
 import { constants } from "node:fs";
 import { link, lstat, mkdir, open, stat, unlink } from "node:fs/promises";
@@ -88,12 +89,30 @@ export async function pinReportVolume(root: string, expected: string, writable =
 
 export type ReportVolume = Awaited<ReturnType<typeof pinReportVolume>>;
 
-export async function boundVolume(on: Tx, writable = false): Promise<ReportVolume | null> {
+async function boundLocation(on: Tx) {
   const root = reportConfig().REPORT_ROOT?.trim();
   if (!root) return null;
-  const id = await boundId(on);
-  if (!id) return null;
-  return pinReportVolume(resolve(root), id, writable).catch(() => null);
+  // A locked or unavailable optional table must yield the pooled connection to unrelated work.
+  const id = await on.transaction(async tx => {
+    await tx.execute(sql`set local statement_timeout = '200ms'`);
+    return boundId(tx);
+  }).catch(() => null);
+  return id ? { root: resolve(root), id } : null;
+}
+
+export async function boundVolume(on: Tx, writable = false): Promise<ReportVolume | null> {
+  const location = await boundLocation(on);
+  return location && pinReportVolume(location.root, location.id, writable).catch(() => null);
+}
+
+export async function probeWorkerStorage(on: Tx, generate: boolean) {
+  const location = await boundLocation(on);
+  if (!location) return null;
+  const pin = (write: boolean) => pinReportVolume(location.root, location.id, write).catch(() => null);
+  const writable = generate ? await pin(true) : null;
+  const accessible = writable ?? await pin(false);
+  if (!accessible) return null;
+  try { return { id: accessible.id, writable: !!writable }; } finally { await accessible.close(); }
 }
 
 export async function reportVolume(writable = false, on: Tx = db) {
