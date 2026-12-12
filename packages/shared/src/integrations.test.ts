@@ -279,3 +279,17 @@ describe("auto values in the contract", () => {
     expect(r.operations[0]!.auto).toEqual({ rqMsgId: { kind: "external_id" } });
   });
 });
+
+it.each(["request", "response"] as const)("pastes the supported %s independently of an unsupported opposite side", side => {
+  const good = { properties: { value: { type: "string" } } };
+  const bad = { properties: { mixed: { type: ["number", "boolean"] } } };
+  const body = (schema: typeof good | typeof bad) => ({ content: { "application/json": { schema } } });
+  const doc = JSON.stringify({ paths: { "/x": { post: {
+    requestBody: body(side === "request" ? good : bad),
+    responses: { "200": body(side === "response" ? good : bad) },
+  } } } });
+  expect(readSpecPaste(doc, "/x", "POST", side)).toEqual({
+    from: "openapi", fields: [{ name: "value", type: "string", required: false }],
+  });
+  expect(readSpecPaste(doc, "/x", "POST", side === "request" ? "response" : "request")).toEqual(expect.stringMatching(/non-null type.*"mixed"/));
+});

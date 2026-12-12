@@ -15,13 +15,16 @@ export function parseTarget(path: string) {
   return TargetPath.safeParse(path).success ? { ok: true as const, parts: path.split(".") } : { ok: false as const };
 }
 
+type StoredRequestFields = Pick<OperationSpec, "method" | "request" | "masked" | "presets"> & { auto?: OperationSpec["auto"] };
+
 /** Project only public request metadata; never copy a preset, auto format or response description. */
-export function mappingTargets(operation: Pick<OperationSpec, "method" | "request" | "masked" | "presets" | "auto">): Result<{ operationFields: MappingOperationFields }> {
+export function mappingTargets(operation: StoredRequestFields): Result<{ operationFields: MappingOperationFields }> {
   const objects: MappingOperationFields["objects"] = [];
   const targets: MappingTarget[] = [];
   const problems: MappingProblem[] = [];
   const seen = new Set<string>();
   const masked = new Set(operation.masked);
+  const auto = operation.auto ?? {};
   const issue = (path: string, message: string) => {
     if (problems.length < 100) problems.push({ path, code: "unsupported_operation", message });
   };
@@ -34,7 +37,7 @@ export function mappingTargets(operation: Pick<OperationSpec, "method" | "reques
         continue;
       }
       seen.add(path);
-      const mode = Object.hasOwn(operation.presets, path) ? "fixed" : Object.hasOwn(operation.auto, path) ? "automatic" : "mapped";
+      const mode = Object.hasOwn(operation.presets, path) ? "fixed" : Object.hasOwn(auto, path) ? "automatic" : "mapped";
       const hide = inheritedMask || masked.has(path);
       if (field.type === "array") {
         if (field.required || mode !== "mapped") issue(path, "Choose an operation without required or transport-filled arrays. Array mapping is unsupported.");
@@ -53,7 +56,7 @@ export function mappingTargets(operation: Pick<OperationSpec, "method" | "reques
     }
   }
   visit(operation.request, "", false);
-  for (const path of [...Object.keys(operation.presets), ...Object.keys(operation.auto)]) {
+  for (const path of [...Object.keys(operation.presets), ...Object.keys(auto)]) {
     if (!seen.has(path)) issue(path, "Transport values must name a declared scalar leaf outside an array.");
   }
   return problems.length ? { ok: false, problems } : { ok: true, operationFields: { objects, targets } };

@@ -55,7 +55,7 @@ function fromSchema(doc: { components?: { schemas?: Record<string, Schema> } }, 
     const p = resolved(raw) ?? {};
     const types = Array.isArray(p.type) ? p.type : [p.type];
     const nonNull = types.filter(t => t !== "null");
-    if (Array.isArray(p.type) && nonNull.length !== 1) {
+    if (nonNull.length !== 1) {
       throw new UnsupportedFieldType(`Choose one non-null type for the field "${name}".`);
     }
     const kind = nonNull[0];
@@ -65,19 +65,32 @@ function fromSchema(doc: { components?: { schemas?: Record<string, Schema> } }, 
     return { name, type, ...(nullable ? { nullable: true } : {}), ...(p.maxLength ? { maxLength: p.maxLength } : {}), required: !!o.required?.includes(name), ...(children.length ? { children } : {}) };
   });
 }
-/** An OpenAPI 3 operation's JSON request and its 200 (or first 2xx) response as field trees, or why it can't. */
-export function fieldsFromOpenApi(doc: unknown, path: string, method: string): { request: OpField[]; response: OpField[] } | string {
-  const d = doc as { paths?: Record<string, Record<string, { requestBody?: { content?: Record<string, { schema?: Schema }> }; responses?: Record<string, { content?: Record<string, { schema?: Schema }> }> }>> };
+type OpenApiBody = { content?: Record<string, { schema?: Schema }> };
+type OpenApiDocument = {
+  components?: { schemas?: Record<string, Schema> };
+  paths?: Record<string, Record<string, { requestBody?: OpenApiBody; responses?: Record<string, OpenApiBody> }>>;
+};
+
+function openApiFieldTree(doc: unknown, path: string, method: string, side: "request" | "response"): OpField[] | string {
+  const d = doc as OpenApiDocument;
   const op = d?.paths?.[path]?.[method.toLowerCase()];
   if (!op) return `This file has no ${method.toUpperCase()} ${path}.`;
-  const json = (c?: Record<string, { schema?: Schema }>) => c?.["application/json"]?.schema;
-  const ok = op.responses?.["200"] ?? Object.entries(op.responses ?? {}).find(([k]) => k.startsWith("2"))?.[1];
+  const body = side === "request" ? op.requestBody :
+    op.responses?.["200"] ?? Object.entries(op.responses ?? {}).find(([k]) => k.startsWith("2"))?.[1];
   try {
-    return { request: fromSchema(d as never, json(op.requestBody?.content), 0), response: fromSchema(d as never, json(ok?.content), 0) };
+    return fromSchema(d, body?.content?.["application/json"]?.schema, 0);
   } catch (error) {
     if (error instanceof UnsupportedFieldType) return error.message;
     throw error;
   }
+}
+
+/** An OpenAPI 3 operation's JSON request and its 200 (or first 2xx) response as field trees, or why it can't. */
+export function fieldsFromOpenApi(doc: unknown, path: string, method: string): { request: OpField[]; response: OpField[] } | string {
+  const request = openApiFieldTree(doc, path, method, "request");
+  if (typeof request === "string") return request;
+  const response = openApiFieldTree(doc, path, method, "response");
+  return typeof response === "string" ? response : { request, response };
 }
 
 /** A value shown or stored masked: the first and last two characters of 7 or more, else all hidden. */
@@ -239,8 +252,8 @@ export function readSpecPaste(text: string, path: string, method: string, side: 
   if (json !== undefined && json !== null && typeof json === "object") {
     const doc = json as Record<string, unknown>;
     if ("paths" in doc || "openapi" in doc || "swagger" in doc) {
-      const r = fieldsFromOpenApi(doc, path, method);
-      return typeof r === "string" ? r : r[side].length ? { fields: r[side], from: "openapi" } : none;
+      const fields = openApiFieldTree(doc, path, method, side);
+      return typeof fields === "string" ? fields : fields.length ? { fields, from: "openapi" } : none;
     }
     const f = fieldsFromSample(json);
     return f.length ? { fields: f, from: "sample" } : none;

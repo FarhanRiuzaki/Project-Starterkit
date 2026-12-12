@@ -159,3 +159,27 @@ it("bounds the persisted mapping size after date-transform time zones are filled
   expect(JSON.stringify(raw).length).toBe(65_536);
   expect(MappingSpec.safeParse(raw).success).toBe(false);
 });
+
+it("projects fixed and user-mapped leaves on a published operation predating auto fields", () => {
+  const legacy = {
+    method: "POST" as const, masked: [], presets: { fixed: "private" },
+    request: ["fixed", "name"].map(name => ({ name, type: "string" as const, required: true })),
+  };
+  expect(mappingTargets(legacy)).toMatchObject({ ok: true, operationFields: {
+    targets: [{ path: "fixed", mode: "fixed" }, { path: "name", mode: "mapped" }],
+  } });
+});
+
+it("blocks null-only OpenAPI leaves before a non-null string can reach a mapped payload", async () => {
+  const { fieldsFromOpenApi } = await import("./integrations");
+  function importAndBuild(type: string | string[]) {
+    const schema = { type: "object", required: ["x"], properties: { x: { type } } };
+    const doc = { paths: { "/sample": { post: { requestBody: { content: { "application/json": { schema } } } } } } };
+    const imported = fieldsFromOpenApi(doc, "/sample", "POST");
+    if (typeof imported === "string") return imported;
+    const projected = mappingTargets({ method: "POST", request: imported.request, presets: {}, auto: {}, masked: [] });
+    if (!projected.ok) return projected;
+    return buildPayload(spec({ x: { kind: "constant", value: "invalid" } }), sample, projected.operationFields);
+  }
+  for (const type of ["null", ["null"]]) expect(importAndBuild(type)).toEqual(expect.stringMatching(/non-null type.*"x"/));
+});
