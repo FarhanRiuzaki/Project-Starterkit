@@ -197,3 +197,17 @@ export const notificationInbox = (state: "all" | "unread" | "archived", page: nu
   const url = `/api/notifications?${new URLSearchParams({ state, page: String(page), pageSize: "15", sort: "-createdAt" })}`;
   return { key: [...NOTIFICATIONS_KEY, url], url };
 };
+
+export const REPORTS_KEY = ["reports"] as const;
+export const REPORT_FILE_STATES = ["queued", "running", "ready", "failed", "expired"] as const;
+const templateSpec: TableSpec<{ q: string }> = { sorts: ["name", "createdAt"], defaultSort: "name", search: ["q"], filters: { q: text(200) } };
+const fileSpec: TableSpec<{ q: string; state: string }> = { sorts: ["createdAt", "state"], defaultSort: "-createdAt", search: ["q"],
+  filters: { q: text(200), state: oneOf(["", ...REPORT_FILE_STATES], "") } };
+export const reportRoot = (space: string) => `/api/spaces/${encodeURIComponent(space)}/reports` as const;
+export const reportTemplates = (space: string): TableDef<{ q: string }> => ({ key: REPORTS_KEY[0], path: `${reportRoot(space)}/templates`, spec: templateSpec });
+export const reportFiles = (space: string): TableDef<{ q: string; state: string }> => ({ key: REPORTS_KEY[0], path: `${reportRoot(space)}/files`, spec: fileSpec });
+function reportRead(url: string) { return { key: [...REPORTS_KEY, url], path: url }; }
+export const reportDatasets = (space: string) => reportRead(`${reportRoot(space)}/datasets?pageSize=100`);
+export const reportTemplate = (space: string, id: string) => reportRead(`${reportRoot(space)}/templates/${encodeURIComponent(id)}`);
+export const reportVersion = (space: string, id: string, version: string) => reportRead(`${reportTemplate(space, id).path}/versions/${encodeURIComponent(version)}`);
+export const reportFile = (space: string, id: string) => reportRead(`${reportRoot(space)}/files/${encodeURIComponent(id)}`);

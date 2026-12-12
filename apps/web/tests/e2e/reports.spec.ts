@@ -1,0 +1,275 @@
+import { execFileSync } from "node:child_process";
+import path from "node:path";
+import { expect, test, type Page } from "@playwright/test";
+import type { SpaceMemberDto } from "@starterkit/shared/contracts/spaces";
+import { AUTH_STATE, SCRATCH } from "./global-setup";
+import { axeSerious, csrfOf, expectNoHorizontalScroll, settleAnimations, signIn } from "./helpers";
+
+test.use({ storageState: AUTH_STATE, reducedMotion: "reduce" });
+
+async function fixture(page: Page) {
+  const headers = { "x-csrf-token": await csrfOf(page) };
+  const r = await page.request.post("/api/spaces", { headers, data: { code: `report-${crypto.randomUUID().slice(0,8)}`, name: "Report acceptance" } });
+  expect(r.status()).toBe(201);
+  const space = (await r.json()).id as string;
+  return { space, headers, root: `/spaces/${space}/reports`, apiRoot: `/api/spaces/${space}/reports` };
+}
+async function create(page: Page, root: string, name: string) {
+  await page.goto(`${root}/templates`);
+  await page.getByRole("button", { name: "New template" }).click();
+  await page.getByLabel("Template name", { exact: true }).fill(name);
+  await page.getByRole("button", { name: "Create draft" }).click();
+  await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Activate version" })).toBeVisible();
+  return new URL(page.url()).pathname;
+}
+async function pane(page: Page, name: "Data" | "Settings", action: () => Promise<void>) {
+  const trigger = page.getByRole("button", { name, exact: true });
+  const narrow = await page.evaluate(() => !window.matchMedia("(min-width: 80rem)").matches);
+  if (narrow) await trigger.click();
+  await action();
+  if (narrow) {
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog",{ name, exact: true })).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+  }
+}
+async function headingEdit(page: Page, value: string) {
+  await page.getByRole("region", { name: "Canvas" }).getByRole("button", { name: /Display name/ }).first().click();
+  await pane(page,"Settings",async () => { await page.getByLabel("Column heading").fill(value); });
+}
+
+test("design, activate and independently read every downloaded roster format", async ({ page }, info) => {
+  test.setTimeout(150_000);
+  const { space, root, headers } = await fixture(page);
+  const viewer = (await (await page.request.get("/api/users?q=viewer%40example.com")).json()).items[0];
+  expect((await page.request.put(`/api/spaces/${space}/members/${viewer.id}`,{ headers, data: { roles: ["viewer"] } })).status()).toBe(200);
+  const members = (await (await page.request.get(`/api/spaces/${space}/members`)).json()).items as SpaceMemberDto[];
+  const rows = members.sort((a,b) => a.userId.localeCompare(b.userId)).map(m => [m.name, "••••",m.roleNames.join(", "),String(m.active)]);
+  for (const format of ["csv","xlsx","txt","pdf"]) {
+    const name = `Roster ${format.toUpperCase()}`;
+    await create(page,root,name);
+    await pane(page,"Data",async () => {
+      for (const label of ["Display name","Username","Role names","Active"]) await expect(page.getByRole("button",{ name: `Add ${label} as a column` })).toBeVisible();
+    });
+    await headingEdit(page,"Member");
+    await page.getByRole("button",{ name: "Undo" }).click();
+    await expect(page.getByRole("region",{ name: "Canvas" }).getByRole("button",{ name: "Display name row.name" })).toBeVisible();
+    await page.getByRole("button",{ name: "Redo" }).click();
+    await page.getByRole("button",{ name: "Report settings" }).click();
+    await pane(page,"Settings",async () => {
+      await page.getByLabel("File format").selectOption(format);
+      await page.getByLabel("Filename",{ exact: true }).fill("{name}-{param.period}-{date}");
+      await expect(page.getByLabel("Delimiter")).toHaveCount(format === "csv" ? 1 : 0);
+      await expect(page.getByLabel("Column separator")).toHaveCount(format === "txt" ? 1 : 0);
+    });
+    await page.getByLabel("period",{ exact: true }).fill("December");
+    await page.getByRole("button",{ name: "Preview sample" }).click();
+    const preview = page.getByRole("region",{ name: "Sample preview" });
+    await expect(preview.getByRole("columnheader",{ name: "Member" })).toBeVisible();
+    await expect(preview.getByText("••••",{ exact: true })).toHaveCount(rows.length);
+    await expect(preview).toContainText("Totals apply to the sample");
+    await page.getByRole("button",{ name: "Activate version" }).click();
+    await expect(page.getByRole("button",{ name: "Undo" })).toHaveCount(0);
+    await page.getByRole("button",{ name: "Generate report" }).click();
+    const download = page.getByRole("link",{ name: "Download file" });
+    await expect(download).toBeVisible({ timeout: 30_000 });
+    const pending = page.waitForEvent("download");
+    await download.click();
+    const item = await pending;
+    expect(item.suggestedFilename()).toContain("December");
+    expect(item.suggestedFilename()).toMatch(new RegExp(`\\.${format}$`));
+    const file = info.outputPath(`roster.${format}`);
+    await item.saveAs(file);
+    execFileSync(process.env.REPORT_READER_PYTHON || "python3", [path.join(import.meta.dirname,"readers/report.py"),file,JSON.stringify({ headers: ["Member","Username","Role names","Active"],rows })]);
+    await page.goto(root);
+    await expect(page.getByRole("link",{ name, exact: true }).first()).toBeVisible();
+  }
+});
+
+test("invalid draft, grouped typing, save failure, retry focus and two-tab conflict", async ({ page, context }) => {
+  test.setTimeout(60_000);
+  const { root } = await fixture(page);
+  const url = await create(page,root,"Changes");
+  await headingEdit(page,"");
+  await expect(page.getByRole("heading",{ name: "Saved · Revision 2" })).toBeVisible();
+  await page.getByRole("button",{ name: "Activate version" }).click();
+  await expect(page.getByRole("status").filter({ hasText: /header|heading/i }).first()).toBeVisible();
+  await page.getByRole("button",{ name: "Preview sample" }).click();
+  await expect(page.getByRole("region",{ name: "Sample preview" })).toContainText("columns.0.header");
+  await page.getByRole("button",{ name: "Undo" }).click();
+  await expect(page.getByRole("heading",{ name: "Saved · Revision 3" })).toBeVisible();
+
+  const other = await context.newPage();
+  await other.goto(url);
+  await expect(other.getByRole("heading",{ name: "Saved · Revision 3" })).toBeVisible();
+  const versionPath = `**/api${url}`;
+  await page.route(versionPath, route => route.request().method() === "PATCH" ? route.abort("failed") : route.continue());
+  await pane(page,"Settings",async () => {
+    const text = page.getByLabel("Column heading");
+    await text.fill(""); await text.pressSequentially("Member");
+  });
+  await expect(page.getByRole("button",{ name: "Retry save" })).toBeVisible();
+  await pane(page,"Settings",async () => { await page.getByLabel("Column heading").fill("Newest local"); });
+  await page.unroute(versionPath);
+  await page.getByRole("button",{ name: "Retry save" }).focus(); await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading",{ name: "Saved · Revision 4" })).toBeFocused();
+  await expect(page.getByRole("region",{ name: "Canvas" })).toContainText("Newest local");
+  await headingEdit(other,"Second tab");
+  await expect(other.getByRole("button",{ name: "Copy local JSON" })).toBeVisible();
+  await expect(other.getByRole("region",{ name: "Canvas" })).toContainText("Second tab");
+  await other.getByRole("button",{ name: "Reload saved version" }).click();
+  await expect(other.getByRole("region",{ name: "Canvas" })).toContainText("Newest local");
+  await other.close();
+});
+
+for (const colorScheme of ["light","dark"] as const) {
+  test(`${colorScheme} designer and library fit and expose accessible controls`, async ({ page },info) => {
+    if (info.project.name === "mobile") await page.setViewportSize({ width: 360,height: 800 });
+    await page.emulateMedia({ colorScheme });
+    const { root } = await fixture(page);
+    await create(page,root,"Space roster");
+    for (const surface of ["designer","library"]) {
+      if (surface === "library") {
+        await page.getByRole("button",{ name: "Generate sample file" }).click();
+        await expect(page.getByRole("link",{ name: "Download file" })).toBeVisible({ timeout: 30_000 });
+        await page.goto(root);
+        await expect(page.getByRole("link",{ name: "Space roster", exact: true }).first()).toBeVisible();
+      }
+      await expectNoHorizontalScroll(page);
+      expect(await axeSerious(page)).toEqual([]);
+      await settleAnimations(page);
+      await page.screenshot({ path: path.join(SCRATCH,`${surface}-${info.project.name}-${colorScheme}.png`),animations: "disabled",scale: "css" });
+    }
+  });
+}
+
+test("a slow preview retains the sample and never replaces a newer edit", async ({ page }) => {
+  const { root } = await fixture(page);
+  await create(page,root,"Preview changes");
+  const preview = page.getByRole("region",{ name: "Sample preview" });
+  const button = page.getByRole("button",{ name: "Preview sample" });
+  await button.click();
+  await expect(preview.getByRole("columnheader",{ name: "Display name" })).toBeVisible();
+  let release!: () => void;
+  const hold = new Promise<void>(resolve => { release = resolve; });
+  await page.route("**/preview",async route => { const response = await route.fetch(); await hold; await route.fulfill({ response }).catch(() => {}); },{ times: 1 });
+  try {
+    await button.click();
+    await expect(preview.getByRole("columnheader",{ name: "Display name" })).toBeVisible({ timeout: 2000 });
+    await headingEdit(page,"Updated");
+  } finally { release(); }
+  await expect(preview.getByRole("columnheader",{ name: "Updated" })).toBeVisible();
+});
+
+test("generated samples respect ownership and current space permissions", async ({ page,browser }) => {
+  test.setTimeout(60_000);
+  const { space,root,headers } = await fixture(page);
+  const viewer = (await (await page.request.get("/api/users?q=viewer%40example.com")).json()).items[0];
+  const membership = `/api/spaces/${space}/members/${viewer.id}`;
+  expect((await page.request.put(membership,{ headers,data: { roles: ["demo_report_editor"] } })).status()).toBe(200);
+  const version = await create(page,root,"Private sample");
+  await page.getByRole("button",{ name: "Generate sample file" }).click();
+  await expect(page.getByRole("link",{ name: "Download file" })).toBeVisible({ timeout: 30_000 });
+  const owned = new URL(page.url()).pathname;
+  const ctx = await browser.newContext({ baseURL: new URL(page.url()).origin, storageState: { cookies: [],origins: [] } });
+  const other = await ctx.newPage();
+  try {
+    await signIn(other,"viewer"); await other.waitForURL(u => u.pathname === "/");
+    await other.goto(root); await expect(other.getByRole("link",{ name: "Private sample" })).toHaveCount(0);
+    await other.goto(owned);
+    await expect(other.getByRole("link",{ name: "Download file" })).toHaveCount(0);
+    expect((await other.request.get(`/api${owned}`)).status()).toBe(404);
+    expect((await other.request.get(`/api${owned}/download`)).status()).toBe(404);
+    await other.goto(version);
+    await other.getByRole("button",{ name: "Generate sample file" }).click();
+    const download = other.getByRole("link",{ name: "Download file" });
+    await expect(download).toBeVisible({ timeout: 30_000 });
+    const ownDownload = await download.getAttribute("href");
+    expect((await other.request.get(ownDownload!)).status()).toBe(200);
+    expect((await page.request.put(membership,{ headers,data: { roles: ["viewer"] } })).status()).toBe(200);
+    await other.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+    await expect(download).toHaveCount(0);
+    await expect(other.getByText(/no longer have access|permission/i).first()).toBeVisible();
+    expect((await other.request.get(ownDownload!)).status()).toBe(403);
+    expect((await other.goto(`${root}?state=ready`))?.status()).toBe(404);
+  } finally { await ctx.close(); }
+});
+
+test("keyboard and pointer reorder the same document; formula, totals and removal survive undo", async ({ page },info) => {
+  const { root } = await fixture(page);
+  await create(page,root,"Column order");
+  const canvas = page.getByRole("region",{ name: "Canvas" });
+  const ordered = () => canvas.locator('li').evaluateAll(rows => rows.map(r => r.querySelector("button")?.textContent));
+  const start = await ordered();
+  const handle = canvas.getByRole("button",{ name: "Reorder item 1",exact: true });
+  await handle.focus(); await handle.press("Space"); await handle.press("ArrowDown"); await handle.press("Space");
+  const moved = [start[1],start[0],...start.slice(2)];
+  await expect.poll(ordered).toEqual(moved);
+  await page.getByRole("button",{ name: "Undo" }).click();
+  await expect.poll(ordered).toEqual(start);
+  if (info.project.name === "desktop") {
+    const from = (await handle.boundingBox())!;
+    const target = (await canvas.getByRole("button",{ name: "Reorder item 2",exact: true }).boundingBox())!;
+    await page.mouse.move(from.x + from.width / 2,from.y + from.height / 2); await page.mouse.down();
+    await page.mouse.move(target.x + target.width / 2,target.y + target.height / 2,{ steps: 12 }); await page.mouse.up();
+  } else await canvas.getByRole("button",{ name: "Move item 1 down" }).click();
+  await expect.poll(ordered).toEqual(moved);
+  await expect(page.getByRole("heading",{ name: /^Saved · Revision [2-9]/ })).toBeVisible();
+  await pane(page,"Data",async () => { await page.getByRole("button",{ name: "Add formula" }).click(); });
+  await pane(page,"Settings",async () => {
+    await page.getByLabel("Formula",{ exact: true }).fill("1");
+    await page.getByLabel("Column total").selectOption("count");
+    await page.getByRole("button",{ name: "Column actions" }).click();
+    await page.getByRole("menuitem",{ name: "Remove column" }).click();
+    await expect(page.getByRole("menuitem",{ name: "Remove column" })).toHaveCount(0);
+    await expect(page.getByLabel("Template name",{ exact: true })).toBeFocused();
+  });
+  await expect(canvas.locator("li")).toHaveCount(4);
+  await page.getByRole("button",{ name: "Undo" }).click();
+  await expect(canvas.locator("li")).toHaveCount(5);
+  await canvas.getByRole("button",{ name: "Report settings" }).click();
+  await pane(page,"Settings",async () => {
+    await page.getByRole("switch",{ name: "Grand total" }).click();
+    await page.getByLabel("Report title",{ exact: true }).fill("Roster for {param.region}");
+  });
+  await page.getByLabel("region",{ exact: true }).fill("West");
+  await page.getByRole("button",{ name: "Preview sample" }).click();
+  await expect(page.getByRole("region",{ name: "Sample preview" })).toContainText("Sample total");
+  await expect(page.getByRole("region",{ name: "Sample preview" })).toContainText("Roster for West");
+});
+
+test("automatic preview coalesces edits at 400ms and preserves the 800ms save", async ({ page }) => {
+  const { root } = await fixture(page);
+  const version = await create(page,root,"Preview timing");
+  await page.getByRole("button",{ name: "Preview sample" }).click();
+  await expect(page.getByRole("region",{ name: "Sample preview" })).toBeVisible();
+  await page.getByRole("region",{ name: "Canvas" }).getByRole("button",{ name: /Display name/ }).first().click();
+  const settings = page.getByRole("button",{ name: "Settings",exact: true });
+  if (await settings.isVisible()) await settings.click();
+  const heading = page.getByLabel("Column heading");
+  await expect(heading).toBeVisible();
+  const start = new Date();
+  await page.clock.install({ time: start });
+  await page.clock.pauseAt(new Date(start.getTime() + 2500));
+
+  const requests: string[] = [];
+  page.on("request", request => {
+    const target = new URL(request.url()).pathname;
+    if (target === `/api${version}/preview` || (target === `/api${version}` && request.method() === "PATCH")) {
+      const spec = request.postDataJSON().spec;
+      if (spec) requests.push(`${request.method()} ${spec.columns[0].header}`);
+    }
+  });
+  await heading.fill("First");
+  await page.clock.runFor(300);
+  await heading.fill("Latest");
+  await page.clock.runFor(399);
+  expect(requests).toEqual([]);
+  await page.clock.runFor(1);
+  await expect.poll(() => requests).toEqual(["POST Latest"]);
+  await page.clock.runFor(399);
+  expect(requests).toEqual(["POST Latest"]);
+  await page.clock.runFor(1);
+  await expect.poll(() => requests).toEqual(["POST Latest","PATCH Latest"]);
+});

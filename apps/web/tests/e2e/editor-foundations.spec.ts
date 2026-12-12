@@ -146,6 +146,7 @@ test("retry saves a newer queued edit using the last acknowledged revision", asy
   await expect(status).toContainText("Revision 1");
   await expect(source).toHaveValue("staff.team");
   await activate(save.getByRole("button", { name: "Retry save" }));
+  await expect(save.getByRole("heading", { name: "Draft saving" })).toBeFocused();
   await expect(status).toContainText("Saved · Revision 2");
   await expect(save.getByRole("region", { name: "Saved mapping" })).toContainText('"sourceKey": "staff.team"');
 });

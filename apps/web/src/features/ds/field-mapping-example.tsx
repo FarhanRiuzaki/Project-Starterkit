@@ -162,7 +162,7 @@ export function FieldMappingExample() {
             backend.current = { revision: backend.current.revision + 1, edges: referenceEdges };
             toast("A newer revision is available in the example.");
           }}>Simulate another save</Button>
-          {saveState.kind === "failed" && <Button type="button" variant="secondary" size="sm" onClick={() => saver.current?.retry()}><Icon icon={RefreshIcon} />Retry save</Button>}
+          {saveState.kind === "failed" && <Button type="button" variant="secondary" size="sm" onClick={() => { savingHeading.current?.focus(); saver.current?.retry(); }}><Icon icon={RefreshIcon} />Retry save</Button>}
           {saveState.kind === "conflict" && <>
             <Button type="button" variant="secondary" size="sm" onClick={() => void copyLocal(saveState.local)}><Icon icon={CopyIcon} />Copy local draft</Button>
             <Button type="button" variant="secondary" size="sm" onClick={reloadSaved}>Reload saved draft</Button>

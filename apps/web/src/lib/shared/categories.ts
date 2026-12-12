@@ -15,7 +15,7 @@ const TONE_OF = {
   healthy: ["success", "healthy", "active", "live", "published", "done", "on", "set", "ready"],
   down: ["error", "failed", "timeout", "refused", "not_sent", "down", "missing"],
   degraded: ["warning", "degraded", "stale", "late", "out_of_date", "check", "sent_back", "unanswered"],
-  stopped: ["nothing", "idle", "skipped", "off", "paused", "draft", "retired", "superseded", "inactive", "archived", "not_live", "signed_out"],
+  stopped: ["nothing", "idle", "skipped", "off", "paused", "draft", "retired", "superseded", "inactive", "archived", "expired", "not_live", "signed_out"],
   progress: ["in_progress", "queued", "sending", "open", "running", "loading", "in_review", "waiting"],
   unknown: ["unknown", "no_data"],
 } as const satisfies Record<Health, readonly string[]>;

@@ -9,6 +9,10 @@ describe("switchHref: where switching to another space goes", () => {
     expect(switchHref(`/spaces/${A}/members`, B)).toBe(`/spaces/${B}/members`);
     expect(switchHref(`/spaces/${A}/members/`, B)).toBe(`/spaces/${B}/members`);
   });
+  it("opens reports only with access in the destination space", () => {
+    expect(switchHref(`/spaces/${A}/reports/templates`, B, ["report.view"])).toBe(`/spaces/${B}/reports`);
+    expect(switchHref(`/spaces/${A}/reports/templates`, B, [])).toBe(`/spaces/${B}/members`);
+  });
   it("members when the page doesn't exist in a space, or the page is outside any space", () => {
     expect(switchHref(`/spaces/${A}/nope/x`, B)).toBe(`/spaces/${B}/members`);
     expect(switchHref(`/spaces/${A}`, B)).toBe(`/spaces/${B}/members`);

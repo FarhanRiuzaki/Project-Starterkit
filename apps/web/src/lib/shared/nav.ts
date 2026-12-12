@@ -1,7 +1,7 @@
 import type { PermissionName } from "@starterkit/shared/permissions";
 import { canonicalSelection } from "@starterkit/shared/filter-selection";
 
-export type NavIcon = "dashboard" | "users" | "roles" | "permissions" | "activity" | "signin" | "ds" | "profile" | "projects" | "members" | "integrations" | "approvals" | "workflows";
+export type NavIcon = "dashboard" | "users" | "roles" | "permissions" | "activity" | "signin" | "ds" | "profile" | "projects" | "members" | "integrations" | "approvals" | "workflows" | "reports";
 export type NavGroup = "main" | "space" | "access" | "configuration" | "audit" | "personal";
 /**
  * `shortcut` is "" for an item without one; `perm` null = every signed-in user. `children`, listed under the item in
@@ -23,7 +23,7 @@ export type NavItem = {
 /** A palette action: a verb + object label and the page it opens (architecture.test.ts: a real page guarded by pagePerm). */
 export type NavAction = { href: string; label: string };
 /** The pages every space has (/spaces/<id>/<page>). */
-export const SPACE_PAGES = ["members"] as const;
+export const SPACE_PAGES = ["members", "reports"] as const;
 export type SpacePage = (typeof SPACE_PAGES)[number];
 export type NavChild = { href: string; label: string; icon?: NavIcon };
 export type NavSection = { id: NavGroup; label: string; items: NavItem[] };
@@ -35,6 +35,7 @@ export const NAV: readonly NavItem[] = [
     { href: "/approvals?mine=1", label: "Waiting for me" }, { href: "/approvals", label: "All requests" },
   ] },
   { href: "/spaces", label: "Members", icon: "members", shortcut: "G E", group: "space", perm: null, space: "members" },
+  { href: "/reports", label: "Reports", icon: "reports", shortcut: "", group: "space", perm: null, space: "reports" },
   { href: "/users", label: "Users", icon: "users", shortcut: "G U", group: "access", perm: "user.view", actions: [{ href: "/users/new", label: "Create user" }] },
   { href: "/roles", label: "Roles", icon: "roles", shortcut: "G R", group: "access", perm: "role.view" },
   { href: "/permissions", label: "Permissions", icon: "permissions", shortcut: "G P", group: "access", perm: "permission.view" },
@@ -63,10 +64,10 @@ const GROUPS: Record<NavGroup, string> = { main: "Main", space: "Space", access:
  * caller is in no space) drops every page of a space, which all need one, unless they hold space.manage: /spaces is
  * where they create one. `showcase` false (the deployment hides the catalog) drops the catalog item.
  */
-export function navFor(perms: ReadonlySet<PermissionName>, noSpace: boolean, showcase: boolean): NavSection[] {
+export function navFor(perms: ReadonlySet<PermissionName>, noSpace: boolean, showcase: boolean, reports = false): NavSection[] {
   const dropSpace = noSpace && !perms.has("space.manage");
   return (Object.keys(GROUPS) as NavGroup[])
-    .map((id) => ({ id, label: GROUPS[id], items: NAV.filter((n) => n.group === id && !(dropSpace && n.space) && !(n.showcase && !showcase) && (n.perm === null || perms.has(n.perm))) }))
+    .map((id) => ({ id, label: GROUPS[id], items: NAV.filter((n) => n.group === id && (n.space !== "reports" || reports) && !(dropSpace && n.space) && !(n.showcase && !showcase) && (n.perm === null || perms.has(n.perm))) }))
     .filter((s) => s.items.length > 0);
 }
 

@@ -1,5 +1,6 @@
 "use client";
 
+import { useReportNavigation } from "./use-report-navigation";
 import { Kbd } from "@starterkit/ui/ds/kbd";
 import { Brand } from "@starterkit/ui/ds";
 import { cn } from "@starterkit/ui/lib/cn";
@@ -70,7 +71,8 @@ export function Sidebar({ mark, wordmark, space }: { mark: ReactNode; wordmark: 
   const { perms, showcase } = useAuth();
   const { prefs, update } = usePrefs();
   const navHref = useNavHref();
-  const sections = navFor(perms, useNoSpace(), showcase);
+  const reports = useReportNavigation();
+  const sections = navFor(perms, useNoSpace(), showcase, reports);
   const collapsed = prefs.sidebar === "collapsed";
   // The toggle swaps between two buttons, so the pressed one unmounts; hand keyboard focus to its counterpart.
   const toggleRef = useRef<HTMLButtonElement>(null);

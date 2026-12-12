@@ -1,10 +1,10 @@
 import { Icon, type IconData } from "@starterkit/ui/ui/icon";
-import { BranchIcon, ExternalLinkIcon, FolderIcon, IdentityIcon, KeyIcon, LogIcon, OverviewIcon, SecureIcon, SessionsIcon, SuccessIcon, SurfacesIcon, UsersIcon } from "@starterkit/ui/ui/icons";
+import { BranchIcon, ExternalLinkIcon, FileIcon, FolderIcon, IdentityIcon, KeyIcon, LogIcon, OverviewIcon, SecureIcon, SessionsIcon, SuccessIcon, SurfacesIcon, UsersIcon } from "@starterkit/ui/ui/icons";
 import type { NavIcon } from "@/lib/shared/nav";
 
 const MAP = {
   dashboard: OverviewIcon, users: UsersIcon, roles: KeyIcon, permissions: SecureIcon, activity: LogIcon, signin: SessionsIcon,
-  ds: SurfacesIcon, profile: IdentityIcon, projects: FolderIcon, members: UsersIcon, integrations: ExternalLinkIcon, approvals: SuccessIcon, workflows: BranchIcon,
+  ds: SurfacesIcon, profile: IdentityIcon, projects: FolderIcon, members: UsersIcon, integrations: ExternalLinkIcon, approvals: SuccessIcon, workflows: BranchIcon, reports: FileIcon,
 } as const satisfies Record<NavIcon, IconData>;
 
 /** 16 px stroke-1.5 nav icon; nothing for a nav child without one. */

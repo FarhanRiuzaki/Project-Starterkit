@@ -123,6 +123,12 @@ jobs:
       - run: bunx playwright install --with-deps chromium
         working-directory: apps/web
 
+      - name: Install independent report readers
+        run: |
+          python3 -m venv "$RUNNER_TEMP/report-readers"
+          "$RUNNER_TEMP/report-readers/bin/pip" install -r apps/web/tests/e2e/readers/requirements.txt
+          echo "REPORT_READER_PYTHON=$RUNNER_TEMP/report-readers/bin/python" >> "$GITHUB_ENV"
+
       # Next's build cache: an unchanged module is not compiled again.
       - uses: actions/cache@v4
         with:

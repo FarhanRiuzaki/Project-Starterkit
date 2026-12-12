@@ -35,7 +35,10 @@ export default async function MainLayout({ children }: { children: React.ReactNo
   // only in spaces/[spaceId]/layout.tsx: that layout renders inside this segment's loading boundary, after the response
   // has started, so its notFound() alone answers 200.
   const spaceId = spaceIdOf(path);
-  if (spaceId && h.get("rsc") !== "1" && !(await openSpace(spaceId))) notFound();
+  if (spaceId && h.get("rsc") !== "1") {
+    const space = await openSpace(spaceId);
+    if (!space || (/^\/spaces\/[^/]+\/reports(?:[/?#]|$)/.test(path) && !space.can.includes("report.view"))) notFound();
+  }
   const prefs = parsePrefs((await cookies()).get(PREFS_COOKIE)?.value);
   return (
     <AuthProvider user={user} perms={perms} grantablePermissions={grantablePermissions} csrf={csrf} showcase={config().DESIGN_SYSTEM_PAGES}>

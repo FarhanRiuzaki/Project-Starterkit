@@ -33,8 +33,9 @@ const spaceOf = (path: string) => /^\/spaces\/([^/]+)/.exec(path)?.[1];
  * Where switching to space `id` goes from `path`: the same page under the new space when every space has it
  * (SPACE_PAGES), else members.
  */
-export function switchHref(path: string, id: string): string {
+export function switchHref(path: string, id: string, capabilities: readonly string[] = []): string {
   const page = /^\/spaces\/[^/]+\/([^/]+)/.exec(path)?.[1];
+  if (page === "reports" && !capabilities.includes("report.view")) return spaceHref(id, "members");
   return spaceHref(id, SPACE_PAGES.includes(page as SpacePage) ? (page as SpacePage) : "members");
 }
 
@@ -124,7 +125,7 @@ export function SpaceSwitcher({ drawer }: { drawer?: boolean }) {
     );
   }
 
-  const pick = (id: string) => { const to = switchHref(path, id); if (leaveHeld(to)) return; update({ space: id }); router.push(to); };
+  const pick = (id: string) => { const to = switchHref(path, id, items.find(s => s.id === id)?.can); if (leaveHeld(to)) return; update({ space: id }); router.push(to); };
   return (
     <DropdownMenu open={open} onOpenChange={(o) => { setOpen(o); setTip(false); if (o) setUsed(true); }}>
       <Tooltip open={tip && !open} onOpenChange={setTip}>
