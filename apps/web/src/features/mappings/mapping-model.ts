@@ -39,6 +39,9 @@ export const samePin = (a: Pin, b: Pin) =>
   a.operationKey === b.operationKey &&
   a.connectorVersionId === b.connectorVersionId &&
   a.schemaHash === b.schemaHash;
+export function assignment(spec: MappingSpec, path: string): ValueSource | undefined {
+  return Object.hasOwn(spec.fields, path) ? spec.fields[path] : undefined;
+}
 export function setValue(spec: MappingSpec, path: string, value: ValueSource | null): MappingSpec {
   const fields = { ...spec.fields };
   if (value) fields[path] = value;
@@ -60,7 +63,7 @@ function refs(value: ValueSource): string[] {
 }
 export type MappingEdit = { next: MappingSpec; explanation?: string; confirmLookup?: true };
 export function connectField(spec: MappingSpec, key: string, path: string): MappingEdit {
-  const old = spec.fields[path],
+  const old = assignment(spec, path),
     field = fieldRef(key);
   if (!old) return { next: setValue(spec, path, field) };
   if (refs(old).includes(key)) return { next: spec };
@@ -100,7 +103,7 @@ export function graphOf(
   const keys = new Set(source?.fields.map((f) => f.key));
   const declared = new Set(targets.map((t) => t.path));
   const rows: TargetField[] = targets.map((target) => {
-    const value = spec.fields[target.path],
+    const value = assignment(spec, target.path),
       trace = preview?.trace.find((t) => t.path === target.path);
     const invalid = preview?.problems.some((p) => p.path === target.path) || (value && refs(value).some((key) => !keys.has(key)));
     return {

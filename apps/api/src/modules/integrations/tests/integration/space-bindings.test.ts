@@ -192,3 +192,27 @@ it("fully masks declared empty, null and generated values and omits provider key
   expect(JSON.parse(full.request.json)).toMatchObject({ empty: "", unknown: null, serial: "54321", publicFields: { numeric: 54321 } });
   expect(full.response.json.Echo).toMatchObject({ generated: full.response.json.ExternalId, publicFields: { "record-54321-end": { secret: "nested" } } });
 });
+
+it("an interleaved second administrator cannot restore revoked production access from an old binding form", async () => {
+  const manager = await signIn("google"), userId = (await resolveSession(manager))!.user.id;
+  const role = Bun.randomUUIDv7();
+  await db.insert(roles).values({ id: role, key: role, name: "Second binding manager" });
+  await db.insert(rolePermissions).values({ roleId: role, permission:"integration.manage" });
+  await db.insert(userRoles).values({ userId,roleId:role });
+  await db.insert(spaceMembers).values({ userId,spaceId,role:"space_admin" });
+  const [version]=await db.select().from(connectorVersions).where(eq(connectorVersions.id,versionId));
+  const spec=version!.spec as ConnectorSpec;
+  await db.update(connectorVersions).set({spec:{...spec,operations:[...spec.operations,{...spec.operations[0]!,key:"other",name:"Other"}]}}).where(eq(connectorVersions.id,versionId));
+  const config={enabled:true,environments:["dev","prod"],operationKeys:["send","other"]};
+  const create=await call("POST",url,{token,body:{...config,connectorId}});
+  expect(create.status).toBe(201);
+  const {id}=await create.json() as ConnectorBindingDto;
+  const get=async(actor:string)=>(await (await call("GET",url+"/admin",{token:actor})).json() as {items:ConnectorBindingDto[]}).items[0]!;
+  expect(await get(manager)).toMatchObject(config);
+  expect((await call("PATCH",url+"/"+id,{token,body:{environments:["dev"]}})).status).toBe(200);
+  const stale=await call("PATCH",url+"/"+id,{token:manager,body:{expected:config,operationKeys:["send"],environments:["dev","prod"],enabled:true}});
+  expect(stale.status).toBe(409);
+  expect(await get(manager)).toMatchObject({enabled:true,environments:["dev"],operationKeys:["send","other"]});
+  expect((await call("PATCH",url+"/"+id,{token:manager,body:{expected:{...config,environments:["dev"],operationKeys:["other","send"]},operationKeys:["send"]}})).status).toBe(200);
+  expect(await get(token)).toMatchObject({enabled:true,environments:["dev"],operationKeys:["send"]});
+});

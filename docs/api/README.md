@@ -152,6 +152,8 @@ Dashboard and both audit GET endpoints accept either an inclusive calendar pair 
 
 ### Rules a JSON Schema can't carry
 
+Connector binding PATCH accepts changed settings and an optional `expected` snapshot of `enabled`, `operationKeys` and `environments`. The service compares the snapshot against the locked binding after authorization, treating both lists as sets. A mismatch returns HTTP 409 `invalid_state` before any change. The administration form uses this precondition for every edit. Sending only `enabled: false` can disable a binding whose operation has been removed from the published connector.
+
 - [ActivityQuery](schemas/ActivityQuery.json), [AuthLogQuery](schemas/AuthLogQuery.json): `from` and `to` come as a
   pair of calendar dates in the app time zone (both days included), `to` ≥ `from`, at most 92 days apart.
   `format=csv` answers `text/csv` (attachment) with the whole filtered list, newest first, up to 10,000 rows; a cell

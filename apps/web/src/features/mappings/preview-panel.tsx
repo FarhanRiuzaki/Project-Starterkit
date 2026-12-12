@@ -11,7 +11,7 @@ import { api, errorText } from "@/lib/client/api";
 import { Choice, TextField } from "@/components/editor-fields";
 import { categoryChip, MAPPING_MODE_LABEL } from "@/lib/shared/categories";
 import { memberSampleRead } from "@/lib/shared/queries";
-import { useScopedRead } from "@/lib/client/use-space-catalog";
+import { accessEnded, useScopedRead } from "@/lib/client/use-space-catalog";
 
 type SampleProps = { space: string; value: string; onChange: (value: string) => void };
 
@@ -50,9 +50,14 @@ function MemberSample({ space, value, onChange }: SampleProps) {
   const [page, setPage] = useState(1);
   const sample = memberSampleRead(space, q, page);
   const read = useScopedRead<Page<SpaceMemberDto>>(sample.key, sample.path);
-  const rows = read.error ? [] : (read.data?.items.filter((row) => row.active) ?? []);
+  const rows = accessEnded(read.error) ? [] : (read.data?.items.filter((row) => row.active) ?? []);
   useEffect(() => {
-    if (value && (read.error || (read.data && !read.data.items.some((row) => row.active && row.userId === value)))) onChange("");
+    if (
+      value &&
+      (accessEnded(read.error) ||
+        (!read.error && read.data && !read.data.items.some((row) => row.active && row.userId === value)))
+    )
+      onChange("");
   }, [read.data, read.error, value, onChange]);
   return (
     <div className="grid min-w-0 gap-list">

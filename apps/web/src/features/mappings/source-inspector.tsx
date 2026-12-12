@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { createContext, useContext, useId, useState } from "react";
 import type { MappingSourceDto, MappingSpec, MappingTarget, Transform, ValueSource } from "@starterkit/shared/contracts/mappings";
 import { APP_TIME_ZONE } from "@starterkit/ui/lib/format";
 import { DATE_PATTERNS } from "@starterkit/ui/lib/column-format";
@@ -8,15 +8,33 @@ import { Button } from "@starterkit/ui/ui/button";
 import { Input } from "@starterkit/ui/ui/input";
 import { ActionMenu, Field, Notice } from "@starterkit/ui/ds";
 import { Choice, TextField } from "@/components/editor-fields";
-import { fieldRef, setValue } from "./mapping-model";
+import { assignment, fieldRef, setValue } from "./mapping-model";
 
 type Atom = Extract<ValueSource, { kind: "constant" }>["value"];
 type FieldRef = ReturnType<typeof fieldRef>;
 const opts = (values: readonly string[]) => values.map((s) => [s, s] as const);
-function NumericValue({ label, value, change }: { label: string; value: number; change: (n: number) => void }) {
+type ScalarPath = readonly (string | number)[];
+export const NumericDraftContext = createContext<{
+  invalid: ReadonlyMap<string, string>;
+  update: (key: string, raw: string | null) => void;
+} | null>(null);
+
+function NumericValue({
+  path,
+  label,
+  value,
+  change,
+}: {
+  path: ScalarPath;
+  label: string;
+  value: number;
+  change: (n: number) => void;
+}) {
   const id = useId(),
     [editing, setEditing] = useState<string | null>(null);
-  const raw = editing ?? String(value),
+  const drafts = useContext(NumericDraftContext)!,
+    key = JSON.stringify(path);
+  const raw = drafts.invalid.get(key) ?? editing ?? String(value),
     valid = !!raw.trim() && Number.isFinite(Number(raw));
   return (
     <Field id={id} label={label} error={!valid ? "Enter a finite number." : undefined}>
@@ -27,8 +45,14 @@ function NumericValue({ label, value, change }: { label: string; value: number; 
         value={raw}
         onChange={(e) => {
           const v = e.target.value;
-          setEditing(v);
-          if (v.trim() && Number.isFinite(Number(v))) change(Number(v));
+          if (v.trim() && Number.isFinite(Number(v))) {
+            drafts.update(key, null);
+            setEditing(v);
+            change(Number(v));
+          } else {
+            setEditing(null);
+            drafts.update(key, v);
+          }
         }}
         onBlur={() => {
           if (valid) setEditing(null);
@@ -37,7 +61,7 @@ function NumericValue({ label, value, change }: { label: string; value: number; 
     </Field>
   );
 }
-function AtomEditor({ label, value, change }: { label: string; value: Atom; change: (v: Atom) => void }) {
+function AtomEditor({ path, label, value, change }: { path: ScalarPath; label: string; value: Atom; change: (v: Atom) => void }) {
   const kind = value === null ? "null" : typeof value;
   return (
     <div className="grid min-w-0 gap-2">
@@ -50,7 +74,7 @@ function AtomEditor({ label, value, change }: { label: string; value: Atom; chan
       {typeof value === "boolean" ? (
         <Choice label={label} value={String(value)} options={opts(["true", "false"])} onChange={(v) => change(v === "true")} />
       ) : typeof value === "number" ? (
-        <NumericValue label={label} value={value} change={change} />
+        <NumericValue path={path} label={label} value={value} change={change} />
       ) : (
         typeof value === "string" && <TextField label={label} value={value} onChange={change} />
       )}
@@ -85,10 +109,10 @@ function makeTransform(kind: Transform["kind"]): Transform {
       return { kind };
   }
 }
-function TransformArgs({ item, change }: { item: Transform; change: (t: Transform) => void }) {
+function TransformArgs({ path, item, change }: { path: ScalarPath; item: Transform; change: (t: Transform) => void }) {
   switch (item.kind) {
     case "default":
-      return <AtomEditor label="Default" value={item.value} change={(value) => change({ ...item, value })} />;
+      return <AtomEditor path={path} label="Default" value={item.value} change={(value) => change({ ...item, value })} />;
     case "pad":
     case "truncate":
       return (
@@ -173,10 +197,12 @@ function moved<T>(items: T[], from: number, to: number) {
   return copy;
 }
 function FieldEditor({
+  path,
   field,
   fields,
   change,
 }: {
+  path: ScalarPath;
   field: FieldRef;
   fields: MappingSourceDto["fields"];
   change: (v: FieldRef) => void;
@@ -196,7 +222,11 @@ function FieldEditor({
           <legend className="text-label">
             {i + 1}. {transformOptions[t.kind]}
           </legend>
-          <TransformArgs item={t} change={(v) => update(field.transforms.map((x, n) => (n === i ? v : x)))} />
+          <TransformArgs
+            path={[...path, "transforms", i]}
+            item={t}
+            change={(v) => update(field.transforms.map((x, n) => (n === i ? v : x)))}
+          />
           <MoveButtons
             item="transform"
             index={i}
@@ -234,7 +264,7 @@ export function SourceInspector({
   fields: MappingSourceDto["fields"];
   change: (s: MappingSpec) => void;
 }) {
-  const value = spec.fields[target.path],
+  const value = assignment(spec, target.path),
     first = fields[0]?.key;
   if (target.mode !== "mapped") return <Notice>The connector supplies this {target.mode} field.</Notice>;
   const set = (v: ValueSource) => change(setValue(spec, target.path, v));
@@ -276,9 +306,14 @@ export function SourceInspector({
         onChange={mode}
       />
       {value?.kind === "constant" && (
-        <AtomEditor label="Constant" value={value.value} change={(v) => set({ ...value, value: v })} />
+        <AtomEditor
+          path={[target.path, "constant"]}
+          label="Constant"
+          value={value.value}
+          change={(v) => set({ ...value, value: v })}
+        />
       )}
-      {value?.kind === "field" && <FieldEditor field={value} fields={fields} change={set} />}
+      {value?.kind === "field" && <FieldEditor path={[target.path, "field"]} field={value} fields={fields} change={set} />}
       {value?.kind === "template" && (
         <>
           {value.tokens.map((token, i) => (
@@ -286,6 +321,7 @@ export function SourceInspector({
               <legend className="text-label">Token {i + 1}</legend>
               {token.kind === "field" ? (
                 <FieldEditor
+                  path={[target.path, "tokens", i]}
                   fields={fields}
                   field={token}
                   change={(v) => set({ ...value, tokens: value.tokens.map((t, n) => (n === i ? v : t)) })}
@@ -334,9 +370,15 @@ export function SourceInspector({
             onChange={(k) => set({ ...value, key: k === "field" ? fieldRef(first!) : { kind: "constant", value: "" } })}
           />
           {value.key.kind === "field" ? (
-            <FieldEditor field={value.key} fields={fields} change={(key) => set({ ...value, key })} />
+            <FieldEditor
+              path={[target.path, "lookupKey"]}
+              field={value.key}
+              fields={fields}
+              change={(key) => set({ ...value, key })}
+            />
           ) : (
             <AtomEditor
+              path={[target.path, "lookupKey"]}
               label="Lookup key"
               value={value.key.value}
               change={(v) => set({ ...value, key: { kind: "constant", value: v } })}
@@ -384,6 +426,7 @@ export function SourceInspector({
                   {(["key", "value"] as const).map((k) => (
                     <AtomEditor
                       key={k}
+                      path={["table", table.name, i, k]}
                       label={k === "key" ? "Row key" : "Row value"}
                       value={r[k]}
                       change={(v) => updateRows(table.rows.map((row, n) => (n === i ? { ...row, [k]: v } : row)))}
@@ -421,7 +464,12 @@ export function SourceInspector({
             </Button>
           ) : (
             <>
-              <AtomEditor label="Fallback" value={value.fallback} change={(fallback) => set({ ...value, fallback })} />
+              <AtomEditor
+                path={[target.path, "fallback"]}
+                label="Fallback"
+                value={value.fallback}
+                change={(fallback) => set({ ...value, fallback })}
+              />
               <ActionMenu
                 label="Actions for fallback"
                 actions={[

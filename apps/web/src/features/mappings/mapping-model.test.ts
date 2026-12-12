@@ -75,3 +75,14 @@ describe("mapping editor commands", () => {
     expect(edits.undo(edits.push(edits.start(old), proposal.next, { at: 0 })).now).toEqual(old);
   });
 });
+
+it("opens, connects, removes and undoes an assignment to a valid target named toString", () => {
+  const targets = [target("toString")];
+  expect(graphOf(spec, source, targets).targets[0]?.state).toBe("unmapped");
+  const connected = connectField(spec, "a", "toString").next;
+  expect(graphOf(connected, source, targets).edges).toEqual([{ sourceKey: "a", targetPath: "toString" }]);
+  const edits = history<MappingSpec>({ limit: 5, groupMs: 0 });
+  const removed = edits.push(edits.start(connected), setValue(connected, "toString", null), { at: 1 });
+  expect(graphOf(removed.now, source, targets).targets[0]?.state).toBe("unmapped");
+  expect(edits.undo(removed).now.fields["toString"]).toEqual({ kind: "field", key: "a", transforms: [] });
+});

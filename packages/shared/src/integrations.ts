@@ -5,6 +5,11 @@ import { APP_TIME_ZONE } from "@starterkit/ui/lib/format";
 
 export const ENVIRONMENTS = ["dev", "prod"] as const;
 export type Environment = (typeof ENVIRONMENTS)[number];
+/** Validated binding selections contain unique keys; their order does not grant access. */
+export function sameBindingSelection(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every(key => b.includes(key));
+}
+
 export const ENVIRONMENT_LABEL: Record<Environment, string> = { dev: "Development", prod: "Production" };
 /** A logged call's outcome (the connector call log): answered, refused, no answer in time, never left. */
 export const CALL_OUTCOMES = ["ok", "rejected", "timeout", "not_sent"] as const;

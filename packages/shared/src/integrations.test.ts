@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ConnectorSpec } from "./contracts/integrations";
+import { ConnectorSpec, UpdateConnectorBindingBody } from "./contracts/integrations";
 import { completeNames, formatNow, suggestAuto, withAuto, fieldsFromOpenApi, fieldsFromSample, fieldsFromTable, maskTree, maskValue, operationsFromSpec, readSpecPaste, withPresets } from "./integrations";
 
 describe("field trees", () => {
@@ -292,4 +292,13 @@ it.each(["request", "response"] as const)("pastes the supported %s independently
     from: "openapi", fields: [{ name: "value", type: "string", required: false }],
   });
   expect(readSpecPaste(doc, "/x", "POST", side === "request" ? "response" : "request")).toEqual(expect.stringMatching(/non-null type.*"mixed"/));
+});
+
+it("accepts existing partial binding updates and rejects incomplete or standalone write preconditions", () => {
+  const expected = {enabled:true,operationKeys:["send"],environments:["dev"]};
+  expect(UpdateConnectorBindingBody.safeParse({enabled:false}).success).toBe(true);
+  expect(UpdateConnectorBindingBody.safeParse({expected,enabled:false}).success).toBe(true);
+  expect(UpdateConnectorBindingBody.safeParse({expected}).success).toBe(false);
+  expect(UpdateConnectorBindingBody.safeParse({expected:{enabled:true},enabled:false}).success).toBe(false);
+  expect(UpdateConnectorBindingBody.safeParse({expected:{...expected,environments:["dev","dev"]},enabled:false}).success).toBe(false);
 });

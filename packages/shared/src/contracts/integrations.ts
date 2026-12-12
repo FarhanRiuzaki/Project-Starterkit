@@ -220,9 +220,9 @@ export const CreateConnectorBindingBody = z.strictObject({
   connectorId: z.uuid(), operationKeys, environments: bindingEnvironments.default(["dev"]), enabled: z.boolean().default(true),
 });
 export type CreateConnectorBindingBody = z.infer<typeof CreateConnectorBindingBody>;
-export const UpdateConnectorBindingBody = z.strictObject({
-  operationKeys: operationKeys.optional(), environments: bindingEnvironments.optional(), enabled: z.boolean().optional(),
-}).refine(body => Object.keys(body).length > 0, "Choose a setting to update.");
+const bindingSettings = z.strictObject({ operationKeys, environments: bindingEnvironments, enabled: z.boolean() });
+export const UpdateConnectorBindingBody = bindingSettings.partial().extend({ expected: bindingSettings.optional() })
+  .refine(body => body.enabled !== undefined || !!body.operationKeys || !!body.environments, "Choose a setting to update.");
 export type UpdateConnectorBindingBody = z.infer<typeof UpdateConnectorBindingBody>;
 export const ConnectorBindingListQuery = ListQuery.extend({ sort: sortParam(["name"]) });
 export type ConnectorBindingListQuery = z.infer<typeof ConnectorBindingListQuery>;

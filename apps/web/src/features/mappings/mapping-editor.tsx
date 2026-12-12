@@ -35,7 +35,7 @@ import {
   type OperationChoice,
   type MappingEdit,
 } from "./mapping-model";
-import { SourceInspector } from "./source-inspector";
+import { NumericDraftContext, SourceInspector } from "./source-inspector";
 import { MAPPING_EDITOR_SHAPE } from "./shapes";
 import { TestRequest } from "./test-request";
 import { useMappingDraft } from "./use-mapping-draft";
@@ -114,7 +114,18 @@ function Editor({
     editable = own && access.edit && !mapping.archived && version.status === "draft";
   const draft = useMappingDraft(path, version, editable),
     { spec, state } = draft;
-  const guard = useLeaveGuard(editable && state.kind !== "saved");
+  const [invalidNumbers, setInvalidNumbers] = useState<ReadonlyMap<string, string>>(() => new Map());
+  const malformed = editable && invalidNumbers.size > 0;
+  function updateNumber(key: string, raw: string | null) {
+    setInvalidNumbers((current) => {
+      if (raw === null && !current.has(key)) return current;
+      const next = new Map(current);
+      if (raw === null) next.delete(key);
+      else next.set(key, raw);
+      return next;
+    });
+  }
+  const guard = useLeaveGuard(editable && (malformed || state.kind !== "saved"));
   const [selected, select] = useState<string | null>(null),
     [view, setView] = useState<"map" | "list">("list");
   const [info, explain] = useState(""),
@@ -134,7 +145,7 @@ function Editor({
     editable ? state.revision : version.revision,
     subject,
     editable,
-    !!source && !!op && access.active && !mapping.archived,
+    !malformed && !!source && !!op && access.active && !mapping.archived,
   );
   const graph = graphOf(spec, source, op?.targets ?? [], preview.result);
   const props = {
@@ -196,7 +207,7 @@ function Editor({
           editable && (
             <Button
               pending={busy === "submit"}
-              disabled={!subject || !op || !!busy || state.kind === "conflict" || state.kind === "failed"}
+              disabled={malformed || !subject || !op || !!busy || state.kind === "conflict" || state.kind === "failed"}
               onClick={() => void run("submit", () => update("submit", { subjectId: subject }))}
             >
               Submit for review
@@ -229,6 +240,16 @@ function Editor({
           {error}
         </Notice>
       )}
+      {malformed && (
+        <div className="grid justify-items-start gap-2">
+          <Notice tone="warn" live>
+            Correct the unfinished numeric values in Settings before submitting or previewing.
+          </Notice>
+          <Button variant="secondary" onClick={() => setInvalidNumbers(new Map())}>
+            Keep last valid numbers
+          </Button>
+        </div>
+      )}
       {version.reviewComment && <Notice>Review comment · {version.reviewComment}</Notice>}
       {!op && (
         <Notice tone="warn">
@@ -240,7 +261,7 @@ function Editor({
       {editable && (
         <section aria-label="Draft changes" className="flex flex-wrap items-center gap-2">
           <span role="status" className="text-body-sm text-fg-2">
-            {saveLabel[state.kind]} · Revision {state.revision}
+            {malformed ? "Unfinished numeric input" : saveLabel[state.kind]} · Revision {state.revision}
           </span>
           <Button
             variant="secondary"
@@ -328,7 +349,9 @@ function Editor({
           }
           inspector={
             target && source ? (
-              <SourceInspector key={target.path} {...{ spec, target }} fields={source.fields} change={draft.edit} />
+              <NumericDraftContext.Provider value={{ invalid: invalidNumbers, update: updateNumber }}>
+                <SourceInspector key={target.path} {...{ spec, target }} fields={source.fields} change={draft.edit} />
+              </NumericDraftContext.Provider>
             ) : (
               <p className="text-body-sm text-fg-2">Select a target to edit its value.</p>
             )
@@ -350,15 +373,22 @@ function Editor({
         <Panel title="Source sample">
           <div className="grid min-w-0 gap-list md:max-w-lg">
             <SampleSubject sourceKey={spec.source.key} space={space} value={subject} onChange={setSubject} />
-            <Button variant="secondary" pending={preview.busy} disabled={!subject || !op} onClick={preview.refresh}>
+            <Button variant="secondary" pending={preview.busy} disabled={malformed || !subject || !op} onClick={preview.refresh}>
               Refresh preview
             </Button>
           </div>
         </Panel>
       )}
-      <PreviewPanel preview={preview} />
+      {!malformed && <PreviewPanel preview={preview} />}
       {access.test && !mapping.archived && version.status === "published" && op?.dev && (
-        <TestRequest key={subject} path={path} href={href} subject={subject} destination={op.label} />
+        <TestRequest
+          key={subject}
+          actorId={access.auth.user.id}
+          path={path}
+          href={href}
+          subject={subject}
+          destination={op.label}
+        />
       )}
       <details className="min-w-0">
         <summary className="cursor-pointer py-2 text-label">Mapping specification</summary>

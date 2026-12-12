@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { sameBindingSelection, type Environment } from "@starterkit/shared/integrations";
 import type { ConnectorBindingDto, ConnectorDetailDto, ConnectorRowDto } from "@starterkit/shared/contracts/integrations";
 import {
   ActionMenu,
@@ -26,7 +27,7 @@ import { LazyConfirmActionDialog } from "@/components/lazy-confirm";
 import { PageHeader } from "@/components/shell/page-header";
 import { SavedViewsMenu } from "@/components/saved-views-menu";
 import { useAuth } from "@/lib/client/auth-context";
-import { api, errorText } from "@/lib/client/api";
+import { api, ApiError, errorText } from "@/lib/client/api";
 import { useTableQuery } from "@/lib/client/use-table-query";
 import { accessEnded, useCatalog, useScopedRead, useSpaceAccess } from "@/lib/client/use-space-catalog";
 import { categoryChip, statusChip } from "@/lib/shared/categories";
@@ -41,6 +42,7 @@ export function BindingsPage({ space }: { space: string }) {
   const t = useTableQuery<ConnectorBindingDto, { q: string }>(adminBindings(space), allowed);
   const [form, open] = useState<ConnectorBindingDto | "new" | null>(null),
     [remove, setRemove] = useState<ConnectorBindingDto | null>(null);
+  const [formGeneration, setFormGeneration] = useState(0);
   async function changed() {
     open(null);
     await Promise.all([
@@ -98,10 +100,15 @@ export function BindingsPage({ space }: { space: string }) {
       />
       {form && edit && (
         <BindingForm
-          key={form === "new" ? "new" : form.id}
+          key={form === "new" ? "new" : form.id + ":" + formGeneration}
           space={space}
           existing={form === "new" ? null : form}
           cancel={() => open(null)}
+          reload={async () => {
+            const current = await t.query.refetch({ throwOnError: true });
+            open(form === "new" ? null : (current.data?.items.find((row) => row.id === form.id) ?? null));
+            setFormGeneration((n) => n + 1);
+          }}
           changed={changed}
         />
       )}
@@ -202,11 +209,13 @@ function BindingForm({
   existing,
   cancel,
   changed,
+  reload,
 }: {
   space: string;
   existing: ConnectorBindingDto | null;
   cancel: () => void;
   changed: () => Promise<void>;
+  reload: () => Promise<void>;
 }) {
   const connectors = useCatalog<ConnectorRowDto>(INTEGRATIONS_KEY, "/api/integrations/connectors", !existing);
   const [id, select] = useState(existing?.connectorId ?? ""),
@@ -219,25 +228,51 @@ function BindingForm({
   const [confirm, setConfirm] = useState(false),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
+  const [stale, setStale] = useState(false);
+  const environments: Environment[] = [];
+  if (dev) environments.push("dev");
+  if (prod) environments.push("prod");
+  const keysChanged = !existing || !sameBindingSelection(keys, existing.operationKeys);
+  const envChanged = !existing || !sameBindingSelection(environments, existing.environments);
+  const enabledChanged = !existing || enabled !== existing.enabled;
+  const disableOnly = !!existing && !enabled && enabledChanged && !keysChanged && !envChanged;
   async function save() {
     setBusy(true);
     setError("");
     try {
-      const environments = [...(dev ? ["dev"] : []), ...(prod ? ["prod"] : [])];
       const url = existing ? `${bindingPath(space)}/${existing.id}` : bindingPath(space);
       await api(url, {
         method: existing ? "PATCH" : "POST",
-        body: JSON.stringify({ operationKeys: keys, environments, enabled, ...(!existing && { connectorId: id }) }),
+        body: JSON.stringify(
+          existing
+            ? {
+                expected: {
+                  operationKeys: existing.operationKeys,
+                  environments: existing.environments,
+                  enabled: existing.enabled,
+                },
+                ...(keysChanged && { operationKeys: keys }),
+                ...(envChanged && { environments }),
+                ...(enabledChanged && { enabled }),
+              }
+            : { connectorId: id, operationKeys: keys, environments, enabled },
+        ),
       });
       await changed();
     } catch (e) {
       setError(errorText(e));
+      setStale(!!existing && e instanceof ApiError && e.status === 409);
     } finally {
       setConfirm(false);
       setBusy(false);
     }
   }
   const ops = detail.error ? [] : (detail.data?.published?.spec.operations ?? []);
+  const obsolete = detail.data && !detail.error ? keys.filter((key) => !ops.some((op) => op.key === key)) : [];
+  const hasChanges = keysChanged || envChanged || enabledChanged;
+  const requiresPublishedKeys = keysChanged || (enabledChanged && enabled);
+  const invalidSelection = !keys.length || !id || environments.length === 0;
+  const unavailableSettings = !!detail.error || (requiresPublishedKeys && obsolete.length > 0);
   const productionChange =
     enabled &&
     prod &&
@@ -266,6 +301,12 @@ function BindingForm({
         {detail.error || connectors.error ? <Notice tone="error">{errorText(detail.error ?? connectors.error)}</Notice> : null}
         <fieldset className="grid min-w-0 gap-2">
           <legend className="text-label">Allowed operations</legend>
+          {obsolete.map((key) => (
+            <label key={key} className="flex items-center gap-2">
+              <Checkbox checked label={key + " (unavailable)"} onToggle={() => setKeys(keys.filter((k) => k !== key))} />
+              {key} (unavailable)
+            </label>
+          ))}
           {ops.map((o) => (
             <label key={o.key} className="flex items-center gap-2">
               <Checkbox
@@ -297,11 +338,16 @@ function BindingForm({
             {error}
           </Notice>
         )}
+        {stale && (
+          <Button variant="secondary" onClick={() => void reload().catch((e) => setError(errorText(e)))}>
+            Reload current binding
+          </Button>
+        )}
         <div className="flex flex-wrap gap-2">
           <Button
             variant="edit"
             pending={busy}
-            disabled={!keys.length || !id || (!dev && !prod) || !!detail.error}
+            disabled={stale || invalidSelection || !hasChanges || (!disableOnly && unavailableSettings)}
             onClick={() => (productionChange ? setConfirm(true) : void save())}
           >
             Save binding

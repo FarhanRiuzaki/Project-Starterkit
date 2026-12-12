@@ -1,5 +1,5 @@
 import type { ConnectorBindingDto, ConnectorBindingListQuery, ConnectorSpec, CreateConnectorBindingBody, OperationSpec, UpdateConnectorBindingBody } from "@starterkit/shared/contracts/integrations";
-import type { Environment } from "@starterkit/shared/integrations";
+import { sameBindingSelection, type Environment } from "@starterkit/shared/integrations";
 import { mappingTargets } from "@starterkit/shared/mapping";
 import { isSuperadmin } from "@starterkit/shared/permissions";
 import { and, eq, ilike, isNull, sql } from "drizzle-orm";
@@ -95,9 +95,15 @@ export function changeBinding(ctx: Ctx, id: string, input?: UpdateConnectorBindi
       await recordActivity(tx, actor, { action: "integration.binding_delete", target, before: auditBinding(binding) });
       return { ok: true };
     }
+    const { expected, ...changes } = input;
+    if (expected && (binding.enabled !== expected.enabled ||
+        !sameBindingSelection(binding.environments, expected.environments) ||
+        !sameBindingSelection(binding.operationKeys, expected.operationKeys))) {
+      throw new ApiError("invalid_state", "This binding changed. Reload its current settings before saving.");
+    }
     const { published } = await versionsOf(tx, connector.id);
     if (input.operationKeys || input.enabled === true) checkOperations(published, input.operationKeys ?? binding.operationKeys);
-    const [row] = await tx.update(bindings).set(input).where(where).returning();
+    const [row] = await tx.update(bindings).set(changes).where(where).returning();
     await recordActivity(tx, actor, { action: "integration.binding_update", target, before: auditBinding(binding), after: auditBinding(row!) });
     return bindingDto(row!, connector.name, published);
   }).catch((error: unknown) => {

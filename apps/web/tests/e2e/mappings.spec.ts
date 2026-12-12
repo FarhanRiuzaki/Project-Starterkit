@@ -328,6 +328,19 @@ test("map a member, review the redacted payload, publish and send one developmen
     });
     await send.click();
     const check = page.getByRole("button", { name: "Check test request" });
+    await expect(check).toBeVisible();
+    const roster = "**/members?*";
+    await page.route(roster, (route) =>
+      route.fulfill({ status: 503, json: { error: { code: "unavailable", message: "Roster temporarily unavailable." } } }),
+    );
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await expect(page.getByText("Roster temporarily unavailable.")).toBeVisible();
+    await expect(sample).toHaveValue(ids.superadmin);
+    await page.unroute(roster);
+    await page.reload();
+    await page.getByLabel("Sample member").selectOption(ids.superadmin);
+    await expect(check).toBeVisible();
+    expect(keys).toHaveLength(1);
     await check.click();
     await expect(check.or(send)).toHaveAttribute("aria-busy", "true");
     await expect(page.getByRole("heading", { name: "Mapping execution", exact: true })).toBeVisible();
@@ -432,6 +445,130 @@ test("map a member, review the redacted payload, publish and send one developmen
     } finally {
       await reader.close();
     }
+  } finally {
+    p.stop();
+  }
+});
+
+test("obsolete binding operations can be disabled and repaired after publication changes", async ({ page }) => {
+  const p = await provider();
+  try {
+    const f = await setup(page, p),
+      base = `/api/spaces/${f.space}/integration-bindings`;
+    const binding = await f.post(base, { connectorId: f.connector, operationKeys: ["send", "other"] });
+    const before = await (await page.request.get(f.api)).json();
+    await f.post(f.api + "/draft");
+    const renamed = { ...before.published.spec.operations[1], key: "replacement", name: "Replacement" };
+    expect(
+      (
+        await page.request.patch(f.api + "/draft", {
+          headers: f.headers,
+          data: { spec: { ...before.published.spec, operations: [before.published.spec.operations[0], renamed] } },
+        })
+      ).ok(),
+    ).toBe(true);
+    await f.publish();
+    await page.goto(f.root + "/bindings");
+    const edit = async () => {
+      await page.getByRole("button", { name: "Actions for " + f.name }).click();
+      await page.getByRole("menuitem", { name: "Edit binding" }).click();
+    };
+    const current = async () =>
+      (await (await page.request.get(base + "/admin")).json()).items.find((r: { id: string }) => r.id === binding.id);
+    await edit();
+    const obsolete = page.getByRole("checkbox", { name: "other (unavailable)" });
+    await expect(obsolete).toBeChecked();
+    await page.getByRole("checkbox", { name: "Enable binding" }).click();
+    await page.getByRole("button", { name: "Save binding" }).click();
+    await expect.poll(async () => (await current()).enabled).toBe(false);
+    await edit();
+    await obsolete.click();
+    await page.getByRole("checkbox", { name: "Replacement" }).click();
+    await page.getByRole("checkbox", { name: "Enable binding" }).click();
+    await page.getByRole("button", { name: "Save binding" }).click();
+    await expect.poll(current).toMatchObject({ enabled: true, environments: ["dev"], operationKeys: ["send", "replacement"] });
+    await edit();
+    const prod = page.getByRole("checkbox", { name: "Production", exact: true });
+    await prod.click();
+    await page.getByRole("button", { name: "Save binding" }).click();
+    await page
+      .getByRole("dialog", { name: "Enable production operations?" })
+      .getByRole("button", { name: "Enable production", exact: true })
+      .click();
+    await expect.poll(current).toMatchObject({ environments: ["dev", "prod"] });
+    await edit();
+    expect(
+      (await page.request.patch(base + "/" + binding.id, { headers: f.headers, data: { environments: ["dev"] } })).ok(),
+    ).toBe(true);
+    await page.getByRole("checkbox", { name: "Replacement" }).click();
+    await page.getByRole("button", { name: "Save binding" }).click();
+    await expect(page.getByText(/This binding changed/)).toBeVisible();
+    await expect(prod).toBeChecked();
+    expect(await current()).toMatchObject({ environments: ["dev"], operationKeys: ["send", "replacement"] });
+    await page.getByRole("button", { name: "Reload current binding" }).click();
+    await expect(prod).not.toBeChecked();
+    await expect(page.getByRole("checkbox", { name: "Replacement" })).toBeChecked();
+    await prod.click();
+    await page.getByRole("button", { name: "Save binding" }).click();
+    await expect(page.getByRole("dialog", { name: "Enable production operations?" })).toBeVisible();
+  } finally {
+    p.stop();
+  }
+});
+
+test("a saved numeric assignment cannot be submitted while the inspector displays an invalid replacement", async ({
+  page,
+  baseURL,
+}) => {
+  const p = await provider();
+  try {
+    const f = await setup(page, p),
+      ids = await demoIds(baseURL);
+    const binding = await f.post(`/api/spaces/${f.space}/integration-bindings`, {
+      connectorId: f.connector,
+      operationKeys: ["other"],
+    });
+    const op = binding.operations[0];
+    const mapping = await f.post("/api" + f.root, {
+      name: "Numeric field",
+      spec: {
+        schemaVersion: 1,
+        source: { key: "spaces.member", version: 1 },
+        operation: {
+          bindingId: binding.id,
+          operationKey: op.key,
+          connectorVersionId: op.connectorVersionId,
+          schemaHash: op.schemaHash,
+        },
+        fields: { other: { kind: "constant", value: 7 } },
+        lookups: [],
+      },
+    });
+    const version = `${f.root}/${mapping.id}/versions/${mapping.versions[0].id}`;
+    await page.goto(version);
+    const submit = page.getByRole("button", { name: "Submit for review", exact: true });
+    await page.getByLabel("Sample member").selectOption(ids.superadmin);
+    await expect(submit).toBeEnabled();
+    await page.getByRole("button", { name: "Select other", exact: true }).click();
+    await pane(page, "Settings", async () => {
+      const input = page.getByLabel("Constant", { exact: true });
+      await expect(input).toHaveValue("7");
+      await input.fill("-");
+      await expect(page.getByText("Enter a finite number.")).toBeVisible();
+    });
+    await expect(submit).toBeDisabled();
+    await submit.evaluate((button) => (button as HTMLButtonElement).click());
+    expect((await (await page.request.get("/api" + version)).json()).status).toBe("draft");
+    await page.getByRole("button", { name: "Keep last valid numbers" }).click();
+    await pane(page, "Settings", async () => {
+      const input = page.getByLabel("Constant", { exact: true });
+      await expect(input).toHaveValue("7");
+      await input.fill("8");
+    });
+    await expect(submit).toBeEnabled();
+    await submit.click();
+    await expect(page.getByRole("button", { name: "Publish by override" })).toBeVisible();
+    expect((await (await page.request.get("/api" + version)).json()).spec.fields.other.value).toBe(8);
   } finally {
     p.stop();
   }
