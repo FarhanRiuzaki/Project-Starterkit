@@ -41,7 +41,7 @@ export const integrationsController = () => new Elysia().use(guard)
   .get("/v1/integrations/calls/facets", ({ ctx, query }) => callFacets(ctx, query), { query: CallListQuery, guard: "integration.view" })
   .get("/v1/integrations/calls/:id", ({ ctx, params }) => callDetail(ctx, idParam(params.id, "call")), { guard: "integration.view" })
   .post("/v1/integrations/calls/:id/reveal", ({ ctx, params }) => revealCall(ctx, idParam(params.id, "call")), { guard: "integration.debug" })
-  .get("/v1/integrations/connectors", ({ query }) => connectorPage(query), { query: ConnectorListQuery, guard: "integration.view" })
+  .get("/v1/integrations/connectors", ({ ctx, query }) => connectorPage(ctx, query), { query: ConnectorListQuery, guard: "integration.view" })
   .post("/v1/integrations/connectors", async (c) => {
     const b = await body(c, CreateConnectorBody).catch(reason);
     return createConnector(c.ctx, b);

@@ -6,7 +6,7 @@
 // environment asks (verifyTls): internal endpoints often carry certificates no client checks (DEC-053 amendment).
 // Every call, made or tried, is one row of the call log (call-log.ts), written after it with the caller's `call`.
 import type { EnvironmentSettings, OperationSpec } from "@starterkit/shared/contracts/integrations";
-import { type Environment, maskTree, readPath, withAuto, withPresets } from "@starterkit/shared/integrations";
+import { type Environment, readPath, withAuto, withPresets } from "@starterkit/shared/integrations";
 import { appDate } from "@starterkit/ui/lib/format";
 import { and, eq, sql } from "drizzle-orm";
 import { createHash } from "node:crypto";
@@ -14,6 +14,7 @@ import { decryptSecret, encryptSecret } from "../../kernel/crypto";
 import { db } from "../../kernel/db";
 import { connectorTokenLock } from "../../kernel/locks";
 import { CallDraft, type CallMeta, type FullCall, tokenTail } from "./call-log";
+import { callEvidence } from "./evidence";
 import { egressCheck, pinned, redirected } from "./egress";
 import { openResponse, sealRequest } from "./profile";
 import { connectorExternalIds, connectorTokens, tokenAad } from "./schema";
@@ -164,24 +165,17 @@ export async function sendOperation(i: { connectorId: string; env: Environment; 
   const s = i.secrets ?? {};
   const logged = new CallDraft({ connectorId: i.connectorId, env: i.env, meta: i.call, operationKey: i.op.key, method: i.op.method, baseUrl: i.settings.baseUrl, path: i.op.path }).hide(s.clientSecret);
   const prepared = withPresets(i.body, i.op.presets);
-  const privateValues = (i.maskedTargetPaths ?? []).map(path => readPath(prepared, path))
-    .filter((v): v is string | number | boolean => ["string", "number", "boolean"].includes(typeof v) && v !== "");
-  // A provider may echo a mapped value under a different response path. Keep the encrypted original for reveal.
-  function redactEchoes(value: unknown): unknown {
-    if (!privateValues.length || value === null || value === undefined) return value;
-    if (Array.isArray(value)) return value.map(redactEchoes);
-    if (typeof value === "object") return Object.fromEntries(Object.entries(value)
-      .filter(([key]) => !privateValues.some(v => key === String(v))).map(([key, v]) => [key, redactEchoes(v)]));
-    return privateValues.some(v => typeof value === "string" ? value.includes(String(v)) : value === v) ? "••••" : value;
-  }
-  const evidence = (value: unknown) => maskTree(redactEchoes(value), i.op.masked);
-  let requestMasked: unknown = evidence(prepared);
+  const project = (body: unknown) => callEvidence(body, i.op.masked, i.call.scope ? i.maskedTargetPaths ?? [] : undefined);
+  let evidence = project(prepared);
   let full: FullCall | null = null;
   const done = (r: Omit<SendResult, "ms" | "filled">): SendResult => {
-    const code = r.json !== null && i.op.success ? String(readPath(r.json, i.op.success.field) ?? "") || null : null;
-    logged.finish({ outcome: r.outcome, httpStatus: r.status, code: code === null ? null : String(redactEchoes(code)), message: r.message, externalId: r.externalId, requestMasked,
-      responseMasked: r.json !== null ? evidence(r.json) : r.raw !== null ? { raw: UNREADABLE, length: full?.response?.raw?.length ?? r.raw.length } : null, full });
-    return { ...r, ms: Date.now() - start, filled };
+    const responseMasked = r.json !== null ? evidence.response(r.json) : r.raw !== null ? { raw: UNREADABLE, length: full?.response?.raw?.length ?? r.raw.length } : null;
+    const codeFrom = i.call.scope ? responseMasked : r.json;
+    const code = r.json !== null && i.op.success ? String(readPath(codeFrom, i.op.success.field) ?? "") || null : null;
+    const externalId = evidence.externalId(r.externalId);
+    logged.finish({ outcome: r.outcome, httpStatus: r.status, code, message: r.message, externalId, requestMasked: evidence.request,
+      responseMasked, full });
+    return { ...r, externalId, ms: Date.now() - start, filled };
   };
   if (!i.settings.baseUrl) return done({ outcome: "not_sent", status: null, externalId: null, json: null, raw: null, message: "Enter this environment's address first." });
   if (!s.clientId || !s.clientSecret || !s.publicKey) {
@@ -203,12 +197,12 @@ export async function sendOperation(i: { connectorId: string; env: Environment; 
     // fixed values where the body leaves them out, then the auto values over whatever it has
     const auto = withAuto(withPresets(i.body, i.op.presets), i.op.auto ?? {}, { externalId, now: new Date() });
     filled = auto.filled;
-    requestMasked = evidence(auto.body);
+    evidence = project(auto.body);
     json = i.op.method === "GET" ? "" : JSON.stringify(auto.body);
     sealed = sealRequest({ method: i.op.method, path: i.op.path, json, accessToken: token, clientSecret: s.clientSecret, publicKey: s.publicKey, now: new Date() });
   } catch (e) {
     // it never left: logged as not sent, and the caller hears the error as before
-    logged.finish({ outcome: "not_sent", message: `The call couldn't be prepared (${e instanceof Error ? e.name : "error"}).`, requestMasked });
+    logged.finish({ outcome: "not_sent", message: `The call couldn't be prepared (${e instanceof Error ? e.name : "error"}).`, requestMasked: evidence.request });
     throw e;
   }
   const url = `${i.settings.baseUrl.replace(/\/$/, "")}${i.op.path}`;

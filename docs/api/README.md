@@ -490,6 +490,8 @@ endpoint adds to the guard's 401/403 and the 400 for an invalid body or query.
 
 Space connector bindings default to development. Binding management requires both `member.manage` in the space and `integration.manage`; the separate admin list includes disabled grants. Mappers with `mapping.view` see only allowed operations and their sanitized request fields. Each operation supplies its exact published connector version UUID and structural SHA-256 fingerprint. A new publication requires explicit review even when the structure matches.
 
+The connector list derives the active environment’s link badge and failure count from retained operation evidence visible to the reader. Hidden mapping activity, token requests and editor trials do not contribute. Dispatch uses the shared circuit breaker across origins.
+
 Scoped call list totals, facets, details and evidence links require `integration.view`, current access to the originating space, and visibility of the originating mapping version. Revealing a scoped payload also requires `integration.debug`. Missing mappings and versions hide their evidence. A scoped request captures the publication, destination and credentials before the execution owner records dispatch. Operation and token evidence share execution provenance and have separate call IDs.
 
 ### Notifications

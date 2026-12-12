@@ -134,3 +134,61 @@ it("fingerprints the public operation structure independently of fixed values", 
   expect(integrations.operationSchemaHash({ ...original, presets: { fixed: "different-private-value" } })).toBe(hash);
   expect(integrations.operationSchemaHash({ ...original, request: [{ ...original.request[0]!, maxLength: 17 }] })).not.toBe(hash);
 });
+
+async function observedEvidence(configure: (op: ConnectorSpec["operations"][number]) => void, body: Record<string, unknown>, maskedTargetPaths: string[]) {
+  const [version] = await db.select().from(connectorVersions).where(eq(connectorVersions.id, versionId));
+  const spec = version!.spec as ConnectorSpec;
+  configure(spec.operations[0]!);
+  await db.update(connectorVersions).set({ spec }).where(eq(connectorVersions.id, versionId));
+  const binding = await (await call("POST", url, { token, body: { connectorId, operationKeys: ["send"] } })).json() as ConnectorBindingDto;
+  const reader = await signIn("google");
+  const readerId = (await resolveSession(reader))!.user.id;
+  const role = Bun.randomUUIDv7();
+  await db.insert(roles).values({ id: role, key: role, name: "Ordinary evidence reader" });
+  await db.insert(rolePermissions).values([{ roleId: role, permission: "integration.view" }, { roleId: role, permission: "mapping.view" }]);
+  await db.insert(userRoles).values({ userId: readerId, roleId: role });
+  await db.insert(spaceMembers).values({ userId: readerId, role, spaceId });
+  const id = Bun.randomUUIDv7(), ctx = { ...(await resolveSession(token))!, client: { ip: "127.0.0.1", ua: "fixture" }, requestId: "evidence" };
+  const restore = integrations.registerMappingCallVisibility(() => sql`true`);
+  try {
+    const result = await integrations.callBoundOperation({ ctx, spaceId, mappingId: Bun.randomUUIDv7(), mappingVersionId: Bun.randomUUIDv7(),
+      executionId: Bun.randomUUIDv7(), operationCallId: id, bindingId: binding.id, operationKey: "send",
+      expectedConnectorVersionId: versionId, expectedSchemaHash: binding.operations[0]!.schemaHash, body, environment: "dev", maskedTargetPaths,
+      origin: { module: "fixture", kind: "test", label: "Redaction", refId: null, href: null }, beforeDispatch: async () => {} });
+    await callsLogged();
+    const log = "/v1/integrations/calls";
+    const page = await (await call("GET", log, { token: reader })).json() as { items: { id: string; code: string | null }[] };
+    const detail = await (await call("GET", log + "/" + id, { token: reader })).json() as { code: string | null; externalId: string | null; request: Record<string, unknown>; response: Record<string, unknown> };
+    expect((await call("POST", log + "/" + id + "/reveal", { token: reader })).status).toBe(403);
+    const full = await (await call("POST", log + "/" + id + "/reveal", { token })).json() as { request: { json: string }; response: { json: Record<string, unknown> } };
+    return { result, listed: page.items.find(row => row.id === id)!, detail, full };
+  } finally { restore(); }
+}
+
+it("evaluates success on raw provider data and derives ordinary list and detail codes from the masked response", async () => {
+  const { result, listed, detail, full } = await observedEvidence(operation => {
+    operation.response.push({ name: "ResponseCode", type: "string", required: true });
+    operation.masked = ["ResponseCode"];
+    operation.success = { field: "ResponseCode", equals: "00" };
+  }, {}, []);
+  expect(result.success).toBe(true);
+  expect(detail.response.ResponseCode).toBe("**");
+  expect([listed.code, detail.code]).toEqual(["**", "**"]);
+  expect(full.response.json.ResponseCode).toBe("00");
+});
+
+it("fully masks declared empty, null and generated values and omits provider keys that contain private data", async () => {
+  const { detail, full } = await observedEvidence(operation => {
+    operation.request.push(...["empty", "unknown", "serial", "generated"].map(name => ({ name, type: "string" as const, required: false, nullable: true })));
+    operation.auto = { generated: { kind: "external_id" } };
+  }, { empty: "", unknown: null, serial: "54321", publicFields: { numeric: 54321, "record-54321-end": { secret: "nested" }, keep: "visible" } },
+  ["empty", "unknown", "serial", "generated"]);
+  expect(detail.request).toMatchObject({ empty: "••••", unknown: "••••", serial: "••••", generated: "••••" });
+  const echo = detail.response.Echo as { publicFields: Record<string, unknown>; generated: string };
+  expect(echo.publicFields).toEqual({ numeric: "••••", keep: "visible" });
+  expect(echo.generated).toBe("••••");
+  expect(detail.response.ExternalId).toBe("••••");
+  expect(detail.externalId).toBe("••••");
+  expect(JSON.parse(full.request.json)).toMatchObject({ empty: "", unknown: null, serial: "54321", publicFields: { numeric: 54321 } });
+  expect(full.response.json.Echo).toMatchObject({ generated: full.response.json.ExternalId, publicFields: { "record-54321-end": { secret: "nested" } } });
+});

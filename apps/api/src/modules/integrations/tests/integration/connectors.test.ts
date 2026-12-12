@@ -4,13 +4,16 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import type { Page } from "@starterkit/shared/contracts/common";
 import type { ConnectorDetailDto, ConnectorRowDto } from "@starterkit/shared/contracts/integrations";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { generateKeyPairSync } from "node:crypto";
 import { call, platformAdmin, resetData, signIn } from "../../../../../test/helpers/app";
 import { db } from "../../../../kernel/db";
 import { activity } from "../../../audit";
 import { roles, rolePermissions, userRoles } from "../../../rbac";
 import { users } from "../../../users";
+import { registerMappingCallVisibility } from "../../call-scope";
+import { CallDraft, callsLogged } from "../../call-log";
+import { spaces } from "../../../spaces";
 import { connectorCircuits, connectors, connectorSecretChanges, connectorSecrets } from "../../schema";
 
 const json = async <T>(r: Response | Promise<Response>) => (await (await r).json()) as T;
@@ -152,18 +155,45 @@ describe("connectors", () => {
 });
 
 describe("the connectors list: the link of the active environment", () => {
-  it("from its circuit: none, answered, failing, paused; another environment's circuit doesn't count", async () => {
+  it("summarizes only authorized operation results in the active environment, independently of the shared breaker", async () => {
     const c = await create(t.m1);
     await publish(c.id, t.m1, t.m2);
-    const row = async () => (await json<Page<ConnectorRowDto>>(call("GET", C, { token: t.viewer }))).items[0]!;
-    expect((await row()).link).toEqual({ state: "none", failures: 0 });
-    await db.insert(connectorCircuits).values({ connectorId: c.id, environment: "dev", failures: 0 });
-    expect((await row()).link).toEqual({ state: "answered", failures: 0 });
-    await db.update(connectorCircuits).set({ failures: 2 });
-    expect((await row()).link).toEqual({ state: "failing", failures: 2 });
-    await db.update(connectorCircuits).set({ failures: 0, openUntil: new Date(Date.now() + 60_000) });
-    expect((await row()).link.state).toBe("paused");
-    await db.insert(connectorCircuits).values({ connectorId: c.id, environment: "prod", failures: 9 });
-    expect((await row()).link.failures).toBe(0);
+    const spaceId = Bun.randomUUIDv7();
+    await db.insert(spaces).values({ id: spaceId, code: "bound", name: "Bound" });
+    const scope = { spaceId, mappingId: Bun.randomUUIDv7(), mappingVersionId: Bun.randomUUIDv7(), executionId: Bun.randomUUIDv7() };
+    const link = async (token: string) => (await json<Page<ConnectorRowDto>>(call("GET", C, { token }))).items[0]!.link;
+    const logResult = async (failed: boolean, scoped: boolean, options: { env?: "prod"; token?: boolean; editorTry?: boolean } = {}) => {
+      const origin = options.editorTry ? { module: "integrations", kind: "try" } : { module: "fixture", kind: "execute" };
+      new CallDraft({ connectorId: c.id, env: options.env ?? "dev", operationKey: options.token ? null : "post", method: "POST", path: "/send", baseUrl: "",
+        meta: { scope: scoped ? scope : undefined, connectorVersion: 1, connectorName: "Fixture", actorId: null,
+          origin: { ...origin, label: "Fixture", href: null, refId: null } } }).finish({
+        outcome: failed ? "timeout" : "ok", httpStatus: failed ? null : 200, message: failed ? "Fixture timed out." : "Fixture answered.",
+      });
+      await callsLogged();
+    };
+    const restore = registerMappingCallVisibility(() => sql`true`);
+    try {
+      await logResult(false, true);
+      await db.insert(connectorCircuits).values({ connectorId: c.id, environment: "dev", failures: 0 });
+      expect(await link(t.viewer)).toEqual({ state: "none", failures: 0 });
+      expect(await link(t.sa)).toEqual({ state: "answered", failures: 0 });
+      await logResult(true, true);
+      await db.update(connectorCircuits).set({ failures: 1 });
+      expect(await link(t.viewer)).toEqual({ state: "none", failures: 0 });
+      expect(await link(t.sa)).toEqual({ state: "failing", failures: 1 });
+
+      await logResult(false, false);
+      expect(await link(t.viewer)).toEqual({ state: "answered", failures: 0 });
+      await logResult(true, false);
+      await logResult(true, false);
+      await logResult(false, true);
+      await logResult(false, false, { env: "prod" });
+      await logResult(false, false, { token: true });
+      await logResult(false, false, { editorTry: true });
+      expect(await link(t.sa)).toEqual({ state: "answered", failures: 0 });
+      expect(await link(t.viewer)).toEqual({ state: "failing", failures: 2 });
+      for (let i = 0; i < 3; i++) await logResult(true, false);
+      expect(await link(t.viewer)).toEqual({ state: "paused", failures: 0 });
+    } finally { restore(); }
   });
 });

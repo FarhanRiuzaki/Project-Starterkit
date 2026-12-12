@@ -20,6 +20,8 @@ import { specHash } from "../../kernel/versions";
 import { assertMaker, reviewCode, reviewRule, userNames, type VersionRow, versionDto, versionPeople } from "../approvals";
 import { recordActivity } from "../audit";
 import { type Ctx, RateLimiter, retryText } from "../auth";
+import { OPEN_AFTER, OPEN_MS, PAUSED, transportFailed, visibleLinks } from "./circuit";
+import { withCallScope } from "./call-scope";
 import { CallDraft, type CallMeta, type CallOrigin } from "./call-log";
 import { publicKeyPem } from "./profile";
 import { connectorCircuits, connectors, connectorSecretChanges, connectorSecrets, connectorTokens, connectorVersions, secretChangeAad, secretsAad } from "./schema";
@@ -51,8 +53,8 @@ export async function secretsOf(tx: InTx, connectorId: string, env: Environment)
 }
 
 /** GET /integrations/connectors. */
-export function connectorPage(q: ConnectorListQuery): Promise<Page<ConnectorRowDto>> {
-  return db.transaction(async (tx) => {
+export function connectorPage(ctx: Ctx, q: ConnectorListQuery): Promise<Page<ConnectorRowDto>> {
+  return withCallScope(ctx, async (tx, visible) => {
     const where = q.q ? ilike(connectors.name, `%${likeEscape(q.q)}%`) : undefined;
     const page = await pageQuery({
       rows: tx.select().from(connectors).where(where).$dynamic(), count: tx.select({ id: connectors.id }).from(connectors).where(where).$dynamic(),
@@ -60,15 +62,8 @@ export function connectorPage(q: ConnectorListQuery): Promise<Page<ConnectorRowD
     });
     const ids = page.items.map((c) => c.id);
     const vs = ids.length ? await tx.select().from(connectorVersions).where(and(inArray(connectorVersions.connectorId, ids), inArray(connectorVersions.status, ["draft", "in_review", "published"]))) : [];
-    const circuits = ids.length ? await tx.select().from(connectorCircuits).where(inArray(connectorCircuits.connectorId, ids)) : [];
-    const now = new Date();
-    const linkOf = (id: string, env: Environment | null): ConnectorRowDto["link"] => {
-      const k = env ? circuits.find((x) => x.connectorId === id && x.environment === env) : undefined;
-      if (!k) return { state: "none", failures: 0 };
-      // any answer clears openUntil; a pause that ended without one since still reads failing
-      const state = k.openUntil && k.openUntil > now ? "paused" : k.failures > 0 || k.openUntil ? "failing" : "answered";
-      return { state, failures: k.failures };
-    };
+    const active = vs.filter(v => v.status === "published").map(v => ({ id: v.connectorId, env: (v.spec as ConnectorSpec).active }));
+    const links = await visibleLinks(tx, visible, active);
     const items = page.items.map((c): ConnectorRowDto => {
       const pub = vs.find((v) => v.connectorId === c.id && v.status === "published");
       const open = vs.find((v) => v.connectorId === c.id && v.status !== "published");
@@ -78,7 +73,7 @@ export function connectorPage(q: ConnectorListQuery): Promise<Page<ConnectorRowD
         published: pub ? { version: pub.version, decidedAt: pub.decidedAt?.toISOString() ?? null } : null,
         open: open ? { version: open.version, status: open.status as "draft" | "in_review", updatedAt: open.updatedAt.toISOString() } : null,
         disabled: !!c.disabledAt, updatedAt: ((open ?? pub)?.updatedAt ?? c.createdAt).toISOString(),
-        link: linkOf(c.id, pub ? (pub.spec as ConnectorSpec).active : null),
+        link: links.get(c.id) ?? { state: "none", failures: 0 },
       };
     });
     return { ...page, items };
@@ -396,10 +391,6 @@ export async function tryOperation(ctx: Ctx, id: string, b: TryBody): Promise<Tr
   };
 }
 
-const OPEN_AFTER = 5, OPEN_MS = 60_000;
-/** A failure before any answer that says the provider (or the way to it) is down, as opposed to a refusal. */
-const transportFailed = (r: SendResult) => (r.outcome === "not_sent" && /couldn't be reached|certificate|No token from the provider/.test(r.message)) || (r.outcome === "timeout" && r.status === null);
-
 /** What callOperation answers: the send's result, whether the operation's success rule held, the provider's reference. */
 export type CallResult = SendResult & { success: boolean | null; reference: string | null };
 
@@ -439,7 +430,7 @@ export async function sendCaptured(i: { connectorId: string; env: Environment; o
   secrets: Secrets | null; body: unknown; open: boolean; call: CallMeta; maskedTargetPaths?: readonly string[] }): Promise<CallResult> {
   const { env, op } = i;
   if (i.open) {
-    const result = notSent("The provider is unreachable: calls paused for 60 s.");
+    const result = notSent(PAUSED);
     if (i.call.scope) new CallDraft({ connectorId: i.connectorId, env, meta: i.call, operationKey: op.key, method: op.method,
       baseUrl: i.settings.baseUrl, path: op.path }).finish(result);
     return result;

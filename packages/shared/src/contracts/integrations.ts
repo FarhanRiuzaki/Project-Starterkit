@@ -99,9 +99,9 @@ export const ConnectorRowDto = z.object({
   open: z.object({ version: z.number().int(), status: z.enum(["draft", "in_review"]), updatedAt: z.string() }).nullable(),
   disabled: z.boolean(), updatedAt: z.string(),
   /**
-   * The link in the live version's active environment, from its circuit: `answered` (the last call got an answer),
-   * `failing` (`failures` calls in a row got none, or the pause after them ended without an answer since), `paused` (calls
-   * not sent for now), `none` (never called there).
+   * The link in the live version's active environment, from retained operation evidence visible to this reader: `answered` (the last call got an answer),
+   * `failing` (consecutive visible transport failures), `paused` (the visible run reached the pause threshold),
+   * `none` (no retained visible operation results). The shared breaker controls actual dispatch.
    */
   link: z.object({ state: z.enum(["answered", "failing", "paused", "none"]), failures: z.number().int() }),
 });
