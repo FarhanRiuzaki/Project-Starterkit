@@ -78,10 +78,14 @@ function Designer({ space, access, editable, dataset, template, version }: {
   const [selectedSection, setSelectedSection] = useState<ReportTextSection | null>(null);
   const [dataOpen, setDataOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const editor = useRef<HTMLDivElement>(null);
   function select(id: string | null) {
     setSelected(id);
     setSelectedSection(null);
     setSettingsOpen(true);
+    if (id) requestAnimationFrame(() => {
+      editor.current?.querySelector<HTMLButtonElement>(`th[data-column-id="${CSS.escape(id)}"] button`)?.focus({ preventScroll: true });
+    });
   }
   function selectSection(key: ReportTextSection) {
     setSelected(null);
@@ -195,14 +199,14 @@ function Designer({ space, access, editable, dataset, template, version }: {
       if (editable && alive.current) setSample(generated);
     });
   }
-  return <div className="grid min-w-0 gap-section" onKeyDown={e => {
-    if (!editable || busy || e.defaultPrevented || (e.target instanceof Element && e.target.closest('input, textarea, select, [contenteditable="true"], [role="dialog"]'))) return;
+  return <div ref={editor} className="grid min-w-0 gap-section" onKeyDown={e => {
+    if (!editable || busy || e.defaultPrevented || e.nativeEvent.isComposing || (e.target instanceof Element && e.target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="dialog"], [role="menu"]'))) return;
     if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "z") {
       e.preventDefault();
       if (e.shiftKey ? doc.future.length : doc.past.length) apply(e.shiftKey ? edits.redo(doc) : edits.undo(doc));
-    } else if (e.key === "Delete" && selected && e.target instanceof Element && e.target.closest("th[data-column-id]")?.getAttribute("data-column-id") === selected) {
-      e.preventDefault(); edit(removeColumn(spec, selected)); select(null);
-      requestAnimationFrame(() => templateName.current?.focus());
+    } else if ((e.key === "Delete" || e.key === "Backspace") && column && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && !e.repeat) {
+      e.preventDefault(); edit(removeColumn(spec, column.id)); select(null);
+      status.current?.focus({ preventScroll: true });
     }
   }}>
     <PageHeader title={name || "Untitled report"} crumb={`Version ${version.version}`} trail={[{ label: template.name, href: parent }]}

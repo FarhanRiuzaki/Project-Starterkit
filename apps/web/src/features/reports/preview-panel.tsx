@@ -27,7 +27,7 @@ function HeaderCell({ column, field, index, selected, select, readOnly, headings
     {placement && placement !== "replace" && <span aria-hidden="true" className={cn("absolute inset-y-1 z-10 w-0.5 rounded-full bg-edit-ink", placement === "before" ? "left-0" : "right-0")} />}
     {readOnly ? <span className="grid gap-0.5 px-2.5 py-2">{label}</span> :
       <button type="button" ref={setActivatorNodeRef} {...attributes} {...listeners} onKeyDown={onKeyDown} onClick={select}
-        aria-label={`Column ${index + 1}: ${name}`} aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight" aria-pressed={selected}
+        aria-label={`Column ${index + 1}: ${name}`} aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight Delete Backspace" aria-pressed={selected}
         className={cn("grid w-full min-w-24 cursor-grab touch-none gap-0.5 rounded-t-sm px-2.5 py-2 text-left outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-edit-ink active:cursor-grabbing",
           selected && "bg-edit-soft ring-2 ring-edit-ink ring-inset", placement === "replace" && "bg-edit-soft")}>{label}</button>}
   </th>;

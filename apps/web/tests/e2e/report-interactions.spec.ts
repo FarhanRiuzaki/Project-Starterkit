@@ -9,10 +9,17 @@ async function drop(page: Page, source: Locator, target: Locator, fraction: numb
   const from = await source.boundingBox(), to = await target.boundingBox();
   expect(from).toBeTruthy();
   expect(to).toBeTruthy();
-  await page.mouse.move(from!.x + from!.width / 2, from!.y + from!.height / 2);
+  const startX = from!.x + from!.width * 0.7, startY = from!.y + from!.height / 2;
+  await page.mouse.move(startX, startY);
   await page.mouse.down();
-  await page.mouse.move(from!.x + from!.width / 2 + 6, from!.y + from!.height / 2);
-  await page.mouse.move(to!.x + to!.width * fraction, to!.y + to!.height / 2, { steps: 10 });
+  await page.mouse.move(startX + 6, startY);
+  const x = to!.x + to!.width * fraction, y = to!.y + to!.height / 2;
+  await page.mouse.move(x, y, { steps: 10 });
+  const overlay = page.locator('[data-slot="report-drag-preview"]');
+  await expect.poll(async () => {
+    const box = await overlay.boundingBox();
+    return !!box && Math.abs(box.x - x - 12) < 2 && Math.abs(box.y - y - 12) < 2;
+  }).toBe(true);
   await page.mouse.up();
 }
 
@@ -37,6 +44,10 @@ test("a report field inserts on the edges, replaces in the middle, groups by dro
     await drop(page, field("Active"), column("name"), 0.08);
     await expect(columns).toHaveCount(5);
     await expect(columns.nth(0)).toHaveAttribute("aria-label", "Active");
+    await page.keyboard.press("Delete");
+    await expect(columns).toHaveCount(4);
+    await page.getByRole("button", { name: "Undo", exact: true }).click();
+    await expect(columns).toHaveCount(5);
     await drop(page, field("Role names"), column("name"), 0.92);
     await expect(columns).toHaveCount(6);
     await expect(columns.nth(2)).toHaveAttribute("aria-label", "Role names");
@@ -57,6 +68,17 @@ test("a report field inserts on the edges, replaces in the middle, groups by dro
     await expect(columns).toHaveCount(6);
     await expect(columns.nth(1)).toHaveAttribute("data-column-id", "name");
     await expect(page.getByRole("button", { name: "Stop grouping by Username" })).toBeVisible();
+    await button.click();
+    const heading = page.getByLabel("Column heading", { exact: true });
+    await heading.focus();
+    await heading.press("End");
+    await heading.press("Backspace");
+    await expect(heading).toHaveValue("Usernam");
+    await expect(columns).toHaveCount(6);
+    await button.click();
+    await page.keyboard.press("Backspace");
+    await expect(column("name")).toHaveCount(0);
+    await expect(field("Username")).toBeVisible();
   } finally {
     const archived = await page.request.patch(`/api${root}/${template.id}`, { headers, data: { archived: true } });
     expect(archived.ok()).toBe(true);
