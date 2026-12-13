@@ -44,12 +44,12 @@ export function TopBar({ mark, wordmark, space, notifications }: { mark: ReactNo
   const timeScope = refreshScope(path);
   const headerTime = timeScope && (path === "/" || path === "/me/sessions");
   return (
-    <div data-shell-header data-time-controls={headerTime ? "visible" : undefined} data-print="hide" className="flex min-h-14 shrink-0 flex-wrap items-center gap-3 border-b border-line px-6 max-md:sticky max-md:top-0 max-md:z-30 max-md:gap-x-2 max-md:gap-y-0 max-md:min-h-(--topbar-h) max-md:bg-sheet max-md:px-3 max-md:pt-safe">
+    <div data-shell-header data-time-controls={headerTime ? "visible" : undefined} data-print="hide" className="xl:relative flex min-h-14 shrink-0 flex-wrap items-center gap-3 border-b border-line px-6 max-md:sticky max-md:top-0 max-md:z-30 max-md:gap-x-2 max-md:gap-y-0 max-md:min-h-(--topbar-h) max-md:bg-sheet max-md:px-3 max-md:pt-safe">
       <MobileNav wordmark={wordmark} space={space} />
       <span className="contents md:hidden">{mark}</span>
       <Tooltip>
         <TooltipTrigger asChild>
-          <Button type="button" variant="ghost" size="icon" className="hidden xl:inline-flex" data-slot="sidebar-toggle"
+          <Button type="button" variant="secondary" size="icon" className="absolute top-1/2 left-0 z-10 hidden -translate-x-1/2 -translate-y-1/2 xl:inline-flex" data-slot="sidebar-toggle"
             aria-label={sidebarLabel} aria-expanded={!collapsed} aria-controls="app-sidebar"
             onClick={() => update({ sidebar: collapsed ? "expanded" : "collapsed" })}>
             <Icon icon={collapsed ? SidebarExpandIcon : SidebarCollapseIcon} className="size-4" />

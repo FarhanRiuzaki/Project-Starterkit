@@ -7,6 +7,31 @@ test.use({ storageState: AUTH_STATE });
 const remembered = "/users?role=Viewer&status=active&status=inactive";
 const isRemembered = (url: URL) => url.pathname === "/users" && url.searchParams.get("role") === "Viewer" && url.searchParams.getAll("status").sort().join() === "active,inactive";
 
+test("the desktop sidebar toggle straddles the divider in both states", async ({ page }) => {
+  await page.goto("/users");
+  const header = page.locator("[data-shell-header]");
+  const toggle = header.locator('[data-slot="sidebar-toggle"]');
+  for (const expanded of [true, false]) {
+    await expect(toggle).toHaveAttribute("aria-expanded", String(expanded));
+    await expect.poll(() => toggle.evaluate(button => {
+      const bar = button.closest("[data-shell-header]")!;
+      const bounds = button.getBoundingClientRect();
+      const edge = bar.getBoundingClientRect().left;
+      const crumb = bar.querySelector('nav[aria-label="Breadcrumb"]')!.getBoundingClientRect().left;
+      return Math.abs(bounds.left + bounds.width / 2 - edge) <= 1 && bounds.right < crumb &&
+        Math.abs(crumb - edge - parseFloat(getComputedStyle(bar).paddingLeft)) <= 1;
+    })).toBe(true);
+    await toggle.focus();
+    await page.keyboard.press("Enter");
+    await expect(toggle).toBeFocused();
+  }
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  for (const width of [834, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(toggle).toBeHidden();
+  }
+});
+
 test("Users is one direct destination in expanded/collapsed navigation, palette and G U, retaining its view", async ({ page }) => {
   await page.goto(remembered);
   const nav = page.getByRole("navigation", { name: "Menu", exact: true });
