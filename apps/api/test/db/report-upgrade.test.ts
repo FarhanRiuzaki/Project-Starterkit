@@ -8,9 +8,9 @@ import { seedSystem } from "../../src/db/seed/system";
 import { migrationSchema } from "../helpers/migration-schema";
 
 const dir = join(import.meta.dir, "../../drizzle");
-const reportTables = ["report_destinations", "report_files", "report_sends", "report_templates", "report_versions", "report_work_rows"];
+const reportTables = ["report_configurations", "report_destinations", "report_files", "report_sends", "report_templates", "report_versions", "report_work_rows"];
 for (const populated of [false, true]) {
-  it(`installs all six forced-RLS tables on a ${populated ? "populated pre-report" : "fresh"} schema`, async () => {
+  it(`installs all seven forced-RLS tables on a ${populated ? "populated pre-report" : "fresh"} schema`, async () => {
     const isolated = await migrationSchema();
     const legacy = await mkdtemp(join(tmpdir(), "report-upgrade-"));
     const { db, schema } = isolated;
@@ -74,10 +74,13 @@ it("preserves an existing ready file, customized membership and historical snaps
       to_jsonb('{"name":"Roster"}'::text),'masked','{}','ready','existing',${attempt},105,${path},${"a".repeat(64)},now()+interval '7 days')`;
     const existing = () => Promise.all([db`select * from report_files`, db`select * from report_templates`, db`select * from report_versions`,
       db`select * from space_members`, db`select * from roles where key='maker'`]);
-    const before = await existing();
+    const [priorFiles, ...priorRows] = await existing();
     // Later feature migrations may follow the delivery upgrade on the way to the current schema.
     expect((await migrate(db)).slice(0, 2)).toEqual(["0024_report_delivery.sql", "0025_report_storage_binding.sql"]);
-    expect(await existing()).toEqual(before);
+    const [files, ...otherRows] = await existing();
+    expect(files).toEqual(priorFiles.map((row: Record<string, unknown>) => ({ ...row, parameters_enc: null })));
+    expect(otherRows).toEqual(priorRows);
+    expect(await db`select count(*)::int as saved from report_configurations`).toEqual([{ saved: 0 }]);
     expect(await db`select count(*)::int as sends from report_sends`).toEqual([{ sends: 0 }]);
     expect(await db`select * from report_storage_binding`).toEqual([]);
     expect(await migrate(db)).toEqual([]);

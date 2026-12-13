@@ -17,7 +17,7 @@ import { SpaceMemberListQuery } from "@starterkit/shared/contracts/spaces";
 import { UserListQuery } from "@starterkit/shared/contracts/users";
 import { WorkflowListQuery } from "@starterkit/shared/contracts/workflows";
 import {
-  mappingsList, mappingExecutions, adminBindings, reportSends, reportDestinations, reportTemplates, reportFiles, reportDatasets, reportFile, reportTemplate, reportVersion,
+  mappingsList, mappingExecutions, adminBindings, reportSends, reportDestinations, reportTemplates, reportFiles, reportConfigurations, reportDatasets, reportFile, reportTemplate, reportVersion,
   NOTIFICATION_SUMMARY, NOTIFICATION_PREFERENCES,
   APPROVAL_TRIGGERS, approvalRequest, APPROVALS, WORKFLOW_OPTIONS, WORKFLOWS, workflowDetail,
   ACTIVITY, AUTH_LOG, activityEntry, CONNECTOR_CALLS, CONNECTOR_OPTIONS, connectorDetail, CONNECTORS, dashboardRead, ME_KEY, MY_DEVICES, MY_SESSIONS, PERMISSIONS_TABLE, projectDetail, PROJECTS, roleKey, roleOptions, roleUrl, ROLES,
@@ -60,7 +60,7 @@ export const reads = {
   mappings: (space:string, sp:URLSearchParams) => table(mappingsList(space),sp,MappingListQuery),
   mappingExecutions: (space:string,id:string,sp:URLSearchParams) => table(mappingExecutions(space,id),sp,MappingExecutionListQuery),
   adminBindings: (space:string,sp:URLSearchParams) => table(adminBindings(space),sp,ConnectorBindingListQuery),
-  reportDatasets, reportFile, reportTemplate, reportVersion,
+  reportConfigurations, reportDatasets, reportFile, reportTemplate, reportVersion,
   reportSends: (space:string, id:string, sp:URLSearchParams) => table(reportSends(space,id),sp,ReportSendListQuery),
   reportDestinations: (space:string, sp:URLSearchParams) => table(reportDestinations(space),sp,ReportDestinationListQuery),
   reportTemplates: (space: string, sp: URLSearchParams) => table(reportTemplates(space), sp, ReportTemplateListQuery),

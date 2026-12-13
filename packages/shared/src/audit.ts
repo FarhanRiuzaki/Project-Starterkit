@@ -60,6 +60,8 @@ export const ACTION_LABEL = {
   "report.send": "Report delivery requested",
   "report.send_result": "Report delivery updated",
   "report.check_delivery": "Report delivery check requested",
+  "report.configuration_create": "Saved report added",
+  "report.configuration_delete": "Saved report removed",
   "report.generate": "Report generation requested",
   "report.download": "Report file downloaded",
   "mapping.create": "Mapping created",

@@ -18,3 +18,12 @@ it.each(["csv", "txt", "xlsx", "pdf"] as const)("explains layout for %s without 
   }
   expect(column.layout).toEqual({ align: "right", width: 42 });
 });
+
+it("shows an unavailable source explicitly and bounds the highlight value to the saved contract", () => {
+  const html = renderToStaticMarkup(createElement(InspectorPane, {
+    column: { ...spec.columns[0]!, highlight: { when: "equals", style: "red", value: "Example" } },
+    format: "xlsx", fields: [], change: () => {}, duplicate: () => {}, remove: () => {}, atLimit: false, problems: {},
+  }));
+  expect(html).toContain("name (unavailable)");
+  expect(html).toMatch(/<input[^>]*maxLength="80"[^>]*value="Example"/i);
+});

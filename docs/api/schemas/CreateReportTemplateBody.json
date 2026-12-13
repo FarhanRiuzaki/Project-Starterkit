@@ -25,6 +25,13 @@
         "version"
       ],
       "additionalProperties": false
+    },
+    "initialColumns": {
+      "type": "string",
+      "enum": [
+        "empty",
+        "dataset"
+      ]
     }
   },
   "required": [

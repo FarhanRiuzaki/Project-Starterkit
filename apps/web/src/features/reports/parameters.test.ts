@@ -24,6 +24,15 @@ describe("report parameter entry", () => {
     expect(reportParameters(spec, "{")).toEqual({});
     const withToken = { ...spec, sections: { ...spec.sections, title: "{param.region}" } };
     expect(() => reportParameters(withToken, "{")).toThrow(SyntaxError);
+    expect(reportParameters({ ...withToken, sectionVisibility: { title: false } }, "{")).toEqual({});
+    expect(() => reportParameters({ ...withToken, sectionVisibility: { title: true } }, "{")).toThrow(SyntaxError);
+  });
+
+  it("collects tokens from visible fixed-text header rows", () => {
+    const base = defaultReportSpec({ key: "spaces.members", version: 1 });
+    const spec = { ...base, headerRows: [{ label: "Period", value: { kind: "text" as const, text: "{param.period}" } }] };
+    expect(reportParameters(spec, '{"period":3}')).toEqual({ period: 3 });
+    expect(reportParameters({ ...spec, sectionVisibility: { header: false } }, "{")).toEqual({});
   });
 
   it("accepts the same scalar types, field names and lengths as the API", () => {

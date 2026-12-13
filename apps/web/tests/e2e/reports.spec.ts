@@ -33,12 +33,13 @@ async function fixture(page: Page) {
   const space = await createSpace(page, headers, "report", "Report acceptance");
   return { space, headers, root: `/spaces/${space}/reports`, apiRoot: `/api/spaces/${space}/reports` };
 }
-async function create(page: Page, root: string, name: string) {
+async function create(page: Page, root: string, name: string, includeFields = true) {
   await page.goto(`${root}/templates`);
-  await page.getByRole("button", { name: "New template" }).click();
-  await page.getByLabel("Template name", { exact: true }).fill(name);
-  await page.getByLabel("Dataset", { exact: true }).selectOption({ label: "spaces / Space members (v1)" });
-  await page.getByRole("button", { name: "Create draft" }).click();
+  await page.getByRole("link", { name: "New report design" }).click();
+  await page.getByRole("textbox", { name: "Name", exact: true }).fill(name);
+  await page.getByRole("combobox", { name: "Dataset", exact: true }).selectOption({ label: "spaces / Space members (v1)" });
+  if (includeFields) await page.getByRole("checkbox", { name: "Start with dataset columns" }).check();
+  await page.getByRole("button", { name: "Create and design" }).click();
   await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
   await expect(page.getByRole("button", { name: "Activate version" })).toBeVisible();
   return new URL(page.url()).pathname;
@@ -68,7 +69,7 @@ test("design, activate and independently read every downloaded roster format", a
     await create(page,root,name);
     await pane(page,"Data",async () => {
       if (format === "csv") {
-        const source = page.locator("summary").filter({ hasText: "Data source · spaces" });
+        const source = page.locator("fieldset summary").filter({ hasText: "Data source · spaces" });
         await source.evaluate(el => el.scrollIntoView({ block: "center" }));
         await source.click();
         const references = page.getByRole("list", { name: "Referenced tables" });
@@ -78,7 +79,7 @@ test("design, activate and independently read every downloaded roster format", a
     });
     await headingEdit(page,"Member");
     await page.getByRole("button",{ name: "Undo" }).click();
-    await expect(page.getByRole("region",{ name: "Canvas" }).getByRole("button",{ name: "Display name row.name" })).toBeVisible();
+    await expect(page.getByRole("region",{ name: "Canvas" }).getByRole("button",{ name: "Column 1: Display name" })).toBeVisible();
     await page.getByRole("button",{ name: "Redo" }).click();
     await page.getByRole("button",{ name: "Report settings" }).click();
     await page.getByRole("radio", { name: format === "txt" ? "Text" : format.toUpperCase(), exact: true }).click();
@@ -87,7 +88,7 @@ test("design, activate and independently read every downloaded roster format", a
       await expect(page.getByLabel("Delimiter")).toHaveCount(format === "csv" ? 1 : 0);
       await expect(page.getByLabel("Column separator")).toHaveCount(format === "txt" ? 1 : 0);
     });
-    const selectColumn = async () => page.getByRole("region", { name: "Canvas" }).getByRole("button", { name: "Member row.name" }).click();
+    const selectColumn = async () => page.getByRole("region", { name: "Canvas" }).getByRole("button", { name: "Column 1: Member" }).click();
     const setFormat = async (next: string) => {
       await page.getByRole("button", { name: "Report settings" }).click();
       await page.getByRole("radio", { name: next === "txt" ? "Text" : next.toUpperCase(), exact: true }).click();
@@ -139,6 +140,36 @@ test("design, activate and independently read every downloaded roster format", a
   }
 });
 
+test("filtering the roster updates the count in its header and the text file preview", async ({ page }) => {
+  const { root } = await fixture(page);
+  await create(page, root, "Member count", false);
+  const canvas = page.getByRole("region", { name: "Canvas" });
+  await expect(canvas.getByText("Drag a field here to add your first column")).toBeVisible();
+  await canvas.getByRole("combobox", { name: "Add a column" }).selectOption({ label: "Display name" });
+  await page.getByRole("radiogroup", { name: "File format" }).getByRole("radio", { name: "Text", exact: true }).click();
+  await canvas.getByRole("button", { name: "Header block", exact: true }).click();
+  await pane(page, "Settings", async () => {
+    await page.getByRole("button", { name: "Add a line" }).click();
+    await page.getByLabel("Line 1 label", { exact: true }).fill("Members");
+    await page.getByLabel("Line 1 value", { exact: true }).selectOption("count");
+  });
+  const text = canvas.getByLabel("Fixed-width text preview");
+  await expect(text).toContainText("Members 1");
+  await canvas.getByRole("button", { name: "Add filter" }).click();
+  await canvas.getByLabel("Filter field").selectOption({ label: "Active" });
+  await canvas.getByLabel("Filter value", { exact: true }).selectOption("false");
+  await canvas.getByRole("button", { name: "Apply filter" }).click();
+  await expect(text).toContainText("Members 0");
+  await canvas.getByRole("button", { name: "Active is false" }).click();
+  await canvas.getByRole("button", { name: "Filter actions" }).click();
+  await page.getByRole("menuitem", { name: "Remove filter" }).click();
+  await expect(text).toContainText("Members 1");
+  await canvas.getByRole("button", { name: "Data only" }).click();
+  await expect(text).toBeVisible();
+  await expect(text).not.toContainText("Members");
+  await expect(text).not.toContainText("Display name");
+});
+
 test("invalid draft, grouped typing, save failure, retry focus and two-tab conflict", async ({ page, context }) => {
   test.setTimeout(60_000);
   const { root } = await fixture(page);
@@ -183,7 +214,7 @@ for (const colorScheme of ["light","dark"] as const) {
     await create(page,root,"Space roster");
     for (const surface of ["designer","library"]) {
       if (surface === "library") {
-        await page.getByRole("button",{ name: "Generate sample file" }).click();
+        await page.getByRole("button",{ name: "Test with real data" }).click();
         await expect(page.getByRole("link",{ name: "Download file" })).toBeVisible({ timeout: 30_000 });
         await page.goto(root);
         await expect(page.getByRole("link",{ name: "Space roster", exact: true }).first()).toBeVisible();
@@ -221,9 +252,10 @@ test("generated samples respect ownership and current space permissions", async 
   const membership = `/api/spaces/${space}/members/${viewer.id}`;
   expect((await page.request.put(membership,{ headers,data: { roles: ["demo_report_editor"] } })).status()).toBe(200);
   const version = await create(page,root,"Private sample");
-  await page.getByRole("button",{ name: "Generate sample file" }).click();
+  await page.getByRole("button",{ name: "Test with real data" }).click();
   await expect(page.getByRole("link",{ name: "Download file" })).toBeVisible({ timeout: 30_000 });
-  const owned = new URL(page.url()).pathname;
+  await expect(page).toHaveURL(url => url.pathname === version);
+  const owned = (await page.getByRole("link", { name: "Sample details" }).getAttribute("href"))!;
   const ctx = await browser.newContext({ baseURL: new URL(page.url()).origin, storageState: { cookies: [],origins: [] } });
   const other = await ctx.newPage();
   try {
@@ -234,7 +266,7 @@ test("generated samples respect ownership and current space permissions", async 
     expect((await other.request.get(`/api${owned}`)).status()).toBe(404);
     expect((await other.request.get(`/api${owned}/download`)).status()).toBe(404);
     await other.goto(version);
-    await other.getByRole("button",{ name: "Generate sample file" }).click();
+    await other.getByRole("button",{ name: "Test with real data" }).click();
     const download = other.getByRole("link",{ name: "Download file" });
     await expect(download).toBeVisible({ timeout: 30_000 });
     const ownDownload = await download.getAttribute("href");
@@ -252,34 +284,40 @@ test("keyboard and pointer reorder the same document; formula, totals and remova
   const { root } = await fixture(page);
   await create(page,root,"Column order");
   const canvas = page.getByRole("region",{ name: "Canvas" });
-  const ordered = () => canvas.locator('li').evaluateAll(rows => rows.map(r => r.querySelector("button")?.textContent));
+  const ordered = () => canvas.locator('th[data-column-id]').evaluateAll(headers => headers.map(h => h.getAttribute("data-column-id")));
   const start = await ordered();
-  const handle = canvas.getByRole("button",{ name: "Reorder item 1",exact: true });
-  await handle.focus(); await handle.press("Space"); await handle.press("ArrowDown"); await handle.press("Space");
+  const handle = canvas.getByRole("button",{ name: "Column 1: Display name",exact: true });
+  await handle.focus(); await handle.press("Alt+ArrowRight");
   const moved = [start[1],start[0],...start.slice(2)];
   await expect.poll(ordered).toEqual(moved);
   await page.getByRole("button",{ name: "Undo" }).click();
   await expect.poll(ordered).toEqual(start);
   if (info.project.name === "desktop") {
     const from = (await handle.boundingBox())!;
-    const target = (await canvas.getByRole("button",{ name: "Reorder item 2",exact: true }).boundingBox())!;
+    const target = (await canvas.getByRole("button",{ name: "Column 2: Username",exact: true }).boundingBox())!;
     await page.mouse.move(from.x + from.width / 2,from.y + from.height / 2); await page.mouse.down();
-    await page.mouse.move(target.x + target.width / 2,target.y + target.height / 2,{ steps: 12 }); await page.mouse.up();
-  } else await canvas.getByRole("button",{ name: "Move item 1 down" }).click();
+    await page.mouse.move(target.x + target.width * 0.8,target.y + target.height / 2,{ steps: 12 }); await page.mouse.up();
+  } else {
+    await handle.click();
+    await pane(page, "Settings", async () => {
+      await page.getByRole("button", { name: "Column actions" }).click();
+      await page.getByRole("menuitem", { name: "Move column right" }).click();
+    });
+  }
   await expect.poll(ordered).toEqual(moved);
   await expect(page.getByRole("heading",{ name: /^Saved · Revision [2-9]/ })).toBeVisible();
   await pane(page,"Data",async () => { await page.getByRole("button",{ name: "Add formula" }).click(); });
   await pane(page,"Settings",async () => {
-    await page.getByLabel("Formula",{ exact: true }).fill("1");
+    await page.getByRole("textbox",{ name: "Formula", exact: true }).fill("1");
     await page.getByLabel("Column total").selectOption("count");
     await page.getByRole("button",{ name: "Column actions" }).click();
     await page.getByRole("menuitem",{ name: "Remove column" }).click();
     await expect(page.getByRole("menuitem",{ name: "Remove column" })).toHaveCount(0);
     await expect(page.getByLabel("Template name",{ exact: true })).toBeFocused();
   });
-  await expect(canvas.locator("li")).toHaveCount(4);
+  await expect(canvas.locator("th[data-column-id]")).toHaveCount(4);
   await page.getByRole("button",{ name: "Undo" }).click();
-  await expect(canvas.locator("li")).toHaveCount(5);
+  await expect(canvas.locator("th[data-column-id]")).toHaveCount(5);
   await canvas.getByRole("combobox", { name: "Group by a field" }).selectOption("active");
   await canvas.getByRole("button",{ name: "Report settings" }).click();
   await pane(page,"Settings",async () => {
@@ -424,7 +462,7 @@ test("review lifecycle: a file response cannot navigate after leaving its design
     await route.fulfill({ response });
   });
   try {
-    await page.getByRole("button",{ name: "Generate sample file" }).click(); await started.wait;
+    await page.getByRole("button",{ name: "Test with real data" }).click(); await started.wait;
     await (await dashboardLink(page)).click();
     await page.waitForURL(u => u.pathname === "/");
     const received = page.waitForResponse(r => r.url().endsWith(`${version}/sample`));
@@ -464,7 +502,7 @@ test("review lifecycle: parameter errors stay correctable and removing the last 
   await expect(preview).toContainText("New roster");
   await page.getByRole("button",{ name: "Preview sample" }).click();
   await expect(preview).toContainText("New roster");
-  await page.getByRole("button",{ name: "Generate sample file" }).click();
+  await page.getByRole("button",{ name: "Test with real data" }).click();
   await expect(page.getByRole("link",{ name: "Download file" })).toBeVisible({ timeout: 30_000 });
 });
 

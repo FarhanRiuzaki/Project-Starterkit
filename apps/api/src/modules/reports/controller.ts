@@ -1,3 +1,5 @@
+import { CreateReportConfigurationBody, ReportConfigurationListQuery, RunReportConfigurationBody } from "@starterkit/shared/contracts/reports";
+import { configurationPage, createConfiguration, removeConfiguration } from "./configurations";
 import { Elysia } from "elysia";
 import { CreateReportDestinationBody, ReportDestinationListQuery, ReportSendListQuery, SendReportBody, UpdateReportDestinationBody } from "@starterkit/shared/contracts/reports";
 import { changeDestination, createDestination, destinationPage } from "./destinations";
@@ -5,11 +7,26 @@ import { checkDelivery, createSend, sendPage } from "./sends";
 import { CreateReportTemplateBody, GenerateReportBody, SampleReportBody, ReportFileListQuery, PreviewReportBody, ReportDatasetListQuery, ReportRevisionBody, ReportTemplateListQuery, SaveReportVersionBody, UpdateReportTemplateBody } from "@starterkit/shared/contracts/reports";
 import { body, idParam } from "../../kernel/parse";
 import { guard } from "../auth";
-import { createReportFile, downloadReport, reportFileDetail, reportFilePage } from "./files";
+import { createReportFile, generateConfiguration, downloadReport, reportFileDetail, reportFilePage } from "./files";
 import { previewReport } from "./preview";
 import { activateVersion, archiveTemplate, createTemplate, datasetPage, discardVersion, newDraft, reportVersion, saveVersion, templateDetail, templatePage } from "./service";
 
 export const reportsController = () => new Elysia().use(guard)
+  .get("/v1/spaces/:spaceId/reports/configurations", ({ ctx, query }) => configurationPage(ctx, query),
+    { query: ReportConfigurationListQuery, guard: { space: "report.view" } })
+  .post("/v1/spaces/:spaceId/reports/configurations", async c => {
+    const result = await createConfiguration(c.ctx, await body(c, CreateReportConfigurationBody));
+    c.set.status = 201;
+    return result;
+  }, { guard: { space: "report.generate" } })
+  .post("/v1/spaces/:spaceId/reports/configurations/:id/files", async c => {
+    const input = await body(c, RunReportConfigurationBody);
+    const file = await generateConfiguration(c.ctx, idParam(c.params.id, "saved report"), input.idempotencyKey);
+    c.set.status = 202;
+    return file;
+  }, { guard: { space: "report.generate" } })
+  .delete("/v1/spaces/:spaceId/reports/configurations/:id", c => removeConfiguration(c.ctx, idParam(c.params.id, "saved report")),
+    { guard: { space: "report.generate" } })
   .get("/v1/spaces/:spaceId/reports/destinations", ({ctx,query}) => destinationPage(ctx,query,true),
     { query:ReportDestinationListQuery, guard: { space: "report.destination_manage", requireApp: "integration.manage" } })
   .get("/v1/spaces/:spaceId/reports/destination-choices", ({ctx,query}) => destinationPage(ctx,query,false),

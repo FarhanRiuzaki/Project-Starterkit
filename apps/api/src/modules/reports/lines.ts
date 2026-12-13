@@ -1,8 +1,10 @@
 import { APP_UTC_OFFSET_SEC } from "@starterkit/ui/lib/format";
+import { sectionOn, type ReportSpec } from "@starterkit/shared/report-spec";
 import { MASK } from "@starterkit/shared/audit";
 import type { DataValue } from "@starterkit/shared/data-fields";
 import type { ReportLine } from "@starterkit/shared/contracts/reports";
 import { displayCell, fillReportTokens, type CompiledReport, type RenderedRow, type TokenContext } from "./cells";
+import { headerBlock } from "./header-block";
 import { ReportProblem } from "./fields";
 
 type LineContext = TokenContext & { sample: boolean };
@@ -55,28 +57,46 @@ function aggregate(report: CompiledReport) {
   };
 }
 
+function highlight(rule: ReportSpec["columns"][number]["highlight"], value: DataValue) {
+  if (!rule) return null;
+  const text = String(value ?? "");
+  const number = Number(text);
+  switch (rule.when) {
+    case "negative": return Number.isFinite(number) && number < 0 ? rule.style : null;
+    case "not_zero": return Number.isFinite(number) && number !== 0 ? rule.style : null;
+    case "empty": return text === "" ? rule.style : null;
+    case "equals": return text === (rule.value ?? "") ? rule.style : null;
+  }
+}
+
 /** Feed grouped rows in canonical group-key order. State is bounded by columns × (group levels + 1). */
-export function reportLines(report: CompiledReport, context: LineContext) {
+export function reportLines(report: CompiledReport, context: LineContext, header = headerBlock(report)) {
   const { spec } = report;
+  const includeTotals = sectionOn(spec, "totals");
+  const hasHighlight = spec.columns.some(column => column.highlight);
+  // A summary row is the group's data. The Totals switch controls supplementary subtotal/grand-total lines.
+  const subtotals = spec.totals.summaryOnly || (includeTotals && spec.totals.subtotals);
+  const grandTotal = (spec.totals.summaryOnly && !spec.groups.length) || (includeTotals && spec.totals.grandTotal);
   const total = aggregate(report), groups: ReturnType<typeof aggregate>[] = [];
   let previous: string[] = [];
   const section = (key: keyof typeof spec.sections, kind: "header" | "footer") => {
     const pattern = spec.sections[key];
-    return pattern ? [textLine(kind, fillReportTokens(pattern, context, "sections." + key), key)] : [];
+    return sectionOn(spec, key) && pattern ? [textLine(kind, fillReportTokens(pattern, context, "sections." + key), key)] : [];
   };
   const close = (level: number) => {
     const lines: ReportLine[] = [];
     while (groups.length > level) {
       const g = groups.pop()!;
-      if (spec.totals.subtotals || spec.totals.summaryOnly) lines.push(g.line("subtotal", groups.length, context.sample));
+      if (subtotals) lines.push(g.line("subtotal", groups.length, context.sample));
     }
     return lines;
   };
   return {
     start(): ReportLine[] {
       const headings = spec.columns.map(c => c.header);
-      return [...section("title", "header"), ...section("header", "header"),
-        { kind: "header", level: 0, label: "columns", values: headings, cells: headings }];
+      const lines = [...section("title", "header"), ...section("header", "header"), ...header.lines(context)];
+      if (sectionOn(spec, "columnHeaders")) lines.push({ kind: "header", level: 0, label: "columns", values: headings, cells: headings });
+      return lines;
     },
     row(row: RenderedRow): ReportLine[] {
       const keys = row.groupKey;
@@ -93,8 +113,8 @@ export function reportLines(report: CompiledReport, context: LineContext) {
         groups.push(aggregate(report));
       }
       previous = keys;
-      if (spec.totals.grandTotal || (spec.totals.summaryOnly && !keys.length)) total.add(row);
-      if (spec.totals.subtotals || spec.totals.summaryOnly) for (const group of groups) group.add(row);
+      if (grandTotal) total.add(row);
+      if (subtotals) for (const group of groups) group.add(row);
       if (!spec.totals.summaryOnly) {
         const cells: string[] = [];
         const values = row.cells.map((v, i) => {
@@ -106,14 +126,22 @@ export function reportLines(report: CompiledReport, context: LineContext) {
           cells.push(displayCell(v, col.format, report.masked[i]!, `columns.${i}.format`));
           return v;
         });
-        lines.push({ kind: "detail", level: keys.length, label: "", values, cells });
+        // Compare the effective value before display formatting; a hidden value must never influence a style.
+        const marks = hasHighlight ? values.map((value, i) =>
+          report.masked[i] ? null : highlight(spec.columns[i]!.highlight, value)) : undefined;
+        lines.push({ kind: "detail", level: keys.length, label: "", values, cells, ...(marks && { marks }) });
       }
       return lines;
     },
     finish(): ReportLine[] {
       const lines = close(0);
-      if (spec.totals.grandTotal || (spec.totals.summaryOnly && !spec.groups.length)) lines.push(total.line("total", 0, context.sample));
-      return [...lines, ...section("footer", "footer")];
+      if (grandTotal) lines.push(total.line("total", 0, context.sample));
+      lines.push(...section("footer", "footer"));
+      if (sectionOn(spec, "footer") && spec.footerOptions?.stamp) {
+        const mode = spec.output.masking === "masked" ? "Masked data" : "Full data";
+        lines.push(textLine("footer", `${context.sample ? "Sample" : "Active version"} · ${mode}`, "stamp"));
+      }
+      return lines;
     },
   };
 }

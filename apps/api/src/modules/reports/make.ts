@@ -1,3 +1,4 @@
+import { openParameters } from "./report-parameters";
 import { and, eq, gt, sql } from "drizzle-orm";
 import { finished } from "node:stream/promises";
 import type { ReportLine } from "@starterkit/shared/contracts/reports";
@@ -11,6 +12,7 @@ import { spaces, withSpace } from "../spaces";
 import { compileReport, type CompiledReport } from "./cells";
 import { fileProvider, reportAccess, type FileRow } from "./file-access";
 import { ReportProblem } from "./fields";
+import { headerBlock } from "./header-block";
 import { reportLines } from "./lines";
 import type { DatasetProvider } from "./registry";
 import { notifyReport } from "./notifications";
@@ -45,6 +47,7 @@ async function checkSource(tx: InTx, f: FileRow) {
 
 async function stage(job: Job, f: FileRow, report: CompiledReport, batch: Batch, check: () => void) {
   const scope = { spaceId: f.spaceId, userId: f.requesterId }, spec = report.spec;
+  const header = headerBlock(report);
   let scanned = 0, matched = 0, stagedBytes = 0, cursor: string | null = null;
   do {
     const next: string | null = await batch(async (tx, provider) => {
@@ -60,6 +63,7 @@ async function stage(job: Job, f: FileRow, report: CompiledReport, batch: Batch,
         matched++;
         if (matched > L.detailRows || (spec.output.format === "pdf" && matched > L.pdfRows))
           throw new ArtifactLimit(spec.output.format === "pdf" ? "PDF exceeds 5,000 detail rows. Narrow the filters or select another format." : "Report exceeds 100,000 detail rows. Narrow the filters.");
+        header.accept(source.values);
         const { cells, groupKey } = report.renderRow(source.values, matched);
         const entry = { spaceId: f.spaceId, fileId: f.id, attempt: f.attempt!, ordinal: matched, sourceId: source.id, groupKey, values: cells,
           renderOrdinal: spec.groups.length ? null : matched };
@@ -84,10 +88,13 @@ async function stage(job: Job, f: FileRow, report: CompiledReport, batch: Batch,
     await tx.with(ranked).update(rows).set({ renderOrdinal: sql`${ranked.rank}` }).from(ranked)
       .where(and(rowsWhere(job, f.attempt!), eq(rows.ordinal, ranked.ordinal)));
   });
+  return header;
 }
 
-async function* orderedLines(job: Job, f: FileRow, report: CompiledReport, batch: Batch, check: () => void): AsyncGenerator<ReportLine> {
-  const engine = reportLines(report, { name: String(f.policyContext.name), date: appDate(Date.parse(f.boundary!.capturedAt)), parameters: f.parameters, sample: f.sample });
+async function* orderedLines(job: Job, f: FileRow, report: CompiledReport, header: ReturnType<typeof headerBlock>, batch: Batch, check: () => void): AsyncGenerator<ReportLine> {
+  const parameters = f.parametersEnc ? openParameters("file", f.spaceId, f.id, f.parametersEnc) : f.parameters;
+  const engine = reportLines(report, { name: String(f.policyContext.designName ?? f.policyContext.name),
+    date: appDate(Date.parse(f.boundary!.capturedAt)), parameters, sample: f.sample }, header);
   yield* engine.start();
   let last = 0;
   for (;;) {
@@ -157,10 +164,10 @@ export async function makeReport(on: Tx, job: Job): Promise<void> {
       if (!result.ok) throw new ArtifactLimit("The captured report design is invalid. Review its columns and filters.");
       return result;
     });
-    await stage(job, f, report, batch, check);
+    const header = await stage(job, f, report, batch, check);
     artifact = await newArtifact(target, f.spaceId, f.id, attempt, signal);
     const writer = { csv: writeCsvLines, xlsx: writeXlsx, txt: writeTxt, pdf: writePdf }[report.spec.output.format];
-    await writer({ spec: report.spec, lines: orderedLines(job, f, report, batch, check), sink: artifact.sink, signal, deadline });
+    await writer({ spec: report.spec, lines: orderedLines(job, f, report, header, batch, check), sink: artifact.sink, signal, deadline });
     if (!artifact.sink.writableEnded) artifact.sink.end();
     await finished(artifact.sink);
     check();

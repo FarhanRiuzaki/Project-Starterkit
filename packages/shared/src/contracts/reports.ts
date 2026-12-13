@@ -20,14 +20,29 @@ const content = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("rownum") }),
 ]);
 const section = z.string().max(1000);
+const headerRow = z.strictObject({ label, value: z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("text"), text: section }),
+  z.strictObject({ kind: z.literal("field"), ref: field }),
+  z.strictObject({ kind: z.literal("count") }),
+  z.strictObject({ kind: z.literal("sum"), ref: field }),
+]) });
+export type ReportHeaderRow = z.infer<typeof headerRow>;
 export const ReportSpecSchema = z.strictObject({
   schemaVersion: z.literal(1), dataset,
   columns: z.array(z.strictObject({ id: field.min(1), header: label, content, format,
-    layout: z.strictObject({ align: z.enum(["left", "center", "right"]), width: z.int().min(1).max(REPORT_LIMITS.textWidth) }),
+    layout: z.strictObject({ align: z.enum(["left", "center", "right"]), width: z.int().min(1).max(REPORT_LIMITS.textWidth),
+      fit: z.boolean().optional(), pad: z.enum([" ", "0"]).optional(), headerWidth: z.int().min(1).max(REPORT_LIMITS.textWidth).optional() }),
+    highlight: z.strictObject({ when: z.enum(["negative", "not_zero", "empty", "equals"]), value: z.string().max(80).optional(),
+      style: z.enum(["red", "bold"]) }).optional(),
     total: z.enum(["none", "sum", "count", "avg", "min", "max"]) })).max(REPORT_LIMITS.columns),
   filters: z.array(z.strictObject({ field, op: z.enum(REPORT_FILTERS), values: z.array(value).max(100) })).max(100),
   groups: z.array(field).max(REPORT_LIMITS.groups),
   sections: z.strictObject({ title: section, header: section, footer: section }),
+  headerRows: z.array(headerRow).max(REPORT_LIMITS.headerRows).optional(),
+  footerOptions: z.strictObject({ stamp: z.boolean().optional(), pageNumbers: z.boolean().optional() }).optional(),
+  sectionVisibility: z.strictObject({
+    title: z.boolean(), header: z.boolean(), columnHeaders: z.boolean(), totals: z.boolean(), footer: z.boolean(),
+  }).partial().optional(),
   totals: z.strictObject({ subtotals: z.boolean(), grandTotal: z.boolean(), summaryOnly: z.boolean() }),
   output: z.strictObject({ format: z.enum(REPORT_FORMATS), filename: label, masking: z.enum(["masked", "full"]),
     delimiter: z.enum([",", ";", "|", "\t"]), quote: z.enum(["minimal", "always"]), encoding: z.enum(["utf-8", "utf-8-bom"]),
@@ -54,7 +69,7 @@ export const ReportVersionDto = ReportVersionSummary.extend({ spec: ReportSpecSc
 export type ReportVersionDto = z.infer<typeof ReportVersionDto>;
 export const ReportTemplateDetail = ReportTemplateDto.extend({ versions: z.array(ReportVersionSummary) });
 export type ReportTemplateDetail = z.infer<typeof ReportTemplateDetail>;
-export const CreateReportTemplateBody = z.strictObject({ name: label.trim(), dataset });
+export const CreateReportTemplateBody = z.strictObject({ name: label.trim(), dataset, initialColumns: z.enum(["empty", "dataset"]).optional() });
 export type CreateReportTemplateBody = z.infer<typeof CreateReportTemplateBody>;
 export const UpdateReportTemplateBody = z.strictObject({ archived: z.boolean() });
 export const ReportRevisionBody = z.strictObject({ revision: z.int().positive() });
@@ -68,6 +83,7 @@ export type PreviewReportBody = z.infer<typeof PreviewReportBody>;
 const line = <K extends string>(kind: K) => z.object({
   kind: z.literal(kind), label: z.string(), level: z.int().nonnegative(),
   cells: z.array(z.string()), values: z.array(value),
+  marks: z.array(z.enum(["red", "bold"]).nullable()).max(REPORT_LIMITS.columns).optional(),
 });
 export const ReportLine = z.discriminatedUnion("kind", [
   line("header"), line("group"), line("detail"), line("subtotal"), line("total"), line("footer"),
@@ -136,3 +152,16 @@ export const ReportSendDto = z.object({
   attempts: z.int(), attemptHistory: z.array(ReportSendAttemptDto).max(4), detail: z.string().nullable(), createdAt: z.string(), checkedAt: z.string().nullable(), checking: z.boolean(),
 });
 export type ReportSendDto = z.infer<typeof ReportSendDto>;
+
+export const CreateReportConfigurationBody = GenerateReportBody.omit({ idempotencyKey: true }).extend({
+  id: z.uuid(), name: z.string().trim().min(1).max(160),
+});
+export type CreateReportConfigurationBody = z.infer<typeof CreateReportConfigurationBody>;
+export const RunReportConfigurationBody = GenerateReportBody.pick({ idempotencyKey: true });
+export const ReportConfigurationListQuery = ListQuery.extend({ sort: sortParam(["name", "createdAt"] as const) });
+export type ReportConfigurationListQuery = z.infer<typeof ReportConfigurationListQuery>;
+export const ReportConfigurationDto = z.object({
+  id: z.uuid(), name: label, templateId: z.uuid(), templateName: label, archivedDesign: z.boolean(),
+  masking: z.enum(["masked", "full"]), createdAt: z.string(),
+});
+export type ReportConfigurationDto = z.infer<typeof ReportConfigurationDto>;

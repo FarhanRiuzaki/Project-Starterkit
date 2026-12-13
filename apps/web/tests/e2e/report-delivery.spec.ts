@@ -192,3 +192,66 @@ test("confirms a manual delivery, checks a lost reply and confirms a new send", 
     await Promise.all([remote.close(), nextRemote.close()]);
   }
 });
+
+test("generate from the report library and download the ready file in the same dialog", async ({ page }) => {
+  const { items } = await (await page.request.get("/api/spaces?q=Demo")).json();
+  const space = items.find((s: { code: string }) => s.code === "demo").id;
+  const root = "/spaces/" + space + "/reports";
+  await page.goto(root);
+  await page.getByRole("button", { name: "Generate report", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("combobox", { name: "Report design" }).selectOption({ label: "Space roster" });
+  await expect(dialog.getByText(/Version [0-9]+ · CSV/)).toBeVisible();
+  await dialog.getByRole("button", { name: "Make report" }).click();
+  const download = dialog.getByRole("link", { name: "Download file" });
+  await expect(download).toBeVisible({ timeout: 30_000 });
+  const response = await page.request.get((await download.getAttribute("href"))!);
+  expect(response.status()).toBe(200);
+  expect(response.headers()["content-disposition"]).toMatch(/attachment/);
+  await expectNoHorizontalScroll(page);
+  await dialog.getByRole("link", { name: "File details" }).click();
+  await expect(page).toHaveURL(new RegExp(root + "/files/"));
+  await expect(page.getByRole("link", { name: "Download file" })).toBeVisible();
+});
+
+test("an active design opens with its read-only sample before editing", async ({ page }) => {
+  const { items } = await (await page.request.get("/api/spaces?q=Demo")).json();
+  const space = items.find((s: { code: string }) => s.code === "demo").id;
+  const root = "/spaces/" + space + "/reports";
+  const designs = await (await page.request.get("/api" + root + "/templates?q=Space%20roster")).json();
+  const design = designs.items.find((t: { name: string }) => t.name === "Space roster");
+  await page.goto(root + "/templates/" + design.id);
+  await expect(page.getByRole("heading", { name: "Space roster", level: 1 })).toBeVisible();
+  const sample = page.getByRole("region", { name: "Sample preview" });
+  await expect(sample.getByText(/records? scanned/)).toBeVisible();
+  await expect(sample.getByRole("columnheader", { name: /Display name/ })).toBeVisible();
+  await expect(sample.getByRole("button", { name: /Report settings/ })).toHaveCount(0);
+  await expectNoHorizontalScroll(page);
+});
+
+test("save a named report and generate it again from My reports", async ({ page }, info) => {
+  const { items } = await (await page.request.get("/api/spaces?q=Demo")).json();
+  const space = items.find((s: { code: string }) => s.code === "demo").id;
+  const root = "/spaces/" + space + "/reports", name = "My roster " + info.project.name;
+  await page.goto(root);
+  await page.getByRole("button", { name: "Add report" }).click();
+  const add = page.getByRole("dialog", { name: "Add report" });
+  await add.getByLabel("Report name").fill(name);
+  await add.getByLabel("Report design").selectOption({ label: "Space roster" });
+  await add.getByRole("button", { name: "Save report" }).click();
+  await expect(add).toHaveCount(0);
+  await page.reload();
+  const row = page.getByRole("row").filter({ hasText: name }).first();
+  await row.getByRole("button", { name: "Generate", exact: true }).click();
+  const run = page.getByRole("dialog", { name: "Generate report" });
+  await expect(run.getByText(new RegExp(name))).toBeVisible();
+  await run.getByRole("button", { name: "Make report" }).click();
+  const result = page.getByRole("dialog", { name: "Report file" });
+  await expect(result.getByRole("link", { name: "Download file" })).toBeVisible({ timeout: 30_000 });
+  await result.getByRole("button", { name: "Close", exact: true }).last().click();
+  await row.getByRole("button", { name: "Actions for " + name }).click();
+  await page.getByRole("menuitem", { name: "Remove report" }).click();
+  await page.getByRole("dialog", { name: "Remove saved report?" }).getByRole("button", { name: "Remove report" }).click();
+  await expect(page.getByRole("table", { name: "My reports" }).getByText(name)).toHaveCount(0);
+  await expect(page.getByRole("link", { name, exact: true }).first()).toBeVisible();
+});

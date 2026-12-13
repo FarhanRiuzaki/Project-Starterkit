@@ -1,6 +1,6 @@
 import { MASK } from "@starterkit/shared/audit";
 import type { DataField, DataValue } from "@starterkit/shared/data-fields";
-import type { ReportSpec } from "@starterkit/shared/report-spec";
+import { reportPatterns, sectionOn, type ReportSpec } from "@starterkit/shared/report-spec";
 import { REPORT_LIMITS as L } from "@starterkit/shared/reports";
 import { DEFAULT_COLUMN_FORMATS, formatColumnValue, type ColumnFormat } from "@starterkit/ui/lib/column-format";
 import { fieldValue, filterOf, groupKeyOf, ReportProblem, typedValue, type Problem, type Values } from "./fields";
@@ -9,6 +9,7 @@ import { compileFormula } from "./formula";
 export type RenderedRow = { cells: DataValue[]; masked: boolean[]; groupKey: string[] };
 export type CompiledReport = {
   ok: true; spec: ReportSpec; refs: ReadonlySet<string>; masked: boolean[];
+  headerFields: ReadonlyMap<string, DataField>;
   groupHeadings: readonly { label: string; format: ColumnFormat; dateFallback: boolean }[];
   matches(values: Values): boolean; renderRow(values: Values, ordinal?: number): RenderedRow;
 };
@@ -62,8 +63,17 @@ export function compileReport(spec: ReportSpec, fields: readonly DataField[]): C
     const f = lookup(key, "groups." + i, true);
     return f ? [f] : [];
   });
-  for (const [path, pattern] of [...Object.entries(spec.sections).map(([key, v]) => ["sections." + key, v] as const),
-    ["output.filename", spec.output.filename] as const]) {
+  const headerFields = new Map<string, DataField>();
+  if (sectionOn(spec, "header")) spec.headerRows?.forEach(({ value }, index) => {
+    if (value.kind !== "field" && value.kind !== "sum") return;
+    const path = `headerRows.${index}.value.ref`;
+    const field = lookup(value.ref, path);
+    if (field) {
+      headerFields.set(field.key, field);
+      if (value.kind === "sum" && field.type !== "number") problem(path, "Choose a numeric field to sum.");
+    }
+  });
+  for (const { path, pattern } of [...reportPatterns(spec), { path: "output.filename", pattern: spec.output.filename }]) {
     if (/[{}]/.test(pattern.replace(token, ""))) problem(path, "Use {name}, {date} or {param.key} tokens.");
   }
   const ids = new Set<string>();
@@ -118,7 +128,7 @@ export function compileReport(spec: ReportSpec, fields: readonly DataField[]): C
       ? { kind: "date", pattern: "yyyy-MM-dd" } : col?.format ?? DEFAULT_COLUMN_FORMATS.text;
     return { label: col?.header ?? field.key, format, dateFallback: field.type === "date" && col?.format.kind !== "date" };
   });
-  return { ok: true, spec, refs, masked, groupHeadings, matches: values => predicates.every(p => p(values)), renderRow(values, ordinal = 1) {
+  return { ok: true, spec, refs, masked, headerFields, groupHeadings, matches: values => predicates.every(p => p(values)), renderRow(values, ordinal = 1) {
     const budget = { remaining: Number(L.stepsPerRow) };
     return { cells: readers.map(read => read(values, ordinal, budget)), masked: [...masked],
       groupKey: groups.map((f, i) => groupKeyOf(f, values, "groups." + i)) };

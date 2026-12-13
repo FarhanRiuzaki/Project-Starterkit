@@ -1,7 +1,7 @@
 import ExcelJS from "exceljs";
 import { once } from "node:events";
 import { PassThrough } from "node:stream";
-import type { WriterInput } from "./writer";
+import { REPORT_RED, type WriterInput } from "./writer";
 
 /** ExcelJS 4.4.0's StreamBuf never signals backpressure and archiver 7 requires a Node stream.
  * Keep ExcelJS's XML/ZIP generation, replacing only the worksheet input to its archiver.
@@ -38,7 +38,11 @@ export async function writeXlsx({ spec, lines, sink, signal }: WriterInput) {
       live.throwIfAborted();
       if (line.kind === "total" || line.kind === "subtotal") sheet.addRow([line.label]).commit();
       const cells = line.cells.map((text, i) => typeof line.values[i] === "number" && String(line.values[i]) === text ? line.values[i] : text);
-      sheet.addRow(cells).commit();
+      const row = sheet.addRow(cells);
+      line.marks?.forEach((mark, i) => {
+        if (mark) row.getCell(i + 1).font = mark === "red" ? { bold: true, color: { argb: "FF" + REPORT_RED } } : { bold: true };
+      });
+      row.commit();
       if (sink.writableNeedDrain) await once(sink, "drain", { signal: live });
       if (workbook.xml.writableNeedDrain) await once(workbook.xml, "drain", { signal: live });
     }

@@ -5,6 +5,32 @@ import { REPORT_LIMITS } from "./reports";
 
 export type { ReportSpec } from "./contracts/reports";
 
+export const REPORT_TEXT_SECTIONS = ["title", "header", "footer"] as const;
+export type ReportTextSection = typeof REPORT_TEXT_SECTIONS[number];
+export const REPORT_SECTIONS = ["title", "header", "columnHeaders", "totals", "footer"] as const;
+export type ReportSectionKey = typeof REPORT_SECTIONS[number];
+
+/** Designs created before the visibility switches infer inclusion from their original contents. */
+export function sectionOn(spec: ReportSpec, key: ReportSectionKey): boolean {
+  const override = spec.sectionVisibility?.[key];
+  if (override !== undefined) return override;
+  if (key === "columnHeaders") return true;
+  if (key === "totals") return spec.totals.subtotals || spec.totals.grandTotal;
+  if (key === "header" && spec.headerRows?.length) return true;
+  if (key === "footer" && (spec.footerOptions?.stamp || spec.footerOptions?.pageNumbers)) return true;
+  return spec.sections[key] !== "";
+}
+
+/** Token patterns used by preview, file generation and parameter entry. */
+export function reportPatterns(spec: ReportSpec): { path: string; pattern: string }[] {
+  const patterns = REPORT_TEXT_SECTIONS.filter(key => sectionOn(spec, key))
+    .map(key => ({ path: `sections.${key}`, pattern: spec.sections[key] }));
+  if (sectionOn(spec, "header")) spec.headerRows?.forEach(({ value }, index) => {
+    if (value.kind === "text") patterns.push({ path: `headerRows.${index}.value.text`, pattern: value.text });
+  });
+  return patterns;
+}
+
 /** Select initial columns in catalog order, up to the report column limit. */
 export function defaultReportSpec(dataset: { key: string; version: number; fields?: readonly DataField[] }): ReportSpec {
   return {

@@ -96,7 +96,8 @@ export function createTemplate(ctx: Ctx, b: CreateReportTemplateBody) {
     if (!await provider.authorize(tx, scope(ctx))) throw new ApiError("forbidden");
     const [t] = await tx.insert(templates).values({ id: Bun.randomUUIDv7(), spaceId: ctx.space!.id, name: b.name,
       datasetKey: provider.key, datasetVersion: provider.version }).returning();
-    const v = await insertVersion(tx, t!, 1, defaultReportSpec(provider), actor.user.id);
+    const spec = defaultReportSpec(b.initialColumns === "empty" ? b.dataset : provider);
+    const v = await insertVersion(tx, t!, 1, spec, actor.user.id);
     await recordActivity(tx, actor, { action: "report.create", target: target(t!), after: { ...templateDto(t!), version: auditVersion(v) } });
     return { ...templateDto(t!), versions: [versionSummary(v)] };
   });

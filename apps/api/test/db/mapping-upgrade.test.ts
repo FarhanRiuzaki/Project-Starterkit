@@ -104,6 +104,7 @@ it("preserves populated 0025 data and v1/v2 global evidence across 0026–0028 w
       "0026_space_connector_bindings.sql",
       "0027_mappings.sql",
       "0028_mapping_execution_recovery.sql",
+      "0029_report_configurations.sql",
     ]);
     for (const table of tables)
       expect(

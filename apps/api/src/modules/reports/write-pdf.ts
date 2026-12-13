@@ -1,4 +1,5 @@
 import { chromium } from "playwright-core";
+import { sectionOn } from "@starterkit/shared/report-spec";
 import { REPORT_LIMITS } from "@starterkit/shared/reports";
 import { reportConfig } from "../../kernel/config";
 import { pdfHead, pdfRow } from "./pdf-html";
@@ -41,7 +42,11 @@ export async function writePdf({ spec, lines, sink, signal, deadline }: WriterIn
     await page.setContent(chunks.join(""), { waitUntil: "load" });
     chunks.length = 0;
     const cdp = await context.newCDPSession(page);
-    const { stream } = await cdp.send("Page.printToPDF", { preferCSSPageSize: true, printBackground: true, transferMode: "ReturnAsStream" });
+    const { stream } = await cdp.send("Page.printToPDF", { preferCSSPageSize: true, printBackground: true, transferMode: "ReturnAsStream",
+      displayHeaderFooter: sectionOn(spec, "footer") && spec.footerOptions?.pageNumbers === true,
+      headerTemplate: "<span></span>",
+      footerTemplate: '<div style="width:100%;padding-right:12mm;font:8pt sans-serif;text-align:right">Page <span class="pageNumber"></span> of <span class="totalPages"></span></div>',
+    });
     if (!stream) throw new Error("PDF renderer did not provide a stream");
     for (;;) {
       signal.throwIfAborted();

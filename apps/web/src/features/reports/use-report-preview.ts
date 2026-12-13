@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { PreviewReportBody, ReportPreviewDto, ReportSpec } from "@starterkit/shared/contracts/reports";
+import { reportPatterns } from "@starterkit/shared/report-spec";
 import { api, errorText } from "@/lib/client/api";
 import { parameterKeys, reportParameters } from "./parameters";
 import { accessLost } from "./use-reports";
@@ -45,9 +46,9 @@ export function useReportPreview(path: string, spec: ReportSpec, raw: string, sa
   }, [allowed, cancel, path, scope]);
 
   // The server expands {name} using persisted metadata. Refresh after a name save when it affects the visible sample.
-  const sectionName = Object.values(spec.sections).some(pattern => pattern.includes("{name}")) ? savedName : undefined;
+  const sectionName = reportPatterns(spec).some(({ pattern }) => pattern.includes("{name}")) ? savedName : undefined;
   useEffect(() => {
-    if (!allowed) return;
+    if (!allowed || !spec.columns.length) return;
     let parameters: PreviewReportBody["parameters"];
     try { parameters = reportParameters(spec,raw); } catch { return; }
     if ([...parameterKeys(spec)].some(key => !Object.hasOwn(parameters, key))) return;
@@ -68,5 +69,6 @@ export function useReportPreview(path: string, spec: ReportSpec, raw: string, sa
     cancel();
     setStale(true); setError(""); setBusy(false);
   }
-  return { result: sample?.result ?? null, error, busy, stale, clear, previewSaved };
+  const hasColumns = spec.columns.length > 0;
+  return { result: hasColumns ? sample?.result ?? null : null, error: hasColumns ? error : "", busy: hasColumns && busy, stale: hasColumns && stale, clear, previewSaved };
 }

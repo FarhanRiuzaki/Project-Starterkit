@@ -3,6 +3,46 @@ import { MASK } from "@starterkit/shared/audit";
 import { defaultReportSpec } from "@starterkit/shared/report-spec";
 import { compileReport } from "../../cells";
 import { reportLines } from "../../lines";
+import { pdfRow } from "../../pdf-html";
+import { auditSpec } from "../../rules";
+
+it("marks effective detail values before display formatting and keeps masked fields and their formulas unmarked", () => {
+  const fields = [
+    { key: "amount", label: "Amount", type: "number", sensitive: false },
+    { key: "code", label: "Code", type: "text", sensitive: false },
+    { key: "note", label: "Note", type: "text", sensitive: false },
+    { key: "secret", label: "Private", type: "text", sensitive: true },
+  ] as const;
+  const spec = defaultReportSpec({ key: "styles", version: 1, fields });
+  const [amount, code, note, secret] = spec.columns;
+  amount!.highlight = { when: "negative", style: "red" };
+  code!.highlight = { when: "not_zero", style: "bold" };
+  note!.highlight = { when: "empty", style: "bold" };
+  secret!.highlight = { when: "equals", value: MASK, style: "red" };
+  spec.columns.push(
+    { ...secret!, id: "length", content: { kind: "formula", expression: "size(row.secret)" }, highlight: { when: "not_zero", style: "red" } },
+    { ...note!, id: "fallback", content: { kind: "field", ref: "note", fallback: "Internal only" }, highlight: { when: "equals", value: "Internal only", style: "bold" } },
+  );
+  const row = (masking: "masked" | "full", amount: number, code: string) => {
+    spec.output.masking = masking;
+    const c = compileReport(spec, fields);
+    if (!c.ok) throw new Error(JSON.stringify(c.problems));
+    const engine = reportLines(c, { name: "", date: "2026-12-11", parameters: {}, sample: true });
+    expect(engine.start()[0]?.marks).toBeUndefined();
+    return engine.row(c.renderRow({ amount, code, note: null, secret: "private" }))[0]!;
+  };
+  const detail = row("masked", -1000, "12");
+  expect(detail.cells).toEqual(["-1,000", "12", "", MASK, MASK, "Internal only"]);
+  expect(detail.marks).toEqual(["red", "bold", "bold", null, null, "bold"]);
+  expect(pdfRow(detail, spec)).toContain('<td class="red" style="text-align:left">-1,000</td>');
+  expect(pdfRow(detail, spec)).toContain('<td class="bold" style="text-align:left">12</td>');
+  expect(pdfRow(detail, spec)).toContain('<td style="text-align:left">' + MASK + '</td>');
+  expect(row("full", 1, "0").marks).toEqual([null, null, "bold", null, "red", "bold"]);
+  expect(row("full", 0, "abc").marks?.slice(0, 2)).toEqual([null, null]);
+  const audited = auditSpec(spec);
+  expect(audited.columns.at(-1)?.highlight).toEqual({ when: "equals", value: MASK, style: "bold" });
+  expect(JSON.stringify(audited)).not.toContain("Internal only");
+});
 
 it("emits ordered sections, grouped detail, masked totals and formatted amounts for sample and summary output", () => {
   const dataset = { key: "fixtures", version: 1, fields: [

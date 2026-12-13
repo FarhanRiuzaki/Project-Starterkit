@@ -1,4 +1,5 @@
 import { useId } from "react";
+import { reportPatterns } from "@starterkit/shared/report-spec";
 import { REPORT_LIMITS } from "@starterkit/shared/reports";
 import type { ReportSpec, PreviewReportBody } from "@starterkit/shared/contracts/reports";
 import { Field } from "@starterkit/ui/ds";
@@ -19,7 +20,7 @@ export function parseParameters(raw: string): PreviewReportBody["parameters"] {
 }
 
 export function parameterKeys(spec: ReportSpec) {
-  return new Set([spec.output.filename,...Object.values(spec.sections)].flatMap(pattern =>
+  return new Set([spec.output.filename,...reportPatterns(spec).map(item => item.pattern)].flatMap(pattern =>
     [...pattern.matchAll(/\{param\.([A-Za-z][A-Za-z0-9_]{0,63})\}/g)].map(match => match[1]!)));
 }
 

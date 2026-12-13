@@ -163,16 +163,17 @@ function editorRuntimeViolations(fs: F[]) {
   const flow = `${UI}flow/`;
   const pointerAdapter = `${UI}ds/sortable-list-impl`;
   const graphFiles = new Set(["field-map-canvas", "flow-parts", "table-node", "map-edge"].map(name => flow + name));
-  const runtimeFiles = new Set([...graphFiles, pointerAdapter]);
+  const reportAdapter = `${WEB}features/reports/report-drag-impl`;
+  const runtimeFiles = new Set([...graphFiles, pointerAdapter, reportAdapter]);
   return fs.filter(({ r, src }) => {
     const valueSource = strip(src).replace(/\b(?:import|export)\s+type\s+[^'"]+?\s+from\s+["'][^"']+["'];?/g, "");
     const imp = importsIn(valueSource);
     const file = r.replace(/\.tsx?$/, "");
     if (!graphFiles.has(file) && imp.some(spec => spec === "@xyflow/react" || spec.startsWith("@xyflow/react/"))) return true;
-    if (file !== pointerAdapter && imp.some(spec => spec.startsWith("@dnd-kit/"))) return true;
+    if (file !== pointerAdapter && file !== reportAdapter && imp.some(spec => spec.startsWith("@dnd-kit/"))) return true;
     if (r.startsWith(`${WEB}components/shell/`) && imp.some(spec => {
       const resolved = resolveSpec(r, spec)?.replace(/\.tsx?$/, "");
-      return resolved === flow.slice(0, -1) || resolved?.startsWith(flow) || resolved === pointerAdapter;
+      return resolved === flow.slice(0, -1) || resolved?.startsWith(flow) || resolved === pointerAdapter || resolved === reportAdapter;
     })) return true;
     if (runtimeFiles.has(file)) return false;
     const staticImports = importsIn(valueSource.replace(/\bimport\s*\(/g, "load("));
@@ -585,9 +586,14 @@ describe("architecture", () => {
       f(`${UI}ds/sortable-list.tsx`, 'import("./sortable-list-impl");'),
       f(`${UI}ds/sortable-list.tsx`, 'import type { DragEndEvent } from "@dnd-kit/core";'),
       f(`${UI}ds/sortable-list-impl.tsx`, 'import { DndContext } from "@dnd-kit/core";'),
+      f(`${WEB}features/reports/report-drag-impl.tsx`, 'import { DndContext } from "@dnd-kit/core";'),
+      f(`${WEB}features/reports/report-drag.tsx`, 'import("./report-drag-impl");'),
+      f(`${WEB}features/reports/data-pane.tsx`, 'import { DragRuntime } from "./report-drag-impl";'),
+      f(`${WEB}components/shell/top-bar.tsx`, 'import("@/features/reports/report-drag-impl");'),
     ])).toEqual([
       `${WEB}components/shell/top-bar.tsx`, `${UI}ds/mapping-list.tsx`, `${UI}flow/index.ts`, `${UI}flow/field-map.tsx`,
       `${WEB}components/shell/sidebar.tsx`, `${WEB}components/shell/top-bar.tsx`, `${UI}ds/sortable-list.tsx`,
+      `${WEB}features/reports/data-pane.tsx`, `${WEB}components/shell/top-bar.tsx`,
     ]);
   });
 

@@ -12,5 +12,5 @@ export default async function Page({ params, searchParams }: { params: Params; s
   await requirePagePermission(null);
   const { spaceId } = await params;
   if (!(await openSpace(spaceId))?.can.includes("report.view")) notFound();
-  return <Prefetch reads={[reads.space(spaceId), reads.reportFiles(spaceId, toSearch(await searchParams))]}><ReportsPage key={spaceId} space={spaceId} /></Prefetch>;
+  return <Prefetch reads={[reads.space(spaceId), reads.reportConfigurations(spaceId), reads.reportFiles(spaceId, toSearch(await searchParams))]}><ReportsPage key={spaceId} space={spaceId} /></Prefetch>;
 }

@@ -1,3 +1,4 @@
+import { headerBlock } from "./header-block";
 import type { PreviewReportBody, ReportPreviewDto } from "@starterkit/shared/contracts/reports";
 import { isSuperadmin } from "@starterkit/shared/permissions";
 import { REPORT_LIMITS as L } from "@starterkit/shared/reports";
@@ -43,13 +44,15 @@ export async function previewReport(ctx: Ctx, id: string, versionId: string, b: 
   try {
     fillReportTokens(report.spec.output.filename, context, "output.filename");
     const rows: RenderedRow[] = [];
+    const header = headerBlock(report);
     for (const r of page.rows) {
       if (!report.matches(r.values)) continue;
+      header.accept(r.values);
       rows.push(report.renderRow(r.values, rows.length + 1));
       if (rows.length === L.previewRows) break;
     }
     rows.sort(compareGroups);
-    const engine = reportLines(report, context);
+    const engine = reportLines(report, context, header);
     dto.lines = [...engine.start(), ...rows.flatMap(row => engine.row(row)), ...engine.finish()];
     if (!report.spec.totals.summaryOnly) dto.rows = rows;
   } catch (e) {

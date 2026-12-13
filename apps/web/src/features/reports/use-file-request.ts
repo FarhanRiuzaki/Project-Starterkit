@@ -7,7 +7,7 @@ import { REPORTS_KEY } from "@/lib/shared/queries";
 import { reportHref } from "./use-reports";
 
 type FileInput = { templateId: string } | { revision: number };
-export function useFileRequest(space: string) {
+export function useFileRequest(space: string, navigate = true) {
   const router = useRouter();
   const client = useQueryClient();
   const pending = useRef<{ signature: string; key: string } | null>(null);
@@ -25,6 +25,7 @@ export function useFileRequest(space: string) {
     const file = await api<ReportFileDto>(path, { method: "POST", body: JSON.stringify({ ...body, idempotencyKey: pending.current.key }) });
     if (origin === scope.current) pending.current = null;
     void client.invalidateQueries({ queryKey: REPORTS_KEY });
-    if (origin && origin === scope.current && pathname === window.location.pathname) router.push(`${reportHref(space)}/files/${file.id}`);
+    if (navigate && origin && origin === scope.current && pathname === window.location.pathname) router.push(`${reportHref(space)}/files/${file.id}`);
+    return file;
   };
 }

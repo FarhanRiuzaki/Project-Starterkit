@@ -50,6 +50,7 @@ export const reportFiles = pgTable("report_files", {
   datasetKey: text("dataset_key").notNull(), datasetVersion: integer("dataset_version").notNull(), boundary: jsonb("boundary").$type<DatasetBoundary>(),
   policyVersion: integer("policy_version").notNull(), policyContext: jsonb("policy_context").$type<Record<string, unknown>>().notNull(),
   masking: text("masking").$type<"masked" | "full">().notNull(), parameters: jsonb("parameters").$type<Record<string, DataValue>>().notNull(),
+  parametersEnc: text("parameters_enc"),
   sample: boolean("sample").notNull().default(false), state: text("state").$type<"queued" | "running" | "ready" | "failed" | "expired">().notNull().default("queued"),
   idempotencyKey: text("idempotency_key").notNull(), attempt: uuid("attempt"), heartbeatAt: time("heartbeat_at"),
   scanned: integer("scanned").notNull().default(0), detailRows: integer("detail_rows").notNull().default(0), bytes: integer("bytes").notNull().default(0),
@@ -93,4 +94,16 @@ export const reportSends = pgTable("report_sends", {
   foreignKey({ columns: [t.spaceId, t.destinationId], foreignColumns: [reportDestinations.spaceId, reportDestinations.id] }),
   unique().on(t.spaceId,t.actorId,t.idempotencyKey), index("report_sends_space_created").on(t.spaceId,t.createdAt,t.id),
   check("report_sends_state",sql`${t.state} in ('queued','sending','sent','failed','unknown')`),
+]);
+
+export const reportConfigurations = pgTable("report_configurations", {
+  id: uuid("id").primaryKey(), spaceId: spaceId(),
+  ownerId: uuid("owner_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  templateId: uuid("template_id").notNull(), name: text("name").notNull(),
+  masking: text("masking").$type<"masked" | "full">().notNull(),
+  parametersEnc: text("parameters_enc").notNull(), createdAt: time("created_at").notNull().defaultNow(),
+}, t => [
+  foreignKey({ columns: [t.spaceId, t.templateId], foreignColumns: [reportTemplates.spaceId, reportTemplates.id] }).onDelete("cascade"),
+  index("report_configurations_owner_name").on(t.spaceId, t.ownerId, sql`lower(${t.name})`, t.id),
+  check("report_configurations_masking", sql`${t.masking} in ('masked','full')`),
 ]);

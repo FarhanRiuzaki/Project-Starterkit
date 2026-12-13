@@ -204,6 +204,13 @@
       "when": 1797052152378,
       "tag": "0028_mapping_execution_recovery",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1797121807489,
+      "tag": "0029_report_configurations",
+      "breakpoints": true
     }
   ]
 }

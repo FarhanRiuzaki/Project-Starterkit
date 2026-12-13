@@ -211,6 +211,8 @@ export const reportDestinations = (space:string): TableDef<{ q:string }> => ({ k
 export const reportSends = (space:string,fileId:string): TableDef<NoFilters> => ({ key:REPORTS_KEY[0],path:`${reportRoot(space)}/sends`,
   spec:{sorts:["createdAt","state"],defaultSort:"-createdAt",filters:{}},params:() => ({fileId}) });
 function reportRead(url: string) { return { key: [...REPORTS_KEY, url], path: url }; }
+export const reportConfigurations = (space: string, page = 1, pageSize = 15) =>
+  reportRead(`${reportRoot(space)}/configurations?page=${page}&pageSize=${pageSize}`);
 export const reportDatasets = (space: string, page = 1) => reportRead(`${reportRoot(space)}/datasets?pageSize=100${page === 1 ? "" : `&page=${page}`}`);
 export const reportTemplate = (space: string, id: string) => reportRead(`${reportRoot(space)}/templates/${encodeURIComponent(id)}`);
 export const reportVersion = (space: string, id: string, version: string) => reportRead(`${reportTemplate(space, id).path}/versions/${encodeURIComponent(version)}`);

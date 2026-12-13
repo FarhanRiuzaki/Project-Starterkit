@@ -33,10 +33,13 @@ export function auditSpec(spec: ReportSpec) {
   const protect = (v: string) => v ? MASK : "";
   return { ...spec,
     columns: spec.columns.map(c => ({ ...c, header: protect(c.header),
+      ...(c.highlight?.value !== undefined && { highlight: { ...c.highlight, value: protect(c.highlight.value) } }),
       format: c.format.kind === "number" ? { ...c.format, prefix: protect(c.format.prefix), suffix: protect(c.format.suffix) } : c.format,
       content: c.content.kind === "text" ? { ...c.content, value: protect(c.content.value) }
         : c.content.kind === "formula" ? { ...c.content, expression: protect(c.content.expression) }
         : c.content.kind === "field" ? { ...c.content, fallback: protect(c.content.fallback) } : c.content })),
+    ...(spec.headerRows && { headerRows: spec.headerRows.map(row => ({ label: protect(row.label), value:
+      row.value.kind === "text" ? { kind: "text", text: protect(row.value.text) } : row.value })) }),
     filters: spec.filters.map(f => ({ ...f, values: f.values.map(() => MASK) })),
     sections: Object.fromEntries(Object.entries(spec.sections).map(([k, v]) => [k, protect(v)])),
     output: { ...spec.output, filename: protect(spec.output.filename), textSeparator: protect(spec.output.textSeparator) },
