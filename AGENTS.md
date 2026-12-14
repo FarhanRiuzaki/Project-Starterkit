@@ -4,6 +4,11 @@ Rules for every contributor, human or AI. One rule per line, each with the file 
 the code, tests and docs of this repository; do not add a rule here that no code, test or doc backs. Short test names
 (`users.test.ts`) mean the file under the module or folder the rule names; full paths are given where it is ambiguous.
 
+**Before anything else, read `docs/working-agreement.md`**: how the owner wants you to work. Claude Code loads
+it through `CLAUDE.md`; Codex doesn't follow imports and by default reads only the first 32 KiB of this file. So there, before you
+change something, find its section with `grep -n "^## " AGENTS.md` and read it whole: 3 and 4 for routes, sessions and secrets, 6 to 10
+for screens, 11 for tests, 12 and 13 for the API and new modules.
+
 ## 1. Repo map and layers
 
 - `packages/shared/src` (`@starterkit/shared`) = zod contracts (`contracts/*`), paging, the permission catalog, audit vocabulary, log redaction and `BRAND`; the web and the API both import it. Source-only.
